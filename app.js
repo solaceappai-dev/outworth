@@ -391,7 +391,7 @@ const ui = {
   view: 'focus', moneyTab: 'plan', logStream: '', logMonth: '', logDraft: null, quick: null, wi: null, selectedId: null, query: '', groupBy: 'domain',
   filters: { stage: 'all', horizon: 'all', domain: 'all' },
   matrixHidden: new Set(),
-  palette: null, modal: null, review: null, fold: {},
+  palette: null, modal: null, review: null, fold: {}, planOf: '', planUndo: null, moveX: {},
   lastDeleted: null, railCollapsed: !!state.settings.railCollapsed,
 };
 
@@ -1333,12 +1333,150 @@ function trajectoryHTML() {
   </svg>`;
 }
 
+/* ---------- Best moves: the app suggests, you say yes. Pure part first. ---------- */
+const niceUnit = (pay) => [5000, 2500, 2000, 1000, 500, 250, 200, 100, 50].find((n) => n <= pay * 0.0525) || 50;
+const slideFor = (left) => { const step = left < 100 ? 5 : left < 1000 ? 10 : 50, max = Math.floor(left / step) * step; return { step, max, start: Math.max(step, Math.min(max, Math.floor((left * 0.25) / (step * 2)) * step * 2)) }; };
+// Paying off the costly debts alone: what an extra amount saves against today's minimums, and what goes where this month.
+function clearPlan(costly, extra, method) {
+  const plan = payoff(costly, extra, method), base = payoff(costly, 0, method, false);
+  const order = costly.slice().sort((a, b) => (method === 'small' ? a.balance - b.balance || b.rate - a.rate : b.rate - a.rate || a.balance - b.balance));
+  const pays = order.map((d) => ({ id: d.id, amount: ((v) => (v >= Number(d.balance) ? Number(d.balance) : Math.min(Number(d.balance), Math.ceil(v - 0.005))))(plan.debts.find((x) => x.id === d.id)?.first || 0), min: debtMin(d) })).filter((p, i) => p.amount > 0 && (i === 0 || p.amount > p.min + 0.5)).map(({ id, amount }) => ({ id, amount }));
+  return { months: plan.months, never: plan.never, saved: base.never ? null : Math.max(0, base.interest - plan.interest), pays, order };
+}
+// Fixed order, by what makes the next one possible: know the numbers, stop a shortfall, clear costly debt, build a cushion, then earn more.
+function pickMoves(c) {
+  const out = [], add = (id, kind, title, big, text, o = {}) => out.push({ id, kind, title, big, text, ...o }), f = c.f, unit = niceUnit(f.pay), bills = f.essentials + f.mins, slide = f.left >= 5;
+  // Nothing is known about pay yet, so nothing is said about it.
+  if (!c.ready || f.current === 'know') return c.later.know > c.today ? [] : [{ id: 'know', kind: 'Money', title: 'Let the app find your best moves', big: 'Five rough numbers', text: 'Pay, bills, extras, savings and debts. Guesses are fine, and it takes about two minutes.', go: 'Add my numbers' }];
+  if (f.left <= 0) { if (!c.has.left) add('left', 'Money', 'Stop the monthly shortfall', f.left < 0 ? `${c.money(-f.left)} short each month` : 'Nothing left over each month', 'Everything else gets easier once a little is left over. Start by cancelling one thing.'); }
+  else if (f.costlyDebt > 0) { if (!c.has.debt) add('debt', 'Money', `${c.cards ? 'Clear your cards' : 'Clear your costly debt'}, ${c.method === 'small' ? 'smallest first' : 'highest rate first'}`, `${c.money(f.costlyDebt)} to clear`, 'Pay the minimum on each, and put anything spare on one until it is gone.', { slide }); }
+  else if (!f.steps.starter.done) { if (!c.has.starter) add('starter', 'Money', 'Save one month of bills', `${c.money(f.steps.starter.short)} to go`, 'Even a small automatic transfer gets it moving.', { slide, short: f.steps.starter.short }); }
+  else if (!f.steps.buffer.done && !c.has.buffer) add('buffer', 'Money', 'Finish your safety buffer', `${c.money(f.steps.buffer.short)} to go`, 'Even a small automatic transfer gets it moving.', { slide, short: f.steps.buffer.short });
+  c.idle.filter((it) => !(c.later[`go-${it.id}`] > c.today)).slice(0, 1).forEach((it) => add(`go-${it.id}`, it.area, `Get "${it.title}" moving`, 'It has no next step yet', 'One tap gives it a first step you can do this week.', { item: it.id }));
+  if (!c.career) add('raise', 'Career', f.pay > 0 ? 'Ask for a raise or a bigger role' : 'Find a new job', f.pay > 0 ? `For example, ${c.money(unit)} more a month is ${c.money(unit * 12)} a year` : 'Pay coming in every month', f.pay > 0 ? 'A few evenings: gather three results, then book the talk.' : 'A few weeks: pick three jobs you want, then apply.');
+  if (!c.streams) add('stream', 'Side income', 'Start a first income stream', bills > 0 ? `For example, ${c.money(unit)} a month covers ${Math.max(1, Math.round((unit / bills) * 100))}% of your bills` : 'Money that does not depend on your job', 'A few weeks: talk to ten people, then ask one to pay.', { ideas: true });
+  if (f.left > 0 && c.has.debt && c.cards && f.costlyDebt > 0 && !c.has.rate) add('rate', 'Money', 'Ask for a lower card rate', `Each 5 points off saves about ${c.money(f.costlyDebt * 0.05)} a year`, 'One call to each company. The worst answer is no.');
+  return out.filter((m) => !(c.later[m.id] > c.today)).slice(0, 3);
+}
+/* ---------- End of best moves, pure part ---------- */
+const debtGoal = () => state.items.find((it) => it.moneyStep === 'debt' && Number(it.budget) > 0 && isActive(it));
+const costlyNow = () => facts().costly;
+const costlyMins = () => costlyNow().reduce((n, d) => n + debtMin(d), 0);
+// The goal holds the whole monthly payment, so what one card frees up moves to the next. A new extra typed on Money replaces it.
+const goalExtra = (it) => Math.max(0, Number(money().extraDebt) !== Number(it.extraAt) ? Number(money().extraDebt) || 0 : it.budget - costlyMins());
+const thisMonth = () => todayStr().slice(0, 7);
+function goalPays(it) {
+  if (it.pays?.m === thisMonth() && it.pays.done.length) return it.pays;
+  return { m: thisMonth(), list: costlyNow().length ? clearPlan(costlyNow(), goalExtra(it), money().method).pays : [], done: [] };
+}
+const goalNext = (it) => { const p = goalPays(it); return p.list.find((x) => !p.done.includes(x.id) && Number(byId(money().debts, x.id)?.balance) > 0) || null; };
+const payText1 = (p) => { const d = byId(money().debts, p.id), all = p.amount >= Number(d.balance) - 0.005; return all ? `Pay off ${debtName(d)} with ${fmtExact(p.amount)}` : `Pay ${fmtPay(p.amount)} to ${debtName(d)}`; };
+const monthsOut = (n) => { const d = new Date(); return dayISO(new Date(d.getFullYear(), d.getMonth() + n + 1, 0)); };
+function syncDebtGoal() {
+  const it = debtGoal(); if (!it || !costlyNow().length || !autoOf(it).includes('targetDate')) return;
+  const p = clearPlan(costlyNow(), goalExtra(it), money().method); it.targetDate = p.never ? '' : monthsOut(p.months);
+}
+// Called with the debt as it was. Returns what undo needs.
+function goalPaid(id) {
+  const it = debtGoal(); if (!it) return null;
+  const was = { pays: it.pays, extraAt: it.extraAt, budget: it.budget, extraDebt: money().extraDebt, targetDate: it.targetDate }, p = goalPays(it);
+  if (Number(money().extraDebt) !== Number(it.extraAt)) it.budget = costlyMins() + (Number(money().extraDebt) || 0);
+  it.pays = { ...p, done: [...new Set([...p.done, id])] };
+  return { it, was };
+}
+function goalSettle(it) { money().extraDebt = it.extraAt = Math.max(0, Math.round(it.budget - costlyMins())); syncDebtGoal(); }
+function goalUndo(g) { if (!g) return; const { extraDebt, ...rest } = g.was; Object.assign(g.it, rest); money().extraDebt = extraDebt; }
+
+function movesNow() {
+  const f = facts(), own = state.items.filter((it) => !it.sample && isActive(it) && it.title.trim()), named = (fn) => own.filter((it) => !it.moneyStep && fn(it));
+  const has = Object.fromEntries(['left', 'starter', 'buffer', 'rate'].map((k) => [k, !!stepItem(k) && isActive(stepItem(k))])); has.debt = !!debtGoal();
+  return pickMoves({ f, ready: moneyReady(), money: (n) => fmtMoney(Math.round(n)), cards: f.costly.every((d) => d.type === 'card'), method: money().method, has, today: todayStr(), later: state.settings.movesLater || {},
+    career: named((it) => it.domain === 'career').length > 0, streams: named(canEarn).length > 0, idle: sortItems(named((it) => it.domain !== 'skill' && !it.nextAction)).map((it) => ({ id: it.id, title: cut(it.title, 40), area: domainOf(it).name })) });
+}
+const slideOf = (id) => { const s = slideFor(facts().left), set = id === 'debt' ? Number(money().extraDebt) || 0 : 0; return { ...s, value: clamp(ui.moveX?.[id] ?? (set || s.start), s.step, s.max) }; };
+function moveGains(m, x) {
+  if (m.id === 'debt') { const p = clearPlan(costlyNow(), x, money().method); return [[p.saved === null ? 'Real progress' : fmtMoney(Math.round(p.saved)), p.saved === null ? 'minimums alone never clear it' : 'less interest than paying minimums'], [p.never ? 'Not yet' : monthLabel(p.months), facts().costly.every((d) => d.type === 'card') ? 'cards paid off' : 'paid off']]; }
+  return [[monthLabel(Math.ceil(m.short / x)), 'you get there'], [fmtMoney(m.short), 'to go']];
+}
+const gainsHTML = (m, x) => moveGains(m, x).map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('');
+const slideText = (m, x) => { const f = facts(), rest = f.left - x; return `${m.id === 'debt' ? 'Pay' : 'Save'} <b>${fmtMoney(x)}</b> ${m.id === 'debt' ? 'extra ' : ''}a month. That leaves ${fmtMoney(Math.max(0, rest))}.${m.id === 'debt' && !f.steps.starter.done && rest > 0 ? ' Use some of it to build one month of safety.' : ''}`; };
+// Which of Max's clips suits the move: snapping a card, a rising chart, the first bill, a straight look; a coin toss for the rest.
+const MOVE_CLIP = { debt: 5, raise: 3, stream: 6, left: 2 };
+const itemClip = (it) => (it === debtGoal() ? 4 : it.moneyStep ? 1 : { career: 3, income: 6, venture: 6, skill: 1 }[it.domain] || 1);
+function moveHTML(m, lead) {
+  const s = m.slide ? slideOf(m.id) : null, x = m.slide ? slideOf(m.id).value : 0;
+  const color = { Money: 'var(--accent)', Career: 'var(--d-career)', 'Side income': 'var(--d-income)', Ventures: 'var(--d-venture)' }[m.kind] || 'var(--accent)';
+  return `<article class="bm ${lead ? 'bm-lead' : ''}"><div class="bm-in"><div class="bm-kind" style="--c:${color}"><span class="dot"></span>${m.kind}</div><h3>${esc(m.title)}</h3>
+    ${s ? `<div class="bm-gains" aria-live="polite">${gainsHTML(m, x)}</div><label class="bm-slide"><span id="bm-text">${slideText(m, x)}</span><input type="range" id="bm-range" data-move="${m.id}" min="${s.step}" max="${s.max}" step="${s.step}" value="${x}" aria-label="Amount a month" aria-valuetext="${fmtMoney(x)} a month"></label>`
+      : `<p class="bm-big">${m.big}</p><p>${m.text}</p>`}
+    <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? MOVE_CLIP[m.id] || 1 : 0) : ''}</article>`;
+}
+function moveStripHTML(f) {
+  const w = worth(), cost = f.costly.reduce((n, d) => n + (Number(d.balance) * (Number(d.rate) || 0)) / 1200, 0), cell = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  return `<dl class="bms-strip">${w.missing.length ? '' : cell('Net worth', signed(w.net))}${cell('Left each month', signed(f.left))}${cost >= 1 ? cell(`${f.costly.every((d) => d.type === 'card') ? 'Card interest' : 'Costly interest'} each month`, fmtMoney(Math.round(cost))) : ''}</dl>`;
+}
+function bestMovesHTML(one) {
+  const it = ui.planOf && item(ui.planOf); if (it && isActive(it)) return planHTML(it);
+  const list = movesNow(); if (!list.length) return '';
+  const lead = one ? null : list[0], rest = one ? list.slice(0, 2) : list.slice(1), f = facts();
+  return `<section class="bms" aria-label="Best moves"><div class="bms-head"><h2>${one ? 'Good moves after that' : 'Your best move today'}</h2><p>${moneyReady() ? 'Picked from your own numbers. You only decide yes or no.' : 'You only decide yes or no.'}</p></div>
+    ${lead ? moveHTML(lead, true) : ''}${rest.length ? `<div class="bms-two">${rest.map((m) => moveHTML(m)).join('')}</div>` : ''}
+    ${moneyReady() ? `${moveStripHTML(f)}<p class="bms-note">Estimates from what you typed, not promises. Bills count as ${fmtMoney(f.essentials)} a month. <button class="link-btn" data-action="money-numbers">Change my numbers</button></p>` : ''}</section>`;
+}
+function planSteps(it) {
+  if (it === debtGoal()) {
+    const p = goalPays(it), order = clearPlan(costlyNow(), goalExtra(it), money().method).order || [], next = order.find((d) => !p.list.some((x) => x.id === d.id)), name = (id) => debtName(byId(money().debts, id));
+    return [{ t: `Plan set at ${fmtPay(costlyMins() + goalExtra(it) || it.budget)} a month in total`, done: true, w: '' }, ...p.list.filter((x) => byId(money().debts, x.id)).map((x) => ({ t: p.done.includes(x.id) ? `${name(x.id)} payment made` : payText1(x), done: p.done.includes(x.id), w: 'This month' })),
+      ...(costlyNow().length > p.list.filter((x) => Number(byId(money().debts, x.id)?.balance) > 0).length ? [{ t: 'Pay the minimum on the others', w: 'This month' }] : []), ...(next ? [{ t: `Then ${debtName(next)}, and on down the list`, w: 'Later' }] : [])];
+  }
+  if (it.moneyStep) return it.milestones.map((m) => ({ t: esc(m.text), done: m.done, w: '' }));
+  const at = Number(it.autoStep) || 0, g = goalOf(it);
+  return g.kind.steps.map((t, i) => ({ t: esc(i === at && it.nextAction ? it.nextAction : t), done: i < at, w: i === at ? 'Now' : '' }));
+}
+function planHTML(it) {
+  const goal = it === debtGoal(), owe = facts().costlyDebt, frac = goal && it.startOwed > 0 ? clamp(1 - owe / it.startOwed, 0, 1) : 0, next = goal ? goalNext(it) : null, steps = planSteps(it), fresh = ui.planUndo?.id === it.id;
+  return `<section class="bms" aria-label="Your plan" data-id="${it.id}"><div class="bms-head"><h2>${fresh ? 'Done. Here is your plan.' : 'Your plan'}</h2><p>${fresh ? 'The goal, the timing and the steps are set. Nothing to fill in.' : ''}</p></div>
+    <article class="bm bm-plan"><div class="bm-in"><h3>${esc(it.title)}${it.targetDate ? ` by ${new Date(`${it.targetDate}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : ''}</h3>
+      ${goal ? `<div class="bm-bar" role="img" aria-label="${Math.round(frac * 100)}% cleared"><i style="width:${Math.max(1, frac * 100).toFixed(1)}%"></i></div><p>${fmtMoney(owe)} to go${frac >= 0.01 ? `, ${Math.round(frac * 100)}% cleared` : ''}</p>` : ''}
+      <ol class="bm-steps">${steps.map((s, i) => `<li class="${s.done ? 'done' : ''}"><i>${s.done ? I.check : i + 1}</i><span>${s.t}</span><small>${s.w}</small></li>`).join('')}</ol>
+      ${goal && !next && owe > 0 ? '<p>This month is paid. The next payment shows here when the new month starts.</p>' : ''}
+      <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}<button class="btn" data-action="plan-close">Back to today</button>${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
+      ${goal ? '<p class="bms-note">You make the payments at your bank. Outworth never moves money.</p>' : ''}</div></article></section>`;
+}
+function setUpMove(id) {
+  const m = movesNow().find((x) => x.id === id); if (!m) return;
+  if (id === 'know') { ui.moneyTab = 'numbers'; return switchView('money'); }
+  const x = m.slide ? slideOf(id).value : id === 'debt' ? Number(money().extraDebt) || 0 : 0, mm = money(), undo = { extraDebt: mm.extraDebt, item: '', made: false, before: null };
+  // A blank item left on the board is used first, so it does not sit there empty.
+  const start = (domain, title, extra = {}) => { const old = extra.moneyStep ? stepItem(extra.moneyStep) : state.items.find((o) => untouched(o) && !o.title.trim() && o.domain === domain); if (old) { undo.before = JSON.stringify(old); if (!isActive(old)) old.stage = 'building'; } const it = old || blankItem({ domain }); Object.assign(it, { title, ...extra }); if (!old) { undo.made = true; state.items.unshift(it); } touch(it); log('created', it); return it; };
+  let it;
+  commit(() => {
+    if (id === 'debt') {
+      const owe = facts().costlyDebt; mm.extraDebt = x;
+      it = start('income', m.title.split(',')[0], { moneyStep: 'debt', stage: 'building', horizon: 'now', impact: 5, effort: 1, why: byId(MONEY_STEPS, 'debt').why, nextAction: 'Make this month\'s payment', milestones: [], auto: ['targetDate'], budget: costlyMins() + x, extraAt: x, startOwed: owe, pays: null }); syncDebtGoal();
+    } else if (id === 'left' || id === 'starter' || id === 'buffer') {
+      const st = byId(MONEY_STEPS, id), first = id === 'left' ? 'Cancel one thing you no longer use' : m.slide ? `Set up an automatic transfer of ${fmtMoney(x)} a month to savings` : 'Set up a small automatic transfer to savings', how = [first, ...st.how.slice(id === 'left' ? 1 : 2)];
+      it = start('income', st.title, { moneyStep: id, stage: 'building', horizon: 'now', impact: 5, effort: 1, why: st.why, nextAction: first, targetDate: m.slide ? monthsOut(Math.ceil(m.short / x)) : '', milestones: how.map((text) => ({ id: uid(), text, done: false })) });
+    } else if (id === 'rate') it = start('income', m.title, { moneyStep: 'rate', stage: 'building', horizon: 'now', impact: 3, effort: 1, nextAction: 'Call the card with the highest rate and ask for a lower one', milestones: ['Call the card with the highest rate and ask for a lower one', 'Call the others', 'Update the rates in your numbers'].map((text) => ({ id: uid(), text, done: false })) });
+    else if (m.item) { it = item(m.item); undo.before = JSON.stringify(it); const had = autoOf(it); it.auto = ['nextAction']; it.autoStep = 0; fillItem(it); it.auto = [...new Set([...had, 'nextAction'])]; if (it.stage !== 'building') { it.stage = 'building'; it.auto = it.auto.filter((k) => k !== 'stage'); } touch(it); }
+    else { it = start(id === 'raise' ? 'career' : 'income', m.title); it.auto = AUTO.filter((k) => k !== 'domain'); fillItem(it, true); }
+    undo.id = it.id; snapshotMoney(false); ui.planOf = it.id; ui.planUndo = undo;
+  }, { immediate: true });
+  $('.bms')?.scrollIntoView({ block: 'nearest' }); $('.bms .btn-primary')?.focus({ preventScroll: true });
+}
+function undoMove() {
+  const u = ui.planUndo; if (!u) return;
+  commit(() => { const i = state.items.findIndex((o) => o.id === u.id); if (i >= 0) { if (u.made) state.items.splice(i, 1); else state.items[i] = JSON.parse(u.before); } if (u.made || u.before) state.activity = state.activity.filter((a, k) => !(k < 3 && a.itemId === u.id && a.type === 'created')); money().extraDebt = u.extraDebt; ui.planOf = ui.planUndo = null; snapshotMoney(false); }, { immediate: true });
+  toast('Put back as it was.');
+}
+function goalPay() { const it = debtGoal(), n = it && goalNext(it); ui.planUndo = null; if (n) openDebtPay(n.id, n.amount, true); else toast('This month is paid. The next payment shows when the new month starts.'); }
+
 /* ---------- Focus: one next action ---------- */
 const skippedToday = () => { const sk = state.settings.skips; return sk && sk.date === todayStr() ? sk.ids : []; };
 function actionQueue() {
   const focus = state.settings.focusIds;
   const rank = (it) => (focus.includes(it.id) ? 0 : it.targetDate && daysUntil(it.targetDate) <= 14 ? 1 : 2);
-  const list = sortItems(activeItems().filter((it) => it.nextAction));
+  const list = sortItems(activeItems().filter((it) => it.nextAction && !(it === debtGoal() && !goalNext(it))));
   return list.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it) - rank(b.it) || a.i - b.i).map((x) => x.it);
 }
 function oneThingHTML(it, queue) {
@@ -1352,14 +1490,15 @@ function oneThingHTML(it, queue) {
   }
   const feeds = it.supports.map(item).filter((o) => o && isActive(o)).sort((a, b) => b.impact - a.impact)[0];
   const due = it.targetDate ? daysUntil(it.targetDate) : null;
-  return `<section class="one" data-id="${it.id}" style="--c:${domainOf(it).color}">
+  return `<section class="one has-max" data-id="${it.id}" style="--c:${domainOf(it).color}">${mascot('bm-max', '', state.settings.onboarded ? itemClip(it) : 0)}
     <div class="eyebrow">Next action<span class="one-date">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span></div>
-    <p class="one-action">${esc(it.nextAction)}</p>
+    <p class="one-action">${it === debtGoal() ? payText1(goalNext(it)) : esc(it.nextAction)}</p>
     <div class="one-foot">
       <span class="one-for"><span class="dot"></span><span>For <b>${esc(it.title) || 'Untitled'}</b>${feeds ? `, which supports <b>${esc(feeds.title) || 'Untitled'}</b>` : ''}${due !== null ? ` · <span class="${due < 0 ? 'overdue' : due <= 14 ? 'due-soon' : ''}">${fmtDue(it.targetDate)}</span>` : ''}</span></span>
       <span class="grow"></span>
       <button class="btn" data-action="not-today">Not today</button>
-      <button class="btn btn-primary" data-action="complete-next">${I.check}Done</button>
+      ${it.moneyStep || autoOf(it).includes('nextAction') ? '<button class="btn" data-action="plan-open">See the plan</button>' : ''}
+      ${it === debtGoal() ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : `<button class="btn btn-primary" data-action="complete-next">${I.check}Done</button>`}
     </div></section>`;
 }
 
@@ -1374,7 +1513,7 @@ function renderFocus() {
   const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
   const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it);
 
-  if (!state.items.length) return emptyState('Start with one ambition', 'The Focus view shows what you have committed to this week, what is in motion and what needs a look. It fills in as you add items.');
+  if (!state.items.length && !moneyReady()) return emptyState('Start with one ambition', 'The Focus view shows what you have committed to this week, what is in motion and what needs a look. It fills in as you add items.');
   if (ui.query.trim()) {
     const hits = sortItems(state.items.filter((it) => matches(it, ui.query)));
     return `<section><div class="section-head"><h3>Results</h3><span class="hint">${plural(hits.length, 'match', 'matches')} for "${esc(ui.query)}"</span></div>
@@ -1391,6 +1530,7 @@ function renderFocus() {
   const section = (title, hint, body, extra = '') => `<section><div class="section-head"><h3>${title}</h3>${hint ? `<span class="hint">${hint}</span>` : ''}<span class="grow"></span>${extra}</div>${body}</section>`;
   const rows = (list, empty, opts) => `<div class="rows">${list.length ? list.map((it) => rowHTML(it, opts)).join('') : `<div class="row-empty">${empty}</div>`}</div>`;
   const also = [...focus, ...inMotion.filter((it) => !focusSet.has(it.id))].filter((it) => it !== one);
+  const moves = bestMovesHTML(queue.length > 0);
   const hasCover = covers.has(NORTHSTAR_COVER);
   const someday = act.filter((it) => !placeInTime(it)).length;
   const more = [
@@ -1401,6 +1541,8 @@ function renderFocus() {
 
   return samplesNotice() + `<div id="backup-notice">${backupNoticeHTML()}</div><div class="focus-page">
     ${quoteHTML()}
+    ${queue.length && !(ui.planOf && item(ui.planOf)) ? oneThingHTML(one, queue) : ''}
+    ${moves}
     <div class="northstar ${hasCover ? 'has-cover' : ''}" data-cover-drop="${NORTHSTAR_COVER}">
       ${hasCover ? `<img class="northstar-bg" src="${covers.get(NORTHSTAR_COVER)}" alt=""><div class="northstar-shade"></div>` : ''}
       <div class="northstar-tools">
@@ -1412,7 +1554,7 @@ function renderFocus() {
     </div>
     <div class="focus">
       <div class="focus-main">
-        ${oneThingHTML(one, queue)}
+        ${queue.length || moves ? '' : oneThingHTML(one, queue)}
         ${section(focus.length ? 'Also this week' : 'Also in motion', '', rows(also, focus.length || one ? 'Nothing else. One thing at a time.' : 'Pick up to three items in your weekly review and they will sit here.', {}), `<button class="btn btn-sm btn-ghost" data-action="review">${I.review}${s.lastReviewAt ? 'Review' : 'Start a review'}</button>`)}
         ${insightsHTML()}
         ${more ? `<details class="fold focus-more" id="focus-more" ${ui.focusMore ? 'open' : ''}><summary>More: committed, quiet and recent</summary><div class="focus-more-body">${more}</div></details>` : ''}
@@ -1733,6 +1875,7 @@ function moneyRow() {
   return { date: todayStr(), debt: f.debt, cash: f.cash, noCash: m.cash === '', income: f.income, earned: f.earned, debts, free: at(fr.free), dream: at(fr.dream), net: null };
 }
 function snapshotMoney(fresh = true) {
+  syncDebtGoal();
   const m = money(), row = moneyRow();
   if (m.assets.length) { const w = worth(); if (!w.missing.length) row.net = Math.round(w.net); }
   if (fresh) m.updatedAt = nowISO();
@@ -2604,9 +2747,9 @@ function debtNote(d) {
 }
 // The debt your plan pays first, which is the likeliest one to log a payment on.
 const firstOwed = () => { const m = money(); return m.debts.filter((d) => Number(d.balance) > 0).sort((a, b) => (m.method === 'small' ? a.balance - b.balance : (Number(b.rate) || 0) - (Number(a.rate) || 0)))[0]; };
-function openDebtPay(id) {
+function openDebtPay(id, amount, back) {
   const d = byId(money().debts, id) || firstOwed();
-  ui.moneyTab = 'numbers'; ui.debtPay = d ? { id: d.id, amount: '' } : null;
+  ui.moneyTab = 'numbers'; ui.debtPay = d ? { id: d.id, amount: amount ? plainNum(amount) : '', back } : null;
   if (ui.view === 'money') render(); else switchView('money');
   if (!d) return toast('No debt with a balance to pay. Add one here first.');
   const el = $('[data-debtpay]'); el?.scrollIntoView({ block: 'center' }); el?.focus();
@@ -2622,8 +2765,10 @@ function saveDebtPay() {
   if (amount === null || !(amount > 0)) return fail('Enter what you paid, like 250.');
   if (amount > old + 0.004) return fail(`That is more than you owe. Enter ${fmtExact(old)} to clear it.`);
   const before = { balance: d.balance, was: d.was, paidAt: d.paidAt || '' }, left = Math.max(0, Math.round((old - amount) * 100) / 100);
-  commit(() => { d.balance = left; ui.debtPay = null; snapshotMoney(); debtChanged(d.id); }, { immediate: true });
-  const undo = () => toast(`Logged ${fmtExact(amount)} toward ${debtName(d) === esc(d.name) ? cut(d.name, 30) : debtName(d)}`, { action: 'Undo', onAction: () => commit(() => { Object.assign(d, before); paidQueue.delete(d.id); snapshotMoney(); }, { immediate: true }) });
+  let goal = null; const back = ui.debtPay.back; ui.planUndo = null;
+  commit(() => { goal = goalPaid(d.id); d.balance = left; ui.debtPay = null; if (goal) goalSettle(goal.it); snapshotMoney(); debtChanged(d.id); }, { immediate: true });
+  if (back) switchView('focus');
+  const undo = () => toast(`Logged ${fmtExact(amount)} toward ${debtName(d) === esc(d.name) ? cut(d.name, 30) : debtName(d)}`, { action: 'Undo', onAction: () => commit(() => { Object.assign(d, before); goalUndo(goal); paidQueue.delete(d.id); snapshotMoney(); }, { immediate: true }) });
   celebrate(left ? () => (d.balance === left ? payMoment(d, amount, old) : null) : null, undo);
 }
 function debtRowsHTML() {
@@ -2957,7 +3102,7 @@ function goalOf(it, auto = autoOf(it), readDate = false) {
 // The date is read once, when the goal is written: read again later, "in 3 months" would keep moving away.
 function fillItem(it, readDate = false) {
   const auto = autoOf(it);
-  if (!auto.length || !it.title.trim()) return;
+  if (it.moneyStep || !auto.length || !it.title.trim()) return;
   const g = goalOf(it, auto, readDate);
   auto.forEach((k) => { if (k !== 'stage' || isActive(it)) it[k] = g[k]; });
 }
@@ -3096,9 +3241,11 @@ function setField(it, field, value) {
   touch(it);
 }
 function completeNext(it) {
+  if (it === debtGoal()) return goalPay();
+  ui.planUndo = null;
   if (!it.nextAction) return;
   const text = it.nextAction;
-  commit(() => { log('next-done', it, text); it.nextAction = ''; if (autoOf(it).includes('nextAction')) { it.autoStep = (Number(it.autoStep) || 0) + 1; fillItem(it); } touch(it); });
+  commit(() => { log('next-done', it, text); it.nextAction = ''; if (autoOf(it).includes('nextAction')) { it.autoStep = (Number(it.autoStep) || 0) + 1; fillItem(it); } else if (it.moneyStep) { const m = it.milestones.find((x) => !x.done && x.text === text); if (m) m.done = true; it.nextAction = it.milestones.find((x) => !x.done)?.text || ''; } touch(it); });
   if (it.nextAction) return toast(`Done. Next: ${it.nextAction}`, { action: 'Change it', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
   toast(`Done: ${text}`, { action: 'Set next', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
 }
@@ -3389,7 +3536,9 @@ function openData() {
 const mascotStill = '<img src="mascot.webp" alt="">';
 const mascot = (cls, shot = '', clip = 0) => `<span class="mascot ${cls} ${shot}" aria-hidden="true">${clip && !matchMedia('(prefers-reduced-motion: reduce)').matches ? `<video src="mascot-${clip}.mp4" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>` : mascotStill}</span>`;
 document.addEventListener('error', (e) => { const box = e.target.closest?.('.mascot'); if (!box) return; if (e.target.tagName === 'VIDEO') box.innerHTML = mascotStill; else box.remove(); }, true);
-document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (v?.ended) v.play().catch(() => {}); });
+document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused && v.dataset.hold ? '' : '1'; if (v.dataset.hold) v.pause(); else v.play().catch(() => {}); return; } if (v.ended) v.play().catch(() => {}); });
+// On the best move card the clip rests on its last frame, then goes again, until you click it.
+document.addEventListener('ended', (e) => { const v = e.target; if (!v.closest?.('.bm-max')) return; setTimeout(() => { if (!v.isConnected || v.dataset.hold) return; v.classList.add('swap'); setTimeout(() => { v.currentTime = 0; v.classList.remove('swap'); v.play().catch(() => {}); }, 260); }, 3500); }, true);
 function openWelcome(step = 0) {
   ui.modal = 'welcome'; ui.welcome = { step };
   renderWelcome();
@@ -4217,6 +4366,14 @@ document.addEventListener('click', (e) => {
       case 'open': return openItem(actEl.dataset.id);
       case 'pick-cover': e.stopPropagation(); ui.coverTarget = actEl.dataset.cover; $('#cover-file').click(); return;
       case 'remove-cover': e.stopPropagation(); dropCover(actEl.dataset.cover); return;
+      case 'move-setup': return setUpMove(actEl.dataset.moveId);
+      case 'move-later': { const id = actEl.dataset.moveId, d = new Date(), was = state.settings.movesLater; commit(() => { state.settings.movesLater = { ...was, [id]: dayISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7)) }; }); return toast('Set aside for a week.', { action: 'Undo', onAction: () => commit(() => { if (was) state.settings.movesLater = was; else delete state.settings.movesLater; }) }); }
+      case 'move-ideas': ui.moneyTab = 'ideas'; return switchView('money');
+      case 'money-numbers': ui.moneyTab = 'numbers'; return switchView('money');
+      case 'goal-pay': return goalPay();
+      case 'plan-open': ui.planOf = actEl.closest('[data-id]').dataset.id; ui.planUndo = null; return render();
+      case 'plan-close': ui.planOf = ui.planUndo = null; return render();
+      case 'plan-undo': return undoMove();
       case 'auto-fill': {
         if (!sel) return;
         const was = JSON.stringify({ auto: sel.auto ?? null, ...Object.fromEntries(AUTO.map((k) => [k, sel[k]])) });
@@ -4260,6 +4417,7 @@ document.addEventListener('click', (e) => {
   if (t.closest('#palette') && !t.closest('.palette')) return closePalette();
   if (t.closest('#modal') && !t.closest('.modal')) return ui.modal === 'welcome' ? finishWelcome() : closeModal();
   if (t.closest('#inspector-backdrop')) { ui.selectedId = null; return render(); }
+  if (t.closest('.bm-max, .bms')) return;
   const card = t.closest('#view [data-id]');
   if (card && !t.closest('button, input, select, textarea, a')) return openItem(card.dataset.id);
 });
@@ -4283,6 +4441,7 @@ document.addEventListener('input', (e) => {
   if (t.dataset.pay && ui.review) { ((ui.review.pay ||= {})[t.dataset.stream] ||= {})[t.dataset.pay] = t.value; $('#review-pay-error').textContent = ''; return; }
   if (t.matches('[data-pay-date]') && ui.review) { ui.review.payDate = t.value; $('#review-pay-error').textContent = ''; return; }
   if (t.dataset.log) { ui.logDraft[t.dataset.log] = t.value; const e = $('#log-error'); if (e) e.textContent = ''; return; }
+  if (t.dataset.move) { const m = movesNow().find((x) => x.id === t.dataset.move), x = Number(t.value); (ui.moveX ||= {})[t.dataset.move] = x; if (m) { $('.bm-gains').innerHTML = gainsHTML(m, x); $('#bm-text').innerHTML = slideText(m, x); t.setAttribute('aria-valuetext', `${fmtMoney(x)} a month`); } return; }
   if (t.dataset.wi) { const k = t.dataset.wi; ui.wi[k] = Number(t.value) || 0; ui.wiAsk = false; t.setAttribute('aria-valuetext', wiOut(k)); $(`output[for="wi-${k}"]`).textContent = wiOut(k); return wiRefresh(); }
   if (t.dataset.money) {
     const [head, id] = t.dataset.money.split('.');
