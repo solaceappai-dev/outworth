@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-pPld5/zT0O5Zasy2qSBQ3aV662uJn8t1umn9zzxlgUw='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.anthropic.com https://api.coingecko.com https://api.gold-api.com https://open.er-api.com https://api.twelvedata.com">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Plan career moves, skills, side income and ventures, and see the day your income streams could cover your life.">
+<meta property="og:title" content="Outworth: outgrow your paycheck">
+<meta property="og:description" content="Plan career moves, skills, side income and ventures, and see the day your income streams could cover your life.">
+<meta name="theme-color" content="#0c3b2e">
+<title>Outworth</title>
+<script>
+  // Apply the saved theme before first paint so the page never flashes.
+  try {
+    var saved = JSON.parse(localStorage.getItem('horizon.board.v1') || 'null');
+    var theme = saved && saved.settings && saved.settings.theme;
+    if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+  } catch (e) {}
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='120' height='120' rx='27' fill='%230c3b2e'/%3E%3Cg transform='translate(18.7 101.8) scale(.95)'%3E%3Cg fill='none' stroke-width='12'%3E%3Cpath d='M72 -39A33 33 0 1 1 39 -72' stroke='%23f5f0e1'/%3E%3Cpath d='M39 -72A33 33 0 0 1 72 -39' transform='translate(9 -9)' stroke='%23b8f28c'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css?v=5eaa2733a8">
+</head>
+<body>
+<div class="app" id="app">
+  <nav class="rail" id="rail" aria-label="Primary"></nav>
+  <main class="main" id="main">
+    <header class="topbar" id="topbar"></header>
+    <section class="view" id="view" aria-live="polite"></section>
+  </main>
+  <aside class="inspector" id="inspector" aria-label="Item details"></aside>
+  <div class="inspector-backdrop" id="inspector-backdrop"></div>
+</div>
+
+<div class="palette-root" id="palette" hidden></div>
+<div class="modal-root" id="modal" hidden></div>
+<div class="toast-root" id="toast" aria-live="polite"></div>
+<input type="file" id="import-file" accept="application/json,.json" hidden>
+<input type="file" id="resume-file" accept=".docx,.txt,.md,.pdf" hidden>
+<input type="file" id="cover-file" accept="image/*" hidden>
+
+<script src="app.js?v=e9bdd06e68"></script>
+</body>
+</html>
