@@ -982,6 +982,7 @@ a:hover { text-decoration: underline; }
 .tj-flag:focus-visible .hit { stroke: var(--focus); stroke-width: 2; }
 .rt-flag { position: absolute; top: 3px; height: 26px; display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; font-size: 12.5px; font-weight: 500; transform: translateX(-5px); }
 .rt-flag.left { flex-direction: row-reverse; transform: translateX(calc(-100% + 5px)); }
+.rt-flag span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rt-flag i { width: 10px; height: 10px; transform: rotate(45deg); background: var(--d-income); flex: none; }
 .rt-gem { width: 8px; height: 8px; transform: rotate(45deg); background: var(--c); flex: none; }
 .rt-flag small { margin-left: 9px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
