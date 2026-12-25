@@ -832,7 +832,7 @@ function computeInsights() {
   if (moneyReady() && daysSince(money().updatedAt) > 35) push(`money-old-${(money().updatedAt || '').slice(0, 10)}`, 2, 'Your money numbers are over a month old. A quick update keeps the plan honest.', 'money-update', null, 'Update');
   if (moneyReady()) { const done = facts().steps; act.filter((it) => it.moneyStep && done[it.moneyStep]?.done).forEach((it) => push(`money-done-${it.id}`, 2, `Your numbers say "${it.title}" is done. Mark it achieved.`, 'open', it.id)); }
   if (moneyReady()) act.filter((it) => canPlan(it) && Number(it.earnsGoal) > 0 && it.targetDate && daysUntil(it.targetDate) < 0).slice(0, 1).forEach((it) => push(`money-late-${it.id}`, 2, `"${it.title}" passed its date, so it no longer counts toward your Freedom Date. Give it a new one.`, 'open', it.id));
-  if (s.profile.stack && gapTarget() && !act.some((it) => it.domain === 'skill' && !it.sample)) { const r = skillGaps(gapTarget(), '', haveText(), []); if (r?.gaps.length) push('skill-gaps', 1, `${plural(r.gaps.length, 'skill')} to build for the role you want. Start with ${r.gaps[0].name}.`, 'gaps', null, 'See'); }
+  if (s.profile.stack && gapTarget() && !act.some((it) => it.domain === 'skill' && !it.sample)) { const r = skillGaps(gapTarget(), '', haveText(), [], s.profile.role); if (r?.gaps.length) push('skill-gaps', 1, `${plural(r.gaps.length, 'skill')} to build for the role you want. Start with ${r.gaps[0].name}.`, 'gaps', null, 'See'); }
   if (act.length >= 3) DOMAINS.filter((d) => !act.some((it) => it.domain === d.id)).forEach((d) => push(`empty-${d.id}`, 1, `Nothing in ${d.name}. Even one spark keeps the board honest.`, 'new', null, 'Add', d.id));
   const dismissed = new Set(s.insightsDismissed);
   return out.filter((i) => !dismissed.has(i.id)).sort((a, b) => b.severity - a.severity);
@@ -1172,6 +1172,10 @@ const SKILLS = {
   'Public speaking': ['Give one five-minute talk to a small group', 'public speaking|present(?:ing|ations?)(?: skills)?'],
   'Writing': ['Write one page explaining something you know well', 'technical writing|copywriting|written communication|writing skills|documentation'],
   'Leading people': ['Take the lead on one small project with at least one other person', 'people management|team lead\\w*|leadership|led (?:a )?teams?|lead(?:ing)? (?:a )?teams?|manag(?:e|ed|ing) (?:a )?(?:teams?|people|staff)|supervis(?:e|ed|ing|ory)'],
+  'Leading across teams': ['Run one project that spans two teams, and coach whoever leads each part', 'manag\\w+ (?:multiple|several|two or more|\\d+) teams|(?:multiple|several|multi)[- ]teams? leadership|managers? of managers|manag(?:e|ing) managers'],
+  'Reliability and incidents': ['Write up one outage: what broke, why, and what stops it next time', 'incident (?:response|management|triage)|root[- ]cause|uptime|SLAs?|site reliability|post-?mortems?'],
+  'Automation': ['Automate one task you repeat every week, and note the time it saves', '(?:process|workflow|cloud|infrastructure|self-service|operational) automation|automation (?:initiatives|solutions|tooling|issues)|infrastructure automation|scripting'],
+  'AI in operations': ['Use an AI tool on one task you repeat, and note the time saved', 'AI(?:/ML)?[- ](?:assisted|driven|enabled|powered)|AIOps|AI and automation|AI tools', ''],
   'Coaching and mentoring': ['Offer to help one newer person for a month', 'coach\\w*|mentor\\w*|staff development'], 'Hiring': ['Sit in on one interview and write your own notes', 'hiring|recruit(?:ing|ment)|interviewing candidates|talent acquisition'],
   'Budgeting': ['Build a simple monthly budget for a team or project', 'budget\\w*|p&l|profit and loss|cost control'], 'Scheduling': ['Plan one full week of shifts or tasks and check what slipped', 'scheduling|shift planning|rota|rostering'],
   'Inventory': ['Track one set of stock for a month and note what runs out', 'inventory|stock control|merchandising'], 'Process improvement': ['Map one task step by step and remove a step', 'process improvement|lean|six sigma|continuous improvement|operational efficiency'],
@@ -1188,15 +1192,24 @@ const SKILLS = {
   'Reading plans and blueprints': ['Work through one free set of plans, room by room', 'blueprints?|schematics|technical drawings|construction plans'], 'Commercial driving license': ['Get the learner permit handbook and book the written test', 'cdl|class a|commercial driv\\w+'], 'Equipment operation': ['Ask which machine ticket is most needed where you work', 'forklift|equipment operation|heavy equipment|power tools|hand tools'],
   'Legal research': ['Research one question and write a one-page memo', 'legal research|westlaw|lexis\\w*'], 'Local market knowledge': ['Track ten local listings from asking price to sale', 'market knowledge|market analysis|local market'], 'Talking to customers': ['Have five conversations with people who have the problem you want to solve', 'customer (?:discovery|interviews|conversations)|user interviews'],
 };
+// Software postings read in full for the list below. counts: how many of them mention each skill.
+const SOFT_CHECKED = '2026-12-25', SOFT_ROLE = 'Software operations manager';
+const SOFT_POSTS = [
+  ['PTC, Senior Cloud Operations Manager', 'https://ptc.wd1.myworkdayjobs.com/en-US/PTC/job/Senior-Cloud-Operations-Manager_JR112187-1', '$175,000 to $250,000'],
+  ['CloudBolt, Senior Manager, Cloud Ops', 'https://freehire.me/jobs/senior-manager-cloud-ops-cloudbolt-software-g635ew6m', '$165,000 to $215,000', true],
+  ['Oracle, Cloud Operations Senior Manager', 'https://simplify.jobs/p/c128fe83-183e-409a-bebb-0ec88b86ccb8/Cloud-Operations-Senior-Manager', '$118,300 to $251,600', true],
+];
+const SOFT_COUNTS = { 'Leading people': 3, 'Stakeholder communication': 3, 'Reliability and incidents': 3, 'Automation': 3, 'AI in operations': 3, 'Cloud (AWS, Azure or Google)': 2, 'Process improvement': 2, 'Budgeting': 2, 'Security basics': 2, 'CI/CD': 2, 'Coaching and mentoring': 1, 'Hiring': 1 };
 const ROLES = [
   ['Engineering manager', /engineering (?:manager|director|lead)|head of engineering|\bcto\b|development manager/i, ['Leading people', 'Coaching and mentoring', 'Hiring', 'System design', 'Project management', 'Stakeholder communication', 'Prioritization', 'Budgeting']],
+  [SOFT_ROLE, /^(?!.*\b(?:product|project|program(?:me)?|sales|account|marketing|customer|finance|hr|recruit\w*|engineer)\b)(?=.*\b(?:managers?|director|head|vp|vice president|lead)\b).*\b(?:software|saas|cloud|devops|sre|site reliability|tech(?:nical|nology)? (?:operations|ops)|production operations|platform operations|it operations)\b/i, Object.keys(SOFT_COUNTS)],
   ['Machine learning engineer', /machine learning|\b(?:ml|ai) engineer/i, ['Python', 'Machine learning', 'Statistics', 'SQL', 'Cloud (AWS, Azure or Google)', 'Docker and Kubernetes', 'System design', 'Testing']],
   ['Data scientist', /data scien/i, ['Statistics', 'Python', 'SQL', 'Machine learning', 'Data visualization', 'Stakeholder communication', 'Git']],
   ['Data analyst', /data analy|business intelligence|\bbi analyst|business analyst|reporting analyst/i, ['SQL', 'Excel', 'Data visualization', 'Data analysis', 'Statistics', 'Stakeholder communication', 'Python']],
   ['DevOps or cloud engineer', /devops|site reliability|\bsre\b|cloud (?:engineer|architect)|platform engineer|infrastructure|\binfra\b/i, ['Linux', 'Cloud (AWS, Azure or Google)', 'Docker and Kubernetes', 'CI/CD', 'Infrastructure as code', 'Monitoring', 'Python', 'Networking (IT)']],
   ['Security analyst', /security (?:analyst|engineer|specialist)|cyber ?security/i, ['Security basics', 'Networking (IT)', 'Linux', 'Risk management', 'Python', 'Troubleshooting', 'Writing']],
   ['IT support', /\bit (?:support|technician|specialist|manager)|help ?desk|system(?:s)? administrator|sysadmin/i, ['Troubleshooting', 'Customer service', 'Networking (IT)', 'Security basics', 'Linux', 'Cloud (AWS, Azure or Google)', 'Writing']],
-  ['Software engineer', /software|web dev|(?<!(?:estate|business|property|land) )developer|programmer|full[- ]?stack|front[- ]?end|back[- ]?end|(?:staff|principal|senior) engineer/i, ['System design', 'Testing', 'APIs', 'SQL', 'Git', 'Cloud (AWS, Azure or Google)', 'CI/CD', 'Stakeholder communication']],
+  ['Software engineer', /software(?! (?:product|project|program(?:me)?|sales|account|marketing)\b)|web dev|(?<!(?:estate|business|property|land) )developer|programmer|full[- ]?stack|front[- ]?end|back[- ]?end|(?:staff|principal|senior) engineer/i, ['System design', 'Testing', 'APIs', 'SQL', 'Git', 'Cloud (AWS, Azure or Google)', 'CI/CD', 'Stakeholder communication']],
   ['Product manager', /product (?:manager|owner|lead|director)|head of product/i, ['Product strategy', 'User research', 'Prioritization', 'Data analysis', 'Stakeholder communication', 'Writing', 'Agile', 'SQL']],
   ['Construction manager', /construction|site (?:manager|supervisor|superintendent)|foreman/i, ['Safety', 'Reading plans and blueprints', 'Scheduling', 'Budgeting', 'Leading people', 'Negotiation', 'Project management']],
   ['Project manager', /(?:project|program|programme|delivery) (?:manager|coordinator|lead|director)|scrum master|\bpmo?\b/i, ['Project management', 'Stakeholder communication', 'Risk management', 'Budgeting', 'Agile', 'Leading people', 'Scheduling', 'Negotiation']],
@@ -1220,7 +1233,33 @@ const ROLES = [
   ['Administrative assistant', /administrat|executive assistant|office (?:manager|assistant)|receptionist|secretary/i, ['Office tools', 'Scheduling', 'Writing', 'Customer service', 'Excel', 'Budgeting', 'Project management']],
   ['Founder or business owner', /founder|\bceo\b|entrepreneur|own(?:er)?\b.*(?:business|company|companies)|business owner|start(?:ing)? (?:a|my) (?:business|company)/i, ['Talking to customers', 'Sales', 'Budgeting', 'Digital marketing', 'Product strategy', 'Negotiation', 'Hiring']],
   ['Operations manager', /operations|general manager|\bcoo\b/i, ['Process improvement', 'Leading people', 'Budgeting', 'Data analysis', 'Project management', 'Hiring', 'Negotiation']],
+  ['People manager', /^\W*(?:(?:become|be|get promoted to|move up to|promotion to) )?(?:an? )?(?:(?:senior|sr\.?|people|team|group) )*(?:manager|director)\W*$/i, ['Leading people', 'Coaching and mentoring', 'Stakeholder communication', 'Process improvement', 'Budgeting', 'Hiring', 'Data analysis']],
 ];
+// First steps for someone who already manages people. The ones in SKILLS assume a first try.
+const LEAD_STEPS = {
+  'Coaching and mentoring': 'Coach one person toward a lead role, and note what changed',
+  'Stakeholder communication': 'Send directors one short monthly update: results, risks and the decision you need',
+  'Process improvement': 'Fix one problem that keeps coming back, with numbers from before and after',
+  'Budgeting': 'Find one cost your team can cut, and put a yearly figure on it',
+  'Hiring': 'Own one hire from the job post to their first 90 days',
+  'Data analysis': 'Pick one number your team owns and report it every month',
+  'Project management': 'Run one project across two teams, with dates and a weekly update',
+  'Prioritization': 'Agree the top three for the quarter with your director, and what you will drop',
+  'Negotiation': 'Lead one vendor or staffing negotiation, with your goal and limit written down first',
+  'Risk management': 'Keep a list of your team\'s five biggest risks and review it every month',
+  'Public speaking': 'Present your team\'s results to leadership once this quarter',
+  'Conflict resolution': 'Settle one disagreement between two teams, and write down what was agreed',
+  'Reliability and incidents': 'Take the incident that repeats most, remove its cause, and record the count before and after',
+  'Automation': 'Pick one manual task your team repeats, get it automated, and count the hours saved',
+  'AI in operations': 'Try AI on one repeated task, such as sorting tickets, and measure the time saved',
+  'Cloud (AWS, Azure or Google)': 'Learn what your service costs to run each month, and what drives it',
+  'Security basics': 'Own one access or compliance review from start to finish',
+  'CI/CD': 'Map how a change reaches customers, and remove one risky manual step',
+};
+// Does this job title mean managing people? Many manager titles run a product, a project or accounts instead, so those do not count.
+const NOT_PEOPLE = /\b(?:product|project|program(?:me)?|account|case|office|property|brand|marketing|community|social media|content|success|relationship|portfolio|category|territory|partner|partnerships?|release|delivery|engagement|asset|fund|wealth|investment|change|campaign|event|contracts?|vendor|risk|data) managers?\b|\bmanagers?,? (?:of )?(?:products?|projects?|programs?|accounts?)\b|\b(?:assistant|secretary|advisor|adviser|analyst|reports?|reporting) (?:to|for)\b|\b(?:aspiring|future|trainee|art|creative|film|music|casting) (?:team )?(?:managers?|directors?|supervisors?)\b/i;
+const managesPeople = (title) => /\b(?:managers?|director|head of|supervisor|superintendent|foreman|vice president|vp|chief \w+ officer|c[eot]o)\b/i.test(title) && !NOT_PEOPLE.test(title);
+const seniorLead = (title) => managesPeople(title) && /\b(?:senior|sr|group|director|head of|vice president|vp)\b/i.test(title);
 const skillRe = {};
 const skillTest = (name) => skillRe[name] || (skillRe[name] = (([, pat, flags]) => new RegExp(`(?<![\\w+])(?:${pat || name.replace(/[^\w ]/g, '\\$&')})(?![\\w])`, `${flags ?? 'i'}g`))(SKILLS[name]));
 // The name as whole words, so "Digital" is not Git. One to three letters must match exactly, or "go" would count as Go.
@@ -1230,9 +1269,17 @@ const showsSkill = (name, text) => { const re = skillTest(name); re.lastIndex = 
 const POST_NOISE = /\b(?:we(?:'|’)?re|we are|now|currently|actively) (?:hiring|recruiting)\b|\bhiring (?:an?|for|manager|process|event|immediately)\b|\b(?:drug|background|alcohol|medical|covid(?:-19)?|pre-employment)[- ](?:and drug )?(?:test\w*|screen\w*|check\w*)|\bdrug and alcohol test\w*/gi;
 const POST_SKIP = /^\W*(?:(?:our |the |your )?(?:benefits|perks|compensation|pay|culture)\b|what we offer|we offer|why (?:join|work|you)|about (?:us|the company|our)|who we are|our (?:company|mission|values)|equal opportunity|eeo\b)/i, POST_WANT = /requirement|qualif|responsib|duties|what you|about (?:the (?:role|job|position)|you)|the role|skills|experience|you have|nice[- ]to|preferred|must/i;
 const roleFor = (text) => ROLES.find(([name]) => name.toLowerCase() === String(text).trim().toLowerCase()) || ROLES.find(([, re]) => re.test(text)) || null;
-// have: text describing what the person can do. learning: titles of skills in progress. Returns null when there is nothing to compare with.
-function skillGaps(target, post, have, learning) {
-  let want = [], role = null;
+// "Senior manager" and "Senior operations manager" name no industry, so it comes from the job the person has now, or from software in their own strengths.
+const BARE_OPS = /^\W*(?:(?:become|be|get promoted to) )?(?:an? )?(?:(?:senior|sr\.?|group) )*(?:operations|ops) (?:manager|director)\W*$|^\W*director of operations\W*$/i;
+const TECH = /\b(?:software|saas|web apps?|cloud|devops|sre|developer|javascript|typescript|python|kubernetes|aws|azure)\b/i;
+const roleIn = (text, now = '', have = '') => {
+  const r = roleFor(text); if (!r || !(r[0] === 'People manager' || BARE_OPS.test(text)) || !managesPeople(now)) return r;
+  const own = roleFor(now); if ((!own || own[0] === 'Operations manager' || own[0] === 'People manager') && TECH.test(have)) return roleFor(SOFT_ROLE);
+  return (r[0] === 'People manager' && own) || r;
+};
+// have: text describing what the person can do. learning: titles of skills in progress. now: their job title. Returns null when there is nothing to compare with.
+function skillGaps(target, post, have, learning, now = '') {
+  let want = [], role = null; const leads = managesPeople(now);
   if (post.trim()) {
     let soft = false, skip = false;
     const hits = {};
@@ -1246,13 +1293,17 @@ function skillGaps(target, post, have, learning) {
     });
     want = Object.entries(hits).sort((a, b) => b[1].must - a[1].must || b[1].n - a[1].n).map(([name, h]) => ({ name, why: h.must ? `The job post asks for it${h.n > 1 ? ` ${h.n} times` : ''}.` : 'The job post lists it as a plus.' }));
   } else {
-    role = roleFor(target); if (!role) return null;
-    const list = [...role[2]];
-    if (/\b(?:senior|staff|principal|lead)\b/i.test(target)) ['Coaching and mentoring', 'Stakeholder communication'].reverse().forEach((k) => { const i = list.indexOf(k); if (i > 2) list.splice(i, 1); if (i < 0 || i > 2) list.splice(2, 0, k); });
-    want = list.map((name, i) => ({ name, why: i < 3 ? 'Usually one of the first things these roles ask for.' : 'Common in these roles.' }));
+    role = roleIn(target, now, have); if (!role) return null;
+    let list = [...role[2]];
+    if (seniorLead(target)) { const front = ['Leading people', 'Leading across teams', 'Stakeholder communication']; list = [...front, ...list.filter((k) => !front.includes(k))]; if (!list.includes('Coaching and mentoring')) list.splice(4, 0, 'Coaching and mentoring'); }
+    else if (/\b(?:senior|staff|principal|lead)\b/i.test(target)) ['Coaching and mentoring', 'Stakeholder communication'].reverse().forEach((k) => { const i = list.indexOf(k); if (i > 2) list.splice(i, 1); if (i < 0 || i > 2) list.splice(2, 0, k); });
+    want = list.map((name, i) => ({ name, why: name === 'Leading across teams' ? 'Senior managers often run more than one team.' : role[0] === SOFT_ROLE && SOFT_COUNTS[name] ? `In ${SOFT_COUNTS[name]} of the ${SOFT_POSTS.length} software job posts checked.` : i < 3 ? 'Usually one of the first things these roles ask for.' : 'Common in these roles.' }));
   }
-  const out = { role: role ? role[0] : '', post: !role, have: [], learning: [], gaps: [] };
-  want.forEach((w) => { (showsSkill(w.name, have) ? out.have : learning.some((t) => showsSkill(w.name, t)) ? out.learning : out.gaps).push({ ...w, step: SKILLS[w.name][0] }); });
+  const out = { role: role ? role[0] : '', post: !role, leads, fromJob: false, have: [], learning: [], gaps: [] };
+  want.forEach((w) => {
+    const job = leads && w.name === 'Leading people' && !showsSkill(w.name, have); if (job) out.fromJob = true;
+    (job || showsSkill(w.name, have) ? out.have : learning.some((t) => showsSkill(w.name, t)) ? out.learning : out.gaps).push({ ...w, step: (leads && LEAD_STEPS[w.name]) || SKILLS[w.name][0] });
+  });
   return out;
 }
 /* ---------- Skill gaps: the dialog ---------- */
@@ -1275,7 +1326,7 @@ function renderGaps() {
 function paintGaps() { const el = $('#gap-out'); if (el && ui.gaps) el.innerHTML = gapsHTML(); }
 // The current answer: Claude's if there is one, with anything since added or claimed moved out of the gaps.
 function gapResult() {
-  const g = ui.gaps; if (!g.ai) return skillGaps(g.role, g.post, haveText(), learningTitles());
+  const g = ui.gaps; if (!g.ai) return skillGaps(g.role, g.post, haveText(), learningTitles(), state.settings.profile.role);
   const same = (a, b) => hasName(b, a), out = { ...g.ai, have: [...g.ai.have], learning: [], gaps: [] };
   g.ai.gaps.forEach((x) => (same(haveText(), x.name) ? out.have : learningTitles().some((t) => same(t, x.name)) ? out.learning : out.gaps).push(x)); return out;
 }
@@ -1289,16 +1340,23 @@ function gapsHTML() {
   if (!r.have.length && !r.gaps.length && !r.learning.length) return `<p class="data-meta">I did not recognise any skills in that. Paste the full job post, including the requirements.</p>${err}${claude}`;
   const show = g.all ? r.gaps : r.gaps.slice(0, 3);
   return `${r.read ? `<p class="gap-read">${esc(r.read)}</p>` : ''}
-    ${r.have.length ? `<p class="gap-line"><b>You have</b> ${names(r.have)}</p>` : ''}${r.learning.length ? `<p class="gap-line"><b>On your board</b> ${names(r.learning)}</p>` : ''}
-    ${!known ? '<p class="gap-line">Your profile lists no strengths yet, so everything shows as a gap. <button class="link-btn" data-action="resume">Fill it in from a resume</button></p>' : ''}
-    ${r.gaps.length ? `<h3 class="gap-h">Learn next</h3><div class="gap-list">${show.map((x) => `<div class="sg-row"><div><b>${esc(x.name)}</b><p>${esc(x.why)}</p><p class="gap-step">${I.arrow}<span>${esc(x.step)}</span></p></div>
+    ${r.have.length ? `<p class="gap-line"><b>You have</b> ${names(r.have.map((x) => (r.fromJob && x.name === 'Leading people' ? { name: 'Leading people (from your job title)' } : x)))}</p>` : ''}${r.learning.length ? `<p class="gap-line"><b>On your board</b> ${names(r.learning)}</p>` : ''}
+    ${!known && !r.fromJob ? '<p class="gap-line">Your profile lists no strengths yet, so everything shows as a gap. <button class="link-btn" data-action="resume">Fill it in from a resume</button></p>' : ''}
+    ${r.gaps.length ? `<h3 class="gap-h">${r.leads ? 'Learn or prove next' : 'Learn next'}</h3><div class="gap-list">${show.map((x) => `<div class="sg-row"><div><b>${esc(x.name)}</b><p>${esc(x.why)}</p><p class="gap-step">${I.arrow}<span>${esc(x.step)}</span></p></div>
       <div class="gap-acts"><button class="btn btn-sm" data-action="gap-add" data-skill="${esc(x.name)}">${I.plus}Add to board</button><button class="btn btn-sm btn-ghost" data-action="gap-have" data-skill="${esc(x.name)}">I have this</button></div></div>`).join('')}</div>
       ${r.gaps.length > 3 ? `<button class="link-btn" data-action="gap-all">${g.all ? 'Show the top three' : `Show ${r.gaps.length - 3} more`}</button>` : ''}`
     : '<p class="gap-line"><b>No gaps left on this list.</b> Your next step is proof: a project, a result or a reference for each one.</p>'}
-    <p class="data-meta">${r.ai ? 'Written by Claude. Check it against real job posts.' : r.post ? 'From the skills I recognise in the post. Read it yourself for anything unusual.' : `Based on what ${esc(r.role.toLowerCase().replace(/^(hr|it) /, (m) => m.toUpperCase()).replace(/\bhvac\b/, 'HVAC').replace(/^devops/, 'DevOps'))} roles commonly ask for. A real job post gives a closer match.`}</p>${err}${claude}`;
+    <p class="data-meta">${r.ai ? 'Written by Claude. Check it against real job posts.' : r.post ? 'From the skills I recognise in the post. Read it yourself for anything unusual.' : `Based on what ${esc(r.role.toLowerCase().replace(/^(hr|it) /, (m) => m.toUpperCase()).replace(/\bhvac\b/, 'HVAC').replace(/^devops/, 'DevOps'))} roles commonly ask for. A real job post gives a closer match.`}</p>${r.ai || r.post ? '' : gapSourceHTML(r.role)}${err}${claude}`;
+}
+// Where a built-in list comes from, said plainly.
+function gapSourceHTML(role) {
+  if (role !== SOFT_ROLE) return '<details class="gap-post gap-src"><summary>What am I judged against?</summary><p class="data-meta">A general list written for this app, not live job posts. Treat it as a starting point, and paste a real post for the job you want.</p></details>';
+  return `<details class="gap-post gap-src"><summary>What am I judged against?</summary><p class="data-meta">Three senior cloud operations job posts at software companies, read in full on ${fmtDate(SOFT_CHECKED)}. That is a small sample, and posts close, so paste one you want for a closer match. Leading across teams is not from these posts; it comes from guides on moving up to senior manager.</p>
+    <ul class="data-meta">${SOFT_POSTS.map(([n, u, p, shut]) => `<li><a href="${u}" target="_blank" rel="noopener noreferrer">${n}</a>: ${p} a year${shut ? ' (now closed)' : ''}</li>`).join('')}
+    <li><a href="${BLS}management/computer-and-information-systems-managers.htm" target="_blank" rel="noopener noreferrer">US BLS, May 2025</a>: half of computer and information systems managers earn more than $175,140; in the information sector, $200,510</li></ul></details>`;
 }
 // The career move this skill would serve, if one of the person's own items names the same kind of role.
-function moveFor(target) { const role = roleFor(target); const words = target.trim().toLowerCase(); return state.items.find((it) => it.domain === 'career' && !it.sample && isActive(it) && ((role && roleFor(it.title) === role) || (words && it.title.toLowerCase().includes(words)))); }
+function moveFor(target) { const now = state.settings.profile.role, have = haveText(), role = roleIn(target, now, have); const words = target.trim().toLowerCase(); return state.items.find((it) => it.domain === 'career' && !it.sample && isActive(it) && ((role && roleIn(it.title, now, have) === role) || (words && it.title.toLowerCase().includes(words)))); }
 function addGap(name) {
   const g = ui.gaps, x = gapResult()?.gaps.find((k) => k.name === name); if (!x) return;
   const move = moveFor(g.role), where = g.role.trim() ? cut(g.role.trim(), 60) : 'the job post I compared';
