@@ -51,7 +51,7 @@ const nowISO = () => new Date().toISOString();
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const byId = (list, id) => list.find((x) => x.id === id);
-const domainOf = (item) => byId(DOMAINS, item.domain) || DOMAINS[0];
+const domainOf = (item) => byId(DOMAINS, item.domain) || (item.domain === 'life' ? LIFE_AREA : DOMAINS[0]);
 const stageOf = (item) => byId(STAGES, item.stage) || STAGES[0];
 const horizonOf = (item) => byId(HORIZONS, item.horizon) || HORIZONS[3];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
@@ -122,7 +122,7 @@ function blankItem(overrides = {}) {
     id: uid(), domain: 'career', title: '', why: '', stage: 'spark', horizon: 'next',
     impact: 3, effort: 3, nextAction: '', milestones: [], supports: [], resources: [],
     tags: [], notes: '', targetDate: '', metric: null, sample: false,
-    earnsNow: '', earnsGoal: '', proof: '', ideaId: '', moneyStep: '',
+    earnsNow: '', earnsGoal: '', proof: '', ideaId: '', moneyStep: '', lifeStep: '', lifeIdea: '', lifeWon: false,
     createdAt: t, updatedAt: t, achievedAt: null, ...overrides,
   };
 }
@@ -196,6 +196,167 @@ function cleanMoney(raw) {
   m.log = cleanLog(m.log); if (!isISO(m.askedAt)) m.askedAt = '';
   return m;
 }
+/* ---------- Life: three taps a week. Pure part first. ---------- */
+// Six areas are asked about, three a week. Answers are 0 (poor), 1 or 2 (good). Money and progress are read from the app.
+const idea = (id, title, big, text, ...steps) => ({ id, title, big, text, steps });
+const LIFE_ASK = [
+  { id: 'time', name: 'Time for yourself', area: 'Time', options: ['Too little', 'Some', 'Plenty'], note: 'Suggested because time was short', ideas: [
+    idea('chore', 'Win back two hours a week', 'About 104 hours a year for you', 'Pick one chore to automate, share or drop. Low cost, low effort.', 'Pick one chore you would gladly never do again', 'Automate it, share it or drop it', 'Put your two free hours on the calendar'),
+    idea('cancel', 'Drop one standing commitment', 'One evening back', 'Find the thing you keep saying yes to out of habit.', 'Look at last week and find the one you would not miss', 'Say no, or hand it over', 'Keep the free slot empty for a week'),
+    idea('phone', 'Keep one hour a day phone-free', 'Seven hours a week back', 'Same hour each day, phone in another room.', 'Choose the hour', 'Try it for three days', 'Decide if it stays') ] },
+  { id: 'stress', name: 'Stress', area: 'Calm', options: ['High', 'Okay', 'Low'], says: ['Stressed', 'Okay', 'Calm'], note: 'Suggested because stress was high', ideas: [
+    idea('worry', 'Take one worry off your plate', 'One less thing on your mind', 'Name what weighs on you most, then take the smallest step on it.', 'Write down the one thing that weighs on you most', 'Do the smallest step on it, or ask someone to help', 'Keep one evening free with nothing planned'),
+    idea('outside', 'Take ten minutes outside each day', 'Free, and hard to get wrong', 'No phone and no goal. Just out and back.', 'Pick a time that already has a gap', 'Go three days in a row', 'Keep it if it helped'),
+    idea('list', 'End each workday with tomorrow\'s list', 'Work stays at work', 'Three lines on paper, then stop.', 'Write tomorrow\'s three things before you stop today', 'Do it for the rest of the week', 'Keep it if evenings feel lighter') ] },
+  { id: 'energy', name: 'Energy', area: 'Energy', options: ['Drained', 'Okay', 'Strong'], note: 'Suggested because energy was low', ideas: [
+    idea('wake', 'Keep one wake-up time for a week', 'Same time, weekends too', 'A steady wake-up time is one of the simplest ways to steady your sleep.', 'Pick a time you can keep every day', 'Hold it for seven days', 'Notice how the week felt'),
+    idea('walk', 'Walk after one meal a day', 'Fifteen minutes, free', 'Tie it to a meal and you will not have to remember it.', 'Pick the meal', 'Walk after it for three days', 'Finish the week'),
+    idea('strong', 'Train three times this week', 'Twenty minutes each', 'Weights, push-ups or a class. Go easy if you are out of practice or hurt.', 'Put three sessions on the calendar', 'Do the first two', 'Do the third') ] },
+  { id: 'people', name: 'Time with people you like', area: 'People', options: ['None', 'Some', 'Plenty'], note: 'Suggested because you saw few people', ideas: [
+    idea('call', 'Call one friend you miss', 'Ten minutes is enough', 'No reason needed. Most people are glad you called.', 'Pick the person', 'Call, or send a voice note', 'Set a day to meet'),
+    idea('standing', 'Start one standing meetup', 'Same day, no planning', 'Coffee, a game or the gym. A fixed day beats good intentions.', 'Pick the day and what you will do', 'Invite one or two people', 'Hold the first one'),
+    idea('favor', 'Do one kind thing nobody asked for', 'Small, and it lasts', 'Fix it, bring it or say it. Then expect nothing back.', 'Pick someone', 'Do it this week') ] },
+  { id: 'fun', name: 'Something fun', area: 'Fun', options: ['No', 'A little', 'Yes'], note: 'Suggested because fun was missing', ideas: [
+    ['sunrise', 'Watch the sunrise from the highest spot near you', 'Free', 'Bring coffee. You will have the place to yourself.'], ['laststop', 'Ride a bus or train to the last stop', 'Under $10', 'Get off, look around, eat something you cannot name.'],
+    ['country', 'Cook a dish from a country you have never been to', 'Under $20', 'Pick the country first, then find the recipe.'], ['stars', 'Find three constellations', 'Free', 'Get away from the street lights and use a free star map.'],
+    ['cache', 'Go on a geocaching hunt', 'Free', 'Strangers have hidden small boxes near you. A free app shows where.'], ['trick', 'Learn one card trick and fool somebody', 'Free', 'One evening of practice, then show it to a friend.'],
+    ['thrift', 'Dress each other from a thrift store', 'Under $20', 'Bring a friend, set a $10 limit each, and wear it to dinner.'], ['taste', 'Host a blind taste test', 'Under $20', 'Five cheap hot sauces, sodas or chips. Everyone ranks them.'],
+    ['openmic', 'Go to an open mic night', 'Often free', 'Watch, or put your name down.'], ['movie', 'Film a one-minute movie', 'Free', 'One phone, one friend, one hour. No second takes.'],
+    ['chess', 'Play chess with a stranger in a park', 'Free', 'Lose once. It is a good way to meet people.'], ['swap', 'Trade a skill with a friend', 'Free', 'You teach one thing for half an hour, then they do.'],
+    ['camp', 'Camp in your own living room or yard', 'Free', 'Blankets, a flashlight, no screens.'], ['shelter', 'Walk a shelter dog', 'Free', 'Many shelters need help for an hour. Call ahead.'],
+    ['local', 'Watch a small local game', 'Under $15', 'High school or minor league. Pick a side and be loud.'], ['song', 'Write and record one terrible song', 'Free', 'The worse it is, the better this goes.'],
+    ['color', 'Go on a one-color photo walk', 'Free', 'Ten photos, all of one color. You will see your street differently.'], ['disc', 'Play a round of disc golf', 'Under $15', 'Most courses are free. Borrow or buy one disc.'],
+    ['museum', 'Use a museum\'s free day', 'Free', 'Pick one piece and stay with it for ten minutes.'], ['tour', 'Be a tourist where you live', 'Under $20', 'Do the thing visitors do and you never have.'],
+  ].map(([id, title, big, text]) => idea(id, title, big, text, 'Give it a day and a time', 'Go and do it')) },
+  { id: 'purpose', name: 'Work that feels worth it', area: 'Purpose', options: ['No', 'Partly', 'Yes'], note: 'Suggested because work felt empty', ideas: [
+    idea('hour', 'Give one hour to work you care about', 'Before anything else that day', 'It does not have to pay yet. It has to be yours.', 'Name the work', 'Block the hour', 'Do it'),
+    idea('star', 'Write your one-sentence aim', 'A reason behind the to-do list', 'Say where you want to be in three years. Today shows it as your north star.', 'Write a rough version in five minutes', 'Put it on Today as your north star', 'Read it again in a week'),
+    idea('teach', 'Help one person with what you know', 'Proof that your skills matter', 'Answer a question, review a resume, or fix something for someone.', 'Pick the person', 'Help them this week') ] },
+];
+const LIFE_AUTO = [{ id: 'money', area: 'Money', options: ['Needs work', 'Getting there', 'Solid'] }, { id: 'progress', area: 'Progress', options: ['Stalled', 'Moving', 'Strong'] }];
+// Lessons, by area. Each is the idea in plain words, never a quotation, with where it comes from and one thing to try.
+const LESSONS = [
+  ['time', 'Seneca', 'On the Shortness of Life', 'You have enough time. Most of it goes to things that never mattered.', 'Name one thing that took an hour this week and gave nothing back. Skip it next week.'],
+  ['time', 'Naval Ravikant', 'The Almanack of Naval Ravikant', 'Put a price on your hour. If someone else can do a job for less than that, let them.', 'Pick your number, then hand off one job below it.'],
+  ['stress', 'Epictetus', 'Enchiridion', 'Some things are up to you and some are not. Peace comes from telling them apart.', 'Split today\'s worry in two: what you can act on, and what you can only accept.'],
+  ['stress', 'Seneca', 'Letters to Lucilius, 13', 'We suffer more from what we imagine than from what happens.', 'Write the worst case, how likely it is, and what you would do next.'],
+  ['stress', 'Jocko Willink and Leif Babin', 'Extreme Ownership', 'When everything goes wrong at once, step back, find the biggest problem, and fix that one first.', 'Write down every open problem. Work only on the top one today.'],
+  ['stress', 'David Goggins', 'Can\'t Hurt Me', 'Keep a list of hard things you have already survived, and reach for it when it gets hard again.', 'Write five. Keep them on your phone.'],
+  ['stress', 'Scott Galloway', 'Notes on Being a Man', 'Action soaks up anxiety. Doing something small beats thinking about it longer.', 'Take the ten-minute version of what you are avoiding.'],
+  ['energy', 'Andrew Huberman', 'Huberman Lab, sleep toolkit', 'Good nights start in the morning: daylight soon after waking, and the same wake-up time each day.', 'Step outside within an hour of waking for three days. Never look straight at the sun.'],
+  ['energy', 'Jordan Peterson', '12 Rules for Life, rule 2', 'Look after yourself the way you would look after someone you are responsible for.', 'Ask what you would tell a friend who slept and ate like you did this week.'],
+  ['energy', 'David Goggins', 'Can\'t Hurt Me', 'The urge to quit shows up long before your real limit does.', 'Go ten minutes longer than usual at something. Stop if it hurts.'],
+  ['energy', 'Marcus Aurelius', 'Meditations, book 5', 'When getting up is hard, remember you are getting up to do the work of a human being.', 'Tonight, write down the one thing worth getting up for.'],
+  ['people', 'Jordan Peterson', '12 Rules for Life, rule 3', 'Keep company with people who want the best for you.', 'Think of who is glad when you win. See one of them this week.'],
+  ['people', 'Robert Glover', 'No More Mr. Nice Guy', 'Being nice in the hope of getting something back is a deal nobody else agreed to. Say what you need.', 'Ask for one thing plainly this week, and be fine with a no.'],
+  ['people', 'Seneca', 'Letters to Lucilius, 3', 'Take your time choosing a friend. Once you have, trust them fully.', 'Tell one close friend something you have been keeping to yourself.'],
+  ['people', 'Marcus Aurelius', 'Meditations, book 2', 'Expect to meet difficult people today. They are still your own kind, and made to work with you.', 'Give one difficult person a patient answer today.'],
+  ['fun', 'Jordan Peterson', '12 Rules for Life, rule 12', 'Even in hard stretches, stop for the small good things in front of you.', 'Stop for one today: a dog, a song, a good coffee.'],
+  ['fun', 'Tim Ferriss', 'The 4-Hour Workweek', 'Do not save all the living for the end. Take small breaks from work all the way through.', 'Put one day off in the next month on the calendar now.'],
+  ['fun', 'Scott Galloway', 'Notes on Being a Man', 'Good things happen when you leave the house. Go where people are.', 'Say yes to the next invitation you would usually skip.'],
+  ['purpose', 'Friedrich Nietzsche', 'Twilight of the Idols', 'If you know why you are living, you can put up with almost any how.', 'Finish this sentence: I am doing all this so that...'],
+  ['purpose', 'Jordan Peterson', '12 Rules for Life, rule 7', 'Choose what is meaningful over what is easy right now.', 'Find one easy thing you did this week. Swap it for the one that counts.'],
+  ['purpose', 'Miyamoto Musashi', 'Dokkodo', 'Pick your path, then do not wander from it.', 'Say no to one good thing that is not your thing.'],
+  ['purpose', 'Robert Greene', 'Mastery', 'What pulled you in as a child is a clue to the work you are meant to do.', 'List three things you loved at ten. Look for one of them in your work today.'],
+  ['purpose', 'Naval Ravikant', 'The Almanack of Naval Ravikant', 'Look for what feels like play to you but looks like work to others.', 'Ask a friend what you make look easy.'],
+  ['money', 'Naval Ravikant', 'The Almanack of Naval Ravikant', 'Renting out your time has a ceiling. Owning a piece of something does not.', 'Write down one thing you could own a part of, or build.'],
+  ['money', 'Seneca', 'Letters to Lucilius, 18', 'Live simply on purpose for a few days and see how little there was to fear.', 'Try three days on the basics. Notice what you did not miss.'],
+  ['money', 'Alex Hormozi', '$100M Offers', 'Do not compete on price. Make the offer so good that saying no feels silly.', 'Take something you could sell and add one thing that removes the buyer\'s risk.'],
+  ['progress', 'Jocko Willink', 'Discipline Equals Freedom', 'Discipline is not a cage. It is what buys you freedom later.', 'Pick one thing to do every day this week, whether or not you feel like it.'],
+  ['progress', 'Jordan Peterson', '12 Rules for Life, rule 4', 'Measure yourself against who you were yesterday, not who someone else is today.', 'Write down one thing you can do now that you could not a year ago.'],
+  ['progress', 'David Goggins', 'Can\'t Hurt Me', 'Be honest with yourself in the mirror, then break the goal into small steps you can see.', 'Put one goal on a note on your mirror tonight.'],
+].map(([area, who, from, text, act], i) => ({ id: i, area, who, from, text, act }));
+
+const weekBack = (week, n) => { const [y, m, d] = week.split('-').map(Number), t = new Date(y, m - 1, d - 7 * n); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+const lifeHas = (e, id) => e[id] !== null && e[id] !== undefined;
+// A week counts once its three questions are answered, so nothing shifts halfway through.
+const lifeFull = (e) => !!e && e.asked.every((id) => lifeHas(e, id));
+function cleanLife(raw) {
+  const ids = LIFE_ASK.map((q) => q.id), val = (v) => (v === 0 || v === 1 || v === 2 ? v : null), num = (v, max) => (Number.isFinite(v) && v >= 0 && v <= max ? v : null), seen = new Set();
+  return { log: (Array.isArray(raw?.log) ? raw.log : []).filter((e) => e && /^\d{4}-\d{2}-\d{2}$/.test(e.week) && !seen.has(e.week) && seen.add(e.week))
+    .map((e) => { const asked = [...new Set(Array.isArray(e.asked) ? e.asked.filter((id) => ids.includes(id)) : [])]; return { week: e.week, asked: asked.length === 3 ? asked : ['time', 'stress', 'fun'], ...Object.fromEntries(ids.map((id) => [id, val(e[id])])), score: num(e.score, 100), n: num(e.n, 8) }; })
+    .sort((a, b) => (a.week < b.week ? 1 : -1)).slice(0, 260) };
+}
+// The latest answer for each area from the last four weeks, and how many answers in a row were poor.
+function lifeReads(log, week) {
+  const from = weekBack(week, 3), done = log.filter((e) => e.week <= week && lifeFull(e)), out = {};
+  LIFE_ASK.forEach((q) => { const own = done.filter((e) => lifeHas(e, q.id)); if (!own.length || own[0].week < from) return; let low = 0; while (own[low]?.[q.id] === 0 && (!low || own[low].week >= weekBack(own[low - 1].week, 3))) low++; out[q.id] = { v: own[0][q.id], week: own[0].week, low, prev: own[1]?.[q.id] }; });
+  return out;
+}
+// This week's three questions: up to two areas that were poor, so change is noticed, then whatever was asked longest ago.
+function lifeAsk(log, week) {
+  const done = log.filter((e) => e.week < week && lifeFull(e)); if (!done.length) return ['time', 'stress', 'fun'];
+  const r = lifeReads(done, week), ids = LIFE_ASK.map((q) => q.id), last = (id) => done.find((e) => lifeHas(e, id))?.week || '';
+  const low = ids.filter((id) => r[id]?.v === 0).sort((a, b) => r[b].low - r[a].low).slice(0, 2);
+  const rest = ids.filter((id) => !low.includes(id)).sort((a, b) => (last(a) < last(b) ? -1 : last(a) > last(b) ? 1 : 0)).slice(0, 3 - low.length);
+  return ids.filter((id) => low.includes(id) || rest.includes(id));
+}
+// Every area counts the same. Areas nobody has answered are left out, not guessed.
+function lifeScore(reads, auto) {
+  const all = [...Object.values(reads).map((x) => x.v), ...Object.values(auto).filter((v) => v !== null)];
+  return Object.keys(reads).length < 3 ? null : { score: Math.round((all.reduce((a, b) => a + b, 0) / (all.length * 2)) * 100), n: all.length };
+}
+const lifeWeeks = (log, week, now, n = 8) => Array.from({ length: n }, (_, i) => { const w = weekBack(week, n - 1 - i), e = log.find((x) => x.week === w), ok = lifeFull(e); return { week: w, score: !ok ? null : w === week && now ? now.score : e.score, n: !ok ? null : w === week && now ? now.n : e.n }; });
+function lifeTrend(weeks) {
+  const done = weeks.filter((w) => w.score !== null), last = done[done.length - 1], prev = done[done.length - 2]; if (!last) return '';
+  if (last !== weeks[weeks.length - 1]) return 'From your last answers. Three taps bring it up to date.';
+  if (!prev) return 'Your first reading. Next week shows which way it is going.';
+  if (prev.n !== last.n) return `Now counting ${last.n} areas instead of ${prev.n}, so compare from here.`;
+  if (done.length >= 3 && done.every((w) => w === last || w.score < last.score)) return 'Best in eight weeks.';
+  return last.score > prev.score ? 'Better than the time before.' : last.score < prev.score ? 'Lower than the time before.' : 'Same as the time before.';
+}
+// Areas that need help, longest-running first. An answer older than two weeks is too old to act on.
+const lifeBusy = (reads, week) => reads.time?.v === 0 && reads.time.week >= weekBack(week, 2);
+const lifeLow = (log, week) => { const r = lifeReads(log, week), old = weekBack(week, 2); return LIFE_ASK.filter((q) => r[q.id]?.v === 0 && r[q.id].week >= old).map((q) => ({ q, weeks: r[q.id].low, week: r[q.id].week })).sort((a, b) => b.weeks - a.weeks); };
+// Something that worked before comes first, then something new. A different start each week keeps it fresh; turn is "Show another".
+function lifeIdea(q, week, past, turn = 0) {
+  const won = past.filter((p) => p.area === q.id && p.worked).map((p) => p.idea), used = past.filter((p) => p.area === q.id).map((p) => p.idea), spin = q.id === 'fun' ? Math.floor(Date.parse(`${week}T00:00:00Z`) / 6048e5) * 7 : 0;
+  const list = q.ideas.map((_, i) => q.ideas[(i + spin) % q.ideas.length]), again = q.id === 'fun' ? [] : list.filter((x) => won.includes(x.id)), order = [...again, ...list.filter((x) => !used.includes(x.id)), ...list.filter((x) => used.includes(x.id) && !again.includes(x))];
+  return { ...order[turn % order.length], again: again.includes(order[turn % order.length]) };
+}
+// tried: the week each area's goal was last finished or parked. The same answer never brings it back; a newer poor one does.
+function lifePick(log, week, today, later, tried = {}, past = [], turn = 0) {
+  const low = lifeLow(log, week).find(({ q, week: said }) => !(later[`life-${q.id}`] > today) && !(tried[q.id] >= said)); if (!low) return null;
+  const { q, weeks } = low, x = lifeIdea(q, week, past, turn), care = q.id === 'stress' && weeks >= 3 ? ' If it has felt heavy for a while, someone you trust or a doctor can help.' : '';
+  return { id: `life-${q.id}`, life: q.id, idea: x.id, kind: q.note, title: x.title, big: x.big, text: `${x.again ? 'This helped last time. ' : ''}${x.text}${care}`, steps: x.steps, weeks };
+}
+// Low once: right after the first move. Low twice running: first, unless money is running short. Side income waits when time is short.
+function rankLife(moves, life) {
+  if (!life) return moves;
+  const rest = life.busy ? [...moves.filter((m) => m.id !== 'stream'), ...moves.filter((m) => m.id === 'stream')] : moves.slice();
+  if (life.pick) rest.splice(life.pick.weeks >= 2 && rest[0]?.id !== 'left' ? 0 : Math.min(1, rest.length), 0, life.pick);
+  return rest;
+}
+// Two areas that move together in the person's own weeks. Needs ten shared weeks, three on each side, and a clear gap.
+function lifePattern(log) {
+  const done = log.filter(lifeFull); let best = null;
+  LIFE_ASK.forEach((a) => LIFE_ASK.forEach((b) => { if (a === b) return;
+    const both = done.filter((e) => lifeHas(e, a.id) && lifeHas(e, b.id)), good = both.filter((e) => e[a.id] > 0), bad = both.filter((e) => e[a.id] === 0); if (both.length < 10 || good.length < 3 || bad.length < 3) return;
+    const mean = (l) => l.reduce((n, e) => n + e[b.id], 0) / l.length, gap = mean(good) - mean(bad); if (gap >= 0.8 && (!best || gap > best.gap)) best = { a, b, gap, n: both.length }; }));
+  return best;
+}
+// One sentence on what is going on. The most useful true thing wins.
+function lifeSays(log, week, auto, c) {
+  const r = lifeReads(log, week), v = (id) => r[id]?.v, won = c.past.find((p) => p.worked && p.week >= weekBack(week, 4) && v(p.area) > 0);
+  if (Object.keys(r).length < 3) return null;
+  if (won) return { t: `Since you finished "${won.title}", ${byIdIn(LIFE_ASK, won.area).area.toLowerCase()} is up. Whatever you did, keep it.` };
+  if (v('stress') === 0 && c.why) return { t: `Money may be part of the stress. ${c.why}`, go: true };
+  if (v('time') === 0 && v('energy') === 0) return { t: 'Time and energy are both low. Start with time, because it is the easier one to change.' };
+  if (v('stress') === 0 && v('people') === 0) return { t: 'Stress is high and you have seen few people. One good conversation can help with both.' };
+  const p = lifePattern(log); if (p) return { t: `In your own weeks, ${p.b.area.toLowerCase()} tends to be better when ${p.a.area.toLowerCase()} is. That is from ${p.n} weeks, so it is a hint, not proof.` };
+  const all = [...LIFE_ASK, ...LIFE_AUTO].map((q) => ({ q, v: q.id in auto ? auto[q.id] : v(q.id) })).filter((x) => x.v !== null && x.v !== undefined), lo = Math.min(...all.map((x) => x.v)), hi = Math.max(...all.map((x) => x.v));
+  if (lo === hi) return { t: lo === 2 ? 'Everything you have rated is good. Protect it.' : lo === 1 ? 'Steady all round. Nothing is urgent.' : 'It is a hard stretch. Pick one thing below and leave the rest.' };
+  const names = (n) => { const l = all.filter((x) => x.v === n).map((x) => x.q.area.toLowerCase()).slice(0, 2); return l.join(' and '); };
+  return { t: `Strongest right now: ${names(hi)}. Most room to improve: ${names(lo)}.` };
+}
+const byIdIn = (list, id) => list.find((x) => x.id === id);
+// The lesson follows the area that needs it most, and changes each week.
+function lifeLesson(log, week, auto, turn = 0) {
+  const low = lifeLow(log, week)[0]?.q.id, r = lifeReads(log, week), weak = low || Object.keys(auto).find((k) => auto[k] === 0) || Object.keys(r).find((k) => r[k].v === 1) || 'purpose';
+  const spin = Math.floor(Date.parse(`${week}T00:00:00Z`) / 6048e5), own = LESSONS.filter((l) => l.area === weak), rest = LESSONS.filter((l) => l.area !== weak), list = [...own.map((_, i) => own[(i + spin) % own.length]), ...rest.map((_, i) => rest[(i * 7 + spin) % rest.length])];
+  return list[turn % list.length];
+}
+/* ---------- End of life, pure part ---------- */
 // The weekly card. What it said is kept with it, so it never changes after it is drawn.
 function cleanMoves(raw) {
   const r = raw && typeof raw === 'object' ? raw : {}, str = (v, n) => String(v ?? '').slice(0, n), c = r.card;
@@ -208,7 +369,7 @@ function defaultState() {
     settings: { theme: 'dark', northStar: '', focusIds: [], lastReviewAt: null, railCollapsed: false, onboarded: false, checklistDismissed: false,
       profile: { role: '', level: '', years: '', stack: '', targets: '', hours: '', constraints: '', strengths: '' },
       ai: { key: '', model: 'claude-opus-5-6', effort: 'medium' }, insightsDismissed: [], quotesHidden: false, skips: { date: '', ids: [] } },
-    ai: null, money: defaultMoney(), moves: cleanMoves(null),
+    ai: null, money: defaultMoney(), moves: cleanMoves(null), life: cleanLife(null),
     items: [], reviews: [], activity: [],
   };
 }
@@ -263,7 +424,7 @@ function migrate(data) {
   if (!data || typeof data !== 'object') return null;
   const base = defaultState();
   const out = { ...base, settings: { ...base.settings, ...(data.settings || {}) }, items: data.items, reviews: data.reviews, activity: data.activity, ai: data.ai && typeof data.ai === 'object' && Array.isArray(data.ai.suggestions) && typeof data.ai.read === 'string' ? data.ai : null };
-  out.money = cleanMoney(data.money); out.moves = cleanMoves(data.moves);
+  out.money = cleanMoney(data.money); out.moves = cleanMoves(data.moves); out.life = cleanLife(data.life);
   out.settings.profile = { ...base.settings.profile, ...(out.settings.profile || {}) };
   out.settings.ai = { ...base.settings.ai, ...(out.settings.ai || {}) };
   if (!Array.isArray(out.settings.skips?.ids)) out.settings.skips = { date: '', ids: [] };
@@ -437,7 +598,8 @@ const VIEWS = [
   // Plan is one list of goals seen two ways. ui.view stays 'board' or 'roadmap'; ui.planView remembers which.
   { id: 'plan',    name: 'Plan',    key: '2', icon: I.board,   sub: () => (ui.view === 'roadmap' ? 'When each goal lands over the next three years' : `${activeItems().length} in play, ${state.items.filter((it) => it.stage === 'achieved').length} achieved`) },
   { id: 'money',   name: 'Money',   key: '3', icon: I.money,   sub: () => (moneyReady() ? 'Where you stand and the next step to your goal' : 'From where you are to the life you want') },
-  { id: 'play',    name: 'Freedom Board', key: '4', icon: '<svg viewBox="0 0 24 24"><path d="M3 19l6-11 4 7 2-3 6 7z"/><circle cx="17" cy="6" r="2.2"/></svg>', sub: () => 'The road to your freedom, drawn from your own numbers' },
+  { id: 'life',    name: 'Life',    key: '4', icon: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>', sub: () => 'How things are going, in three taps' },
+  { id: 'play',    name: 'Freedom Board', key: '5', icon: '<svg viewBox="0 0 24 24"><path d="M3 19l6-11 4 7 2-3 6 7z"/><circle cx="17" cy="6" r="2.2"/></svg>', sub: () => 'The road to your freedom, drawn from your own numbers' },
 ];
 
 const isPlan = (v) => v === 'board' || v === 'roadmap';
@@ -445,6 +607,7 @@ const pageOf = () => byId(VIEWS, isPlan(ui.view) ? 'plan' : ui.view) || VIEWS[0]
 
 function render() {
   document.documentElement.setAttribute('data-theme', state.settings.theme);
+  if (ui.filters.domain === 'life' && areas() === DOMAINS) ui.filters.domain = 'all'; // its last goal was deleted
   const app = $('#app');
   app.classList.toggle('has-inspector', !!ui.selectedId && !!item(ui.selectedId));
   app.classList.toggle('rail-collapsed', ui.railCollapsed);
@@ -456,7 +619,7 @@ function renderView() {
   if (fresh) { clearTimeout(enterTimer); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); enterAt = Date.now(); enterTimer = setTimeout(() => el.classList.remove('enter'), 1700); }
   else if (Date.now() - enterAt > 150) el.classList.remove('enter'); // a redraw must not replay the entrance
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
-  el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, play: renderPlay }[ui.view] || renderFocus)();
+  el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
   if (fresh) el.scrollTop = 0;
   if (ui.view === 'play') playReady();
   countUp(el);
@@ -505,7 +668,7 @@ function renderRail() {
 const navBtn = (v, on) => `
         <button class="nav-btn ${on ? 'active' : ''}" data-action="view" data-view="${v.id === 'plan' ? ui.planView : v.id}" ${on ? 'aria-current="page"' : ''} title="${v.name} (${v.key})">
           ${v.icon}<span class="nav-label">${v.name}</span>
-          <span class="nav-kbd">${v.key}</span>
+          ${v.id === 'life' && lifeDue() ? '<span class="nav-dot" title="Three taps for this week"></span>' : `<span class="nav-kbd">${v.key}</span>`}
         </button>`;
 function closeMore() { ui.railMore = false; const el = $('#rail-more'); if (el) { el.hidden = true; $('[data-action="rail-more"]').setAttribute('aria-expanded', 'false'); } }
 
@@ -527,11 +690,11 @@ function renderTopbar() {
         <button class="${ui.groupBy === 'stage' ? 'active' : ''}" data-action="group" data-group="stage">By stage</button></div>` : ''}
     ${ui.view === 'money' && moneyReady() ? `<div class="segmented" role="group" aria-label="Money">${[['plan', 'Plan'], ['numbers', 'Numbers'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth'], ['ideas', 'Ideas']].map(([k, l]) => `<button class="${ui.moneyTab === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}">${l}</button>`).join('')}</div>` : ''}
     ${showFilters ? `<div class="filter-chips">
-        ${ui.view === 'roadmap' || ui.groupBy === 'stage' ? chip('domain', f.domain, DOMAINS, 'All domains') : ''}
+        ${ui.view === 'roadmap' || ui.groupBy === 'stage' ? chip('domain', f.domain, areas(), 'All domains') : ''}
         ${ui.groupBy === 'domain' && ui.view === 'board' ? chip('stage', f.stage, STAGES, 'All stages') : ''}
         ${ui.view === 'board' ? chip('horizon', f.horizon, HORIZONS, 'All horizons') : ''}
       </div>` : ''}
-    ${ui.view === 'money' || ui.view === 'play' ? '' : `<label class="search">${I.search}<input id="search" type="search" placeholder="Search" value="${esc(ui.query)}" aria-label="Search items"><kbd>/</kbd></label>`}
+    ${['money', 'life', 'play'].includes(ui.view) ? '' : `<label class="search">${I.search}<input id="search" type="search" placeholder="Search" value="${esc(ui.query)}" aria-label="Search items"><kbd>/</kbd></label>`}
     <button class="btn btn-primary" data-action="new">${I.plus}New<kbd>N</kbd></button>`;
 }
 
@@ -583,7 +746,7 @@ function emptyState(title, body, cta = true) {
 function renderBoard() {
   const visible = state.items.filter(passesFilters);
   if (!state.items.length) return emptyState('A quiet board', 'Capture the moves you are weighing, the skills that would unlock them, the income streams you could test and the companies you might build. One line each is enough to start.');
-  const cols = ui.groupBy === 'domain' ? DOMAINS : STAGES;
+  const cols = ui.groupBy === 'domain' ? areas() : STAGES;
   const html = cols.map((col) => {
     const list = sortItems(visible.filter((it) => (ui.groupBy === 'domain' ? it.domain === col.id : it.stage === col.id)));
     const color = ui.groupBy === 'domain' ? col.color : 'var(--border-strong)';
@@ -597,11 +760,11 @@ function renderBoard() {
       const all = state.items.filter((it) => it.domain === col.id);
       const done = all.filter((it) => it.stage === 'achieved').length;
       const frac = all.length ? done / all.length : 0;
-      return `<section class="column" data-drop="${ui.groupBy}" data-drop-value="${col.id}" style="--c:${color}">
+      return `<section class="column" ${col.id === 'life' ? '' : `data-drop="${ui.groupBy}" data-drop-value="${col.id}"`} style="--c:${color}">
         <div class="column-head"><span class="dot"></span><h3>${col.name}</h3><span class="count num">${list.filter(isActive).length}</span><span class="grow"></span>${ringHTML(frac, color)}</div>
         <div class="column-sub">${col.sub}</div>
         <div class="column-body">${body}</div>
-        <button class="btn btn-sm column-add" data-action="new" data-domain="${col.id}">${I.plus}Add</button>
+        ${col.id === 'life' ? '<button class="btn btn-sm column-add" data-action="view" data-view="life">Open Life</button>' : `<button class="btn btn-sm column-add" data-action="new" data-domain="${col.id}">${I.plus}Add</button>`}
       </section>`;
     }
     body = list.length ? list.map((it) => cardHTML(it, { showStage: false, showDomain: true })).join('') : '<div class="column-empty">Empty</div>';
@@ -719,22 +882,22 @@ const AI_SCHEMA = {
   },
 };
 function boardDigest() {
-  const s = state.settings;
-  const items = state.items.filter((it) => !it.sample).map((it) => ({
+  const s = state.settings, life = new Set(state.items.filter((it) => it.domain === 'life' || it.lifeStep).map((it) => it.id)), own = state.items.filter((it) => life.has(it.id)).map((it) => it.title).filter(Boolean);
+  const items = state.items.filter((it) => !it.sample && !life.has(it.id)).map((it) => ({
     id: it.id, domain: it.domain, title: it.title, stage: it.stage, horizon: it.horizon, impact: it.impact, effort: it.effort,
     why: it.why || undefined, next_action: it.nextAction || undefined, target_date: it.targetDate || undefined,
     milestones: it.milestones.length ? it.milestones.map((m) => `${m.done ? '[x]' : '[ ]'} ${m.text}`) : undefined,
     metric: it.metric && it.metric.label ? `${it.metric.label}: ${it.metric.current} of ${it.metric.target}` : undefined,
-    supports: it.supports.filter((id) => item(id)).map((id) => item(id).title),
+    supports: it.supports.filter((id) => item(id) && !life.has(id)).map((id) => item(id).title),
     tags: it.tags.length ? it.tags : undefined, notes: it.notes ? it.notes.slice(0, 400) : undefined,
     days_since_change: daysSince(it.updatedAt), achieved_at: it.achievedAt ? it.achievedAt.slice(0, 10) : undefined,
   }));
   return {
     today: todayStr(), north_star: s.northStar || undefined, profile: s.profile,
-    weekly_focus: s.focusIds.map((id) => item(id)?.title).filter(Boolean),
+    weekly_focus: s.focusIds.filter((id) => !life.has(id)).map((id) => item(id)?.title).filter(Boolean),
     recent_lessons: state.reviews.slice(0, 4).map((r) => r.lesson).filter(Boolean),
     money: money().shareAI && moneyReady() ? moneyDigest() : undefined,
-    board_insights: computeInsights().filter((i) => money().shareAI || !i.id.startsWith('money-')).map((i) => i.text), items,
+    board_insights: computeInsights().filter((i) => money().shareAI || !i.id.startsWith('money-')).filter((i) => !life.has(i.itemId) && !own.some((o) => i.text.includes(o))).map((i) => i.text), items,
   };
 }
 // One request, straight from this browser with the user's own key. Returns the reply text, or throws a message fit to show.
@@ -1341,6 +1504,72 @@ function trajectoryHTML() {
   </svg>`;
 }
 
+/* ---------- The Life page ---------- */
+const LIFE_AREA = { id: 'life', name: 'Life', sub: 'Time, calm and fun', color: 'var(--d-life)' };
+// Life goals come from the Life page. Their column and lane show only once there is one.
+const areas = () => (state.items.some((it) => it.domain === 'life') ? [...DOMAINS, LIFE_AREA] : DOMAINS);
+const lifeGoals = () => state.items.filter((it) => it.domain === 'life' && it.lifeStep && isActive(it));
+// What the app can see for itself, so nobody is asked twice. null means it does not know.
+function lifeAuto() {
+  const f = moneyReady() ? facts() : null, since = new Date(Date.now() - 14 * DAY).toISOString(), done = state.activity.filter((a) => a.ts > since && ['next-done', 'milestone', 'achieved'].includes(a.type)).length;
+  const known = f && f.current !== 'know', plans = state.items.some((it) => !it.sample && it.title.trim() && isActive(it) && it.nextAction && it !== debtGoal());
+  // A card plan counts as progress too: its payments are monthly and leave no step behind.
+  const goal = debtGoal(), paid = goal?.pays?.done?.length && goal.pays.m >= weekBack(weekOf(), 5).slice(0, 7) ? 1 : 0, steps = done + paid;
+  return { money: !known ? null : f.left <= 0 ? 0 : f.costlyDebt > 0 || !f.steps.buffer.done ? 1 : 2, progress: steps >= 3 ? 2 : steps ? 1 : plans ? 0 : null };
+}
+function lifePast(reads) {
+  return state.items.filter((it) => byId(LIFE_ASK, it.lifeStep) && it.stage === 'achieved' && it.achievedAt).map((it) => { const week = weekOf(new Date(it.achievedAt)), r = reads[it.lifeStep]; return { area: it.lifeStep, idea: it.lifeIdea, title: it.title, week, worked: !!it.lifeWon || (!!r && r.week > week && r.v > 0 && state.life.log.some((e) => e[it.lifeStep] === 0 && e.week <= week && e.week >= weekBack(week, 8))) }; }).sort((a, b) => (a.week < b.week ? 1 : -1));
+}
+function lifeNow() {
+  const log = state.life.log, week = weekOf(), tried = {}, reads = lifeReads(log, week), past = lifePast(reads);
+  state.items.filter((it) => it.lifeStep && !isActive(it)).forEach((it) => { const w = weekOf(new Date(it.achievedAt || it.updatedAt)); if (!(tried[it.lifeStep] >= w)) tried[it.lifeStep] = w; });
+  const later = state.settings.movesLater || {}, free = !lifeGoals().length, turn = ui.lifeTurn || 0, calm = free && lifeFull(lifeEntry()) && !lifeLow(log, week).length && !(later['life-fun'] > todayStr()) && !(tried.fun >= week);
+  const x = calm ? lifeIdea(byId(LIFE_ASK, 'fun'), week, past, turn) : null;
+  return { pick: free ? lifePick(log, week, todayStr(), later, tried, past, turn) : null, treat: x && { id: 'life-fun', life: 'fun', idea: x.id, kind: 'A steady week. Try something different?', title: x.title, big: x.big, text: x.text, steps: x.steps }, busy: lifeBusy(reads, week), reads, past };
+}
+const lifeEntry = () => state.life.log.find((e) => e.week === weekOf());
+// A nudge near the end of the week, and only for someone who already uses this.
+const lifeDue = (d = new Date()) => state.life.log.length > 0 && !lifeFull(lifeEntry()) && [5, 6, 0].includes(d.getDay());
+function setLife(id, value) {
+  const q = byId(LIFE_ASK, id); if (!q || !(value in q.options)) return;
+  commit(() => {
+    if (!lifeEntry()) state.life = cleanLife({ log: [{ week: weekOf(), asked: lifeAsk(state.life.log, weekOf()) }, ...state.life.log] });
+    const e = lifeEntry(); e[id] = value;
+    const reads = lifeReads(state.life.log, weekOf()), s = lifeFull(e) ? lifeScore(reads, lifeAuto()) : null; e.score = s?.score ?? null; e.n = s?.n ?? null;
+    // Remember what helped, so it can be offered first another time.
+    lifePast(reads).filter((p) => p.worked).forEach((p) => { const it = state.items.find((o) => o.lifeStep === p.area && o.lifeIdea === p.idea && o.stage === 'achieved'); if (it) it.lifeWon = true; });
+  }, { immediate: true });
+  // The weekly review sits outside the page, so its buttons are updated in place.
+  $$(`#modal [data-action="life-set"][data-q="${id}"]`).forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.value) === value)));
+  if (!ui.modal) $(`#view [data-action="life-set"][data-q="${id}"][data-value="${value}"]`)?.focus({ preventScroll: true });
+}
+function lifeAskHTML(more = false) {
+  const e = lifeEntry(), asked = e?.asked || lifeAsk(state.life.log, weekOf()), extra = LIFE_ASK.filter((q) => !asked.includes(q.id)), open = more && (ui.lifeMore || extra.some((q) => e && lifeHas(e, q.id)));
+  const row = (q) => `<div role="group" aria-label="${q.name}"><span>${q.name}</span><span class="life-seg">${q.options.map((o, i) => `<button data-action="life-set" data-q="${q.id}" data-value="${i}" aria-pressed="${e?.[q.id] === i}">${o}</button>`).join('')}</span></div>`;
+  return `<div class="life-ask">${[...LIFE_ASK.filter((q) => asked.includes(q.id)), ...(open ? extra : [])].map(row).join('')}</div>${more && !open && lifeFull(e) ? '<button class="link-btn life-more" data-action="life-more">Rate the other three for a fuller picture</button>' : ''}`;
+}
+function lifeWhy() {
+  const f = facts(), cost = f.costly.reduce((n, d) => n + (Number(d.balance) * (Number(d.rate) || 0)) / 1200, 0);
+  return f.left <= 0 ? 'More goes out than comes in each month.' : cost >= 1 ? `Your ${f.costly.every((d) => d.type === 'card') ? 'cards' : 'costly debts'} add about ${fmtMoney(Math.round(cost))} in interest each month.` : 'There is little set aside for a bad month.';
+}
+function renderLife() {
+  const log = state.life.log, wk = weekOf(), { pick, treat, reads, past } = lifeNow(), auto = lifeAuto(), now = lifeScore(reads, auto), weeks = lifeWeeks(log, wk, now), done = weeks.filter((w) => w.score !== null), last = done[done.length - 1], goals = lifeGoals(), name = (w) => fmtDate(w.week);
+  const say = weeks.map((w) => `week of ${name(w)}: ${w.score === null ? 'no answer' : `${w.score} of 100`}`).join(', '), says = last && lifeSays(log, wk, auto, { past, why: auto.money === 0 || auto.money === 1 ? lifeWhy() : '' }), les = lifeLesson(log, wk, auto, ui.lessonTurn || 0);
+  const area = (q) => { const v = q.id in auto ? auto[q.id] : reads[q.id]?.v ?? null; return `<li class="${v === null ? 'off' : `v${v}`}"><span>${q.area}</span><i aria-hidden="true">${[0, 1, 2].map((n) => `<b class="${v !== null && n <= v ? 'on' : ''}"></b>`).join('')}</i><small>${v === null ? (q.id === 'money' ? '<button class="link-btn" data-action="money-numbers">Add your numbers</button>' : 'Not yet') : (q.says || q.options)[v]}</small></li>`; };
+  return `<div class="life-page"><div class="bms-head"><h2>Is life getting better?</h2><p>Three taps a week. The questions change to follow what matters, and the app reads the rest from your board.</p></div>
+    <div class="bms-two">
+      <article class="bm"><div class="bm-in"><h3>This week</h3>${lifeAskHTML(true)}</div></article>
+      <article class="bm"><div class="bm-in"><h3>Quality of life</h3>${last ? `<div class="life-top"><p class="life-score"><b>${last.score}</b> of 100</p><p>${lifeTrend(weeks)}</p></div><div class="life-weeks" role="img" aria-label="Quality of life for each of the last eight weeks. ${say}">${weeks.map((w) => `<span title="Week of ${name(w)}: ${w.score === null ? 'no answer' : `${w.score} of 100`}"><i class="${w.score === null ? 'none' : ''}" style="height:${w.score === null ? 3 : Math.max(6, w.score)}%"></i></span>`).join('')}</div><div class="life-axis" aria-hidden="true"><span>${name(weeks[0])}</span><span>This week</span></div>` : '<p class="life-none">Your score shows up here once you answer all three.</p>'}</div></article>
+    </div>
+    ${says ? `<p class="life-says">${esc(says.t)}${says.go ? ` <button class="link-btn" data-action="view" data-view="focus">See your best money move</button>` : ''}</p>` : ''}
+    ${goals.length ? goals.map(planHTML).join('') : pick ? moveHTML(pick) : treat ? moveHTML(treat) : ''}
+    <div class="bms-two">
+      ${last ? `<article class="bm"><div class="bm-in"><h3>Where you stand</h3><ul class="life-areas">${[...LIFE_ASK, ...LIFE_AUTO].map(area).join('')}</ul><p class="life-note">Every rated area counts the same. Money and progress come from your board.</p></div></article>` : ''}
+      <article class="bm life-lesson"><div class="bm-in"><div class="bm-kind" style="--c:var(--d-life)"><span class="dot"></span>Lesson of the week: ${byId([...LIFE_ASK, ...LIFE_AUTO], les.area).area.toLowerCase()}</div><p class="bm-big">${les.text}</p><p class="life-who"><b>${les.who}</b>, ${les.from}</p><p class="life-try"><b>Try it:</b> ${les.act}</p><div class="bm-acts"><button class="btn" data-action="life-lesson">Another lesson</button></div><p class="life-note">The idea in our own words, not a quote. The people named here are not connected with Outworth.</p></div></article>
+    </div>
+    <p class="life-note">Your answers stay on this device and in your backups. They are never sent to Claude.</p></div>`;
+}
+
 /* ---------- Best moves: the app suggests, you say yes. Pure part first. ---------- */
 const niceUnit = (pay) => [5000, 2500, 2000, 1000, 500, 250, 200, 100, 50].find((n) => n <= pay * 0.0525) || 50;
 const slideFor = (left) => { const step = left < 100 ? 5 : left < 1000 ? 10 : 50, max = Math.floor(left / step) * step; return { step, max, start: Math.max(step, Math.min(max, Math.floor((left * 0.25) / (step * 2)) * step * 2)) }; };
@@ -1355,7 +1584,7 @@ function clearPlan(costly, extra, method) {
 function pickMoves(c) {
   const out = [], add = (id, kind, title, big, text, o = {}) => out.push({ id, kind, title, big, text, ...o }), f = c.f, unit = niceUnit(f.pay), bills = f.essentials + f.mins, slide = f.left >= 5;
   // Nothing is known about pay yet, so nothing is said about it.
-  if (!c.ready || f.current === 'know') return c.later.know > c.today ? [] : [{ id: 'know', kind: 'Money', title: 'Let the app find your best moves', big: 'Five rough numbers', text: 'Pay, bills, extras, savings and debts. Guesses are fine, and it takes about two minutes.', go: 'Add my numbers' }];
+  if (!c.ready || f.current === 'know') return rankLife(c.later.know > c.today ? [] : [{ id: 'know', kind: 'Money', title: 'Let the app find your best moves', big: 'Five rough numbers', text: 'Pay, bills, extras, savings and debts. Guesses are fine, and it takes about two minutes.', go: 'Add my numbers' }], c.life);
   if (f.left <= 0) { if (!c.has.left) add('left', 'Money', 'Stop the monthly shortfall', f.left < 0 ? `${c.money(-f.left)} short each month` : 'Nothing left over each month', 'Everything else gets easier once a little is left over. Start by cancelling one thing.'); }
   else if (f.costlyDebt > 0) { if (!c.has.debt) add('debt', 'Money', `${c.cards ? 'Clear your cards' : 'Clear your costly debt'}, ${c.method === 'small' ? 'smallest first' : 'highest rate first'}`, `${c.money(f.costlyDebt)} to clear`, 'Pay the minimum on each, and put anything spare on one until it is gone.', { slide }); }
   else if (!f.steps.starter.done) { if (!c.has.starter) add('starter', 'Money', 'Save one month of bills', `${c.money(f.steps.starter.short)} to go`, 'Even a small automatic transfer gets it moving.', { slide, short: f.steps.starter.short }); }
@@ -1364,7 +1593,7 @@ function pickMoves(c) {
   if (!c.career) add('raise', 'Career', f.pay > 0 ? 'Ask for a raise or a bigger role' : 'Find a new job', f.pay > 0 ? `For example, ${c.money(unit)} more a month is ${c.money(unit * 12)} a year` : 'Pay coming in every month', f.pay > 0 ? 'A few evenings: gather three results, then book the talk.' : 'A few weeks: pick three jobs you want, then apply.');
   if (!c.streams) add('stream', 'Side income', 'Start a first income stream', bills > 0 ? `For example, ${c.money(unit)} a month covers ${Math.max(1, Math.round((unit / bills) * 100))}% of your bills` : 'Money that does not depend on your job', 'A few weeks: talk to ten people, then ask one to pay.', { ideas: true });
   if (f.left > 0 && c.has.debt && c.cards && f.costlyDebt > 0 && !c.has.rate) add('rate', 'Money', 'Ask for a lower card rate', `Each 5 points off saves about ${c.money(f.costlyDebt * 0.05)} a year`, 'One call to each company. The worst answer is no.');
-  return out.filter((m) => !(c.later[m.id] > c.today)).slice(0, 3);
+  return rankLife(out.filter((m) => !(c.later[m.id] > c.today)), c.life).slice(0, 3);
 }
 /* ---------- End of best moves, pure part ---------- */
 const debtGoal = () => state.items.find((it) => it.moneyStep === 'debt' && Number(it.budget) > 0 && isActive(it));
@@ -1396,9 +1625,9 @@ function goalSettle(it) { money().extraDebt = it.extraAt = Math.max(0, Math.roun
 function goalUndo(g) { if (!g) return; const { extraDebt, ...rest } = g.was; Object.assign(g.it, rest); money().extraDebt = extraDebt; }
 
 function movesNow() {
-  const f = facts(), own = state.items.filter((it) => !it.sample && isActive(it) && it.title.trim()), named = (fn) => own.filter((it) => !it.moneyStep && fn(it));
+  const f = facts(), own = state.items.filter((it) => !it.sample && isActive(it) && it.title.trim()), named = (fn) => own.filter((it) => !it.moneyStep && it.domain !== 'life' && fn(it));
   const has = Object.fromEntries(['left', 'starter', 'buffer', 'rate'].map((k) => [k, !!stepItem(k) && isActive(stepItem(k))])); has.debt = !!debtGoal();
-  return pickMoves({ f, ready: moneyReady(), money: (n) => fmtMoney(Math.round(n)), cards: f.costly.every((d) => d.type === 'card'), method: money().method, has, today: todayStr(), later: state.settings.movesLater || {},
+  return pickMoves({ f, life: lifeNow(), ready: moneyReady(), money: (n) => fmtMoney(Math.round(n)), cards: f.costly.every((d) => d.type === 'card'), method: money().method, has, today: todayStr(), later: state.settings.movesLater || {},
     career: named((it) => it.domain === 'career').length > 0, streams: named(canEarn).length > 0, idle: sortItems(named((it) => it.domain !== 'skill' && !it.nextAction)).map((it) => ({ id: it.id, title: cut(it.title, 40), area: domainOf(it).name })) });
 }
 const slideOf = (id) => { const s = slideFor(facts().left), set = id === 'debt' ? Number(money().extraDebt) || 0 : 0; return { ...s, value: clamp(ui.moveX?.[id] ?? (set || s.start), s.step, s.max) }; };
@@ -1411,14 +1640,14 @@ const slideText = (m, x) => { const f = facts(), rest = f.left - x; return `${m.
 // Which of Max's clips suits the move: cards turning into coins, a rising chart, the first bill, a straight look; a coin toss for the rest.
 const cardsOnly = () => costlyNow().every((d) => d.type === 'card');
 const MOVE_CLIP = { debt: 7, raise: 3, stream: 6, left: 2 };
-const itemClip = (it) => (it === debtGoal() && cardsOnly() ? 7 : it.moneyStep ? 1 : { career: 3, income: 6, venture: 6, skill: 1 }[it.domain] || 1);
+const itemClip = (it) => (it === debtGoal() && cardsOnly() ? 7 : it.moneyStep || it.lifeStep ? 1 : { career: 3, income: 6, venture: 6, skill: 1 }[it.domain] || 1);
 function moveHTML(m, lead) {
   const s = m.slide ? slideOf(m.id) : null, x = m.slide ? slideOf(m.id).value : 0;
-  const color = { Money: 'var(--accent)', Career: 'var(--d-career)', 'Side income': 'var(--d-income)', Ventures: 'var(--d-venture)' }[m.kind] || 'var(--accent)';
+  const color = { Money: 'var(--accent)', Career: 'var(--d-career)', 'Side income': 'var(--d-income)', Ventures: 'var(--d-venture)' }[m.kind] || (m.life ? 'var(--d-life)' : 'var(--accent)');
   return `<article class="bm ${lead ? 'bm-lead' : ''}"><div class="bm-in"><div class="bm-kind" style="--c:${color}"><span class="dot"></span>${m.kind}</div><h3>${esc(m.title)}</h3>
     ${s ? `<div class="bm-gains" aria-live="polite">${gainsHTML(m, x)}</div><label class="bm-slide"><span id="bm-text">${slideText(m, x)}</span><input type="range" id="bm-range" data-move="${m.id}" min="${s.step}" max="${s.max}" step="${s.step}" value="${x}" aria-label="Amount a month" aria-valuetext="${fmtMoney(x)} a month"></label>`
       : `<p class="bm-big">${m.big}</p><p>${m.text}</p>`}
-    <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? (m.id === 'debt' && !cardsOnly() ? 1 : MOVE_CLIP[m.id] || 1) : 0) : ''}</article>`;
+    <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}${m.life ? '<button class="btn" data-action="life-other">Show another</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? (m.id === 'debt' && !cardsOnly() ? 1 : MOVE_CLIP[m.id] || 1) : 0) : ''}</article>`;
 }
 function moveStripHTML(f) {
   const w = worth(), cost = f.costly.reduce((n, d) => n + (Number(d.balance) * (Number(d.rate) || 0)) / 1200, 0), cell = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
@@ -1428,7 +1657,7 @@ function bestMovesHTML(one) {
   const it = ui.planOf && item(ui.planOf); if (it && isActive(it)) return planHTML(it);
   const list = movesNow(); if (!list.length) return '';
   const lead = one ? null : list[0], rest = one ? list.slice(0, 2) : list.slice(1), f = facts();
-  return `<section class="bms" aria-label="Best moves"><div class="bms-head"><h2>${one ? 'Good moves after that' : 'Your best move today'}</h2><p>${moneyReady() ? 'Picked from your own numbers. You only decide yes or no.' : 'You only decide yes or no.'}</p></div>
+  return `<section class="bms" aria-label="Best moves"><div class="bms-head"><h2>${one ? 'Good moves after that' : 'Your best move today'}</h2><p>${moneyReady() ? `Picked from your own numbers${list.some((m) => m.life) ? ' and your week' : ''}. You only decide yes or no.` : 'You only decide yes or no.'}</p></div>
     ${lead ? moveHTML(lead, true) : ''}${rest.length ? `<div class="bms-two">${rest.map((m) => moveHTML(m)).join('')}</div>` : ''}
     ${moneyReady() ? `${moveStripHTML(f)}<p class="bms-note">Estimates from what you typed, not promises. Bills count as ${fmtMoney(f.essentials)} a month. <button class="link-btn" data-action="money-numbers">Change my numbers</button></p>` : ''}</section>`;
 }
@@ -1438,7 +1667,7 @@ function planSteps(it) {
     return [{ t: `Plan set at ${fmtPay(costlyMins() + goalExtra(it) || it.budget)} a month in total`, done: true, w: '' }, ...p.list.filter((x) => byId(money().debts, x.id)).map((x) => ({ t: p.done.includes(x.id) ? `${name(x.id)} payment made` : payText1(x), done: p.done.includes(x.id), w: 'This month' })),
       ...(costlyNow().length > p.list.filter((x) => Number(byId(money().debts, x.id)?.balance) > 0).length ? [{ t: 'Pay the minimum on the others', w: 'This month' }] : []), ...(next ? [{ t: `Then ${debtName(next)}, and on down the list`, w: 'Later' }] : [])];
   }
-  if (it.moneyStep) return it.milestones.map((m) => ({ t: esc(m.text), done: m.done, w: '' }));
+  if (it.moneyStep || it.lifeStep) return it.milestones.map((m) => ({ t: esc(m.text), done: m.done, w: '' }));
   const at = Number(it.autoStep) || 0, g = goalOf(it);
   return g.kind.steps.map((t, i) => ({ t: esc(i === at && it.nextAction ? it.nextAction : t), done: i < at, w: i === at ? 'Now' : '' }));
 }
@@ -1449,11 +1678,11 @@ function planHTML(it) {
       ${goal ? `<div class="bm-bar" role="img" aria-label="${Math.round(frac * 100)}% cleared"><i style="width:${Math.max(1, frac * 100).toFixed(1)}%"></i></div><p>${fmtMoney(owe)} to go${frac >= 0.01 ? `, ${Math.round(frac * 100)}% cleared` : ''}</p>` : ''}
       <ol class="bm-steps">${steps.map((s, i) => `<li class="${s.done ? 'done' : ''}"><i>${s.done ? I.check : i + 1}</i><span>${s.t}</span><small>${s.w}</small></li>`).join('')}</ol>
       ${goal && !next && owe > 0 ? '<p>This month is paid. The next payment shows here when the new month starts.</p>' : ''}
-      <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}<button class="btn" data-action="plan-close">Back to today</button>${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
+      <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}${ui.view === 'life' ? '' : '<button class="btn" data-action="plan-close">Back to today</button>'}${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
       ${goal ? '<p class="bms-note">You make the payments at your bank. Outworth never moves money.</p>' : ''}</div></article></section>`;
 }
 function setUpMove(id) {
-  const m = movesNow().find((x) => x.id === id); if (!m) return;
+  const m = movesNow().find((x) => x.id === id) || [lifeNow().pick, lifeNow().treat].find((x) => x?.id === id); if (!m) return;
   if (id === 'know') { ui.moneyTab = 'numbers'; return switchView('money'); }
   const x = m.slide ? slideOf(id).value : id === 'debt' ? Number(money().extraDebt) || 0 : 0, mm = money(), undo = { extraDebt: mm.extraDebt, item: '', made: false, before: null };
   // A blank item left on the board is used first, so it does not sit there empty.
@@ -1467,9 +1696,10 @@ function setUpMove(id) {
       const st = byId(MONEY_STEPS, id), first = id === 'left' ? 'Cancel one thing you no longer use' : m.slide ? `Set up an automatic transfer of ${fmtMoney(x)} a month to savings` : 'Set up a small automatic transfer to savings', how = [first, ...st.how.slice(id === 'left' ? 1 : 2)];
       it = start('income', st.title, { moneyStep: id, stage: 'building', horizon: 'now', impact: 5, effort: 1, why: st.why, nextAction: first, targetDate: m.slide ? monthsOut(Math.ceil(m.short / x)) : '', milestones: how.map((text) => ({ id: uid(), text, done: false })) });
     } else if (id === 'rate') it = start('income', m.title, { moneyStep: 'rate', stage: 'building', horizon: 'now', impact: 3, effort: 1, nextAction: 'Call the card with the highest rate and ask for a lower one', milestones: ['Call the card with the highest rate and ask for a lower one', 'Call the others', 'Update the rates in your numbers'].map((text) => ({ id: uid(), text, done: false })) });
+    else if (m.life) { it = start('life', m.title, { lifeStep: m.life, lifeIdea: m.idea, lifeWon: false, stage: 'building', horizon: 'now', impact: 4, effort: 1, nextAction: m.steps[0], milestones: m.steps.map((text) => ({ id: uid(), text, done: false })) }); }
     else if (m.item) { it = item(m.item); undo.before = JSON.stringify(it); const had = autoOf(it); it.auto = ['nextAction']; it.autoStep = 0; fillItem(it); it.auto = [...new Set([...had, 'nextAction'])]; if (it.stage !== 'building') { it.stage = 'building'; it.auto = it.auto.filter((k) => k !== 'stage'); } touch(it); }
     else { it = start(id === 'raise' ? 'career' : 'income', m.title); it.auto = AUTO.filter((k) => k !== 'domain'); fillItem(it, true); }
-    undo.id = it.id; snapshotMoney(false); ui.planOf = it.id; ui.planUndo = undo;
+    undo.id = it.id; snapshotMoney(false); ui.planOf = ui.view === 'life' ? '' : it.id; ui.planUndo = undo;
   }, { immediate: true });
   $('.bms')?.scrollIntoView({ block: 'nearest' }); $('.bms .btn-primary')?.focus({ preventScroll: true });
 }
@@ -1506,7 +1736,7 @@ function oneThingHTML(it, queue) {
       <span class="one-for"><span class="dot"></span><span>For <b>${esc(it.title) || 'Untitled'}</b>${feeds ? `, which supports <b>${esc(feeds.title) || 'Untitled'}</b>` : ''}${due !== null ? ` · <span class="${due < 0 ? 'overdue' : due <= 14 ? 'due-soon' : ''}">${fmtDue(it.targetDate)}</span>` : ''}</span></span>
       <span class="grow"></span>
       <button class="btn" data-action="not-today">Not today</button>
-      ${it.moneyStep || autoOf(it).includes('nextAction') ? '<button class="btn" data-action="plan-open">See the plan</button>' : ''}
+      ${it.moneyStep || it.lifeStep || autoOf(it).includes('nextAction') ? '<button class="btn" data-action="plan-open">See the plan</button>' : ''}
       ${it === debtGoal() ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : `<button class="btn btn-primary" data-action="complete-next">${I.check}Done</button>`}
     </div></section>`;
 }
@@ -1522,7 +1752,7 @@ function renderFocus() {
   const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
   const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it);
 
-  if (!state.items.length && !moneyReady()) return emptyState('Start with one ambition', 'This page shows what you have committed to this week, what is in motion and what needs a look. It fills in as you add items.');
+  if (!state.items.length && !moneyReady() && !lifeNow().pick) return emptyState('Start with one ambition', 'This page shows what you have committed to this week, what is in motion and what needs a look. It fills in as you add items.');
   if (ui.query.trim()) {
     const hits = sortItems(state.items.filter((it) => matches(it, ui.query)));
     return `<section><div class="section-head"><h3>Results</h3><span class="hint">${plural(hits.length, 'match', 'matches')} for "${esc(ui.query)}"</span></div>
@@ -1574,7 +1804,7 @@ function renderFocus() {
         ${moneyGlanceHTML()}
         ${payAskHTML()}
         ${upcoming.length ? section('Coming up', 'next 45 days', rows(upcoming, '', { next: false, sub: '' })) : ''}
-        ${section('Domains', someday ? `${someday} under Someday` : '', `<div class="domain-list">${DOMAINS.map((d) => {
+        ${section('Domains', someday ? `${someday} under Someday` : '', `<div class="domain-list">${areas().map((d) => {
           const all = act.filter((it) => it.domain === d.id), moving = all.filter((it) => it.stage === 'building').length;
           return `<button data-action="goto-domain" data-domain="${d.id}" style="--c:${d.color}"><span class="dot"></span><span class="grow">${d.name}</span><span class="n">${all.length} in play${moving ? `, ${moving} moving` : ''}</span></button>`; }).join('')}</div>`)}
       </div>
@@ -1808,7 +2038,7 @@ function debtPlans() {
 // Freedom Date, from the board's own items. An item that already earns has at least a first payment.
 const proofSet = (it) => (canEarn(it) ? PROOF.stream : PROOF.job);
 const proofLevel = (it) => Math.max(clamp(Math.floor(Number(it.proof) || 0), 0, 4), canEarn(it) && Number(it.earnsNow) > 0 ? 2 : 0);
-const canPlan = (it) => !it.sample && isActive(it) && !it.moneyStep && it.domain !== 'skill';
+const canPlan = (it) => !it.sample && isActive(it) && !it.moneyStep && it.domain !== 'skill' && it.domain !== 'life';
 function planOf(it) {
   const p = placeInTime(it), due = it.targetDate ? daysUntil(it.targetDate) : null;
   return { id: it.id, kind: canEarn(it) ? 'stream' : 'job', now: canEarn(it) ? Number(it.earnsNow) || 0 : 0, goal: Number(it.earnsGoal) || 0, level: proofLevel(it), end: due !== null ? (due < 0 ? null : due) : p ? p.end : null };
@@ -2883,12 +3113,12 @@ function addFromPlan(src, extra) {
   toast(`"${it.title}" is on your board.`, { action: 'Open', onAction: () => openItem(it.id) });
 }
 function moneyFieldsHTML(it) {
-  if (it.moneyStep || it.domain === 'skill') return '';
+  if (it.moneyStep || it.domain === 'skill' || it.domain === 'life') return '';
   const now = canEarn(it);
   return `<div class="insp-money"><span class="field-label">Money, a month <small>if you know it</small></span><div class="earn-row">${now ? `<label>Earns now ${moneyInput(`stream.${it.id}.earnsNow`, it.earnsNow, 'Earns now, a month')}</label>` : ''}<label>${now ? 'Could earn' : 'Could add to your pay'} ${moneyInput(`stream.${it.id}.earnsGoal`, it.earnsGoal, 'Could earn, a month')}</label></div>${now && moneyReady() && !it.sample ? `<button class="link-btn lg-link" data-action="log-open" data-stream="${it.id}">Log a payment, cost or hours</button>` : ''}</div>`;
 }
 function proofFieldsHTML(it) {
-  if (it.moneyStep || it.domain === 'skill') return '';
+  if (it.moneyStep || it.domain === 'skill' || it.domain === 'life') return '';
   return `<span class="field-label">Proof</span><div><div class="seg-wide proof-seg" role="group" aria-label="How proven is it">${proofSet(it).map((p, i) => `<button class="${i === proofLevel(it) ? 'active' : ''}" data-action="set-proof" data-level="${i}" title="${p.name}" aria-pressed="${i === proofLevel(it)}">${p.short}</button>`).join('')}</div>
     <p class="inline-note" id="proof-note">${proofNote(it)}</p></div>`;
 }
@@ -2925,7 +3155,7 @@ function renderRoadmap() {
       ${where !== 'after' && date ? `<span class="rt-date ${dateSide === 'after' ? 'out' : 'inside'} ${p.overdue ? 'overdue' : ''}">${date}</span>` : ''}</article></div>`;
   };
   const flags = moneyMarkers().map((k) => { const f = timeFrac(k.days), need = (k.label.length + k.when.length) * 7.2 + 40, right = (1 - f) * W, left = right < need && f * W > right, room = Math.max(left ? f * W : right, 60), tight = room < need; return `<div class="rt-row"><button class="rt-flag ${left ? 'left' : ''}" data-action="${k.id === 'vest' ? 'goto-worth' : 'goto-money'}" style="left:${pct(f)};max-width:${Math.round(room)}px" aria-label="${k.label}, ${k.when}" title="${k.label}, ${k.when}, from your money numbers"><i></i><span>${k.label}${tight ? '' : `<small>${k.when}</small>`}</span></button></div>`; }).join('');
-  const lanes = DOMAINS.map((d) => {
+  const lanes = areas().map((d) => {
     const list = open.filter((it) => it.domain === d.id && placeInTime(it)).sort((a, b) => { const p = placeInTime(a), q = placeInTime(b); return p.start - q.start || p.end - q.end || a.title.localeCompare(b.title); });
     if (ui.filters.domain !== 'all' && ui.filters.domain !== d.id) return '';
     return `<div class="rt-lane"><div class="rt-lane-name" style="--c:${d.color}"><span class="dot"></span>${d.name}</div><div class="rt-lane-body">${list.map(bar).join('') || '<div class="rt-none">Nothing scheduled</div>'}</div></div>`;
@@ -3063,7 +3293,7 @@ function fillSoon(it, wait = 650) {
   if (autoOf(it).length) fillTimer = setTimeout(() => { if (item(it.id)) commit(() => fillItem(it, true)); }, wait);
 }
 function autoCardHTML(it) {
-  if (it.moneyStep || it.stage === 'achieved' || it.stage === 'parked') return '';
+  if (it.moneyStep || it.lifeStep || it.stage === 'achieved' || it.stage === 'parked') return '';
   if (!it.title.trim()) return `<div class="auto-card"><p>Name the goal in your own words and the rest is worked out for you. Add a date or an amount if you have one, like <b>Senior role by June</b> or <b>Freelance design, $800 a month</b>.</p></div>`;
   const auto = autoOf(it), on = auto.length > 0, g = goalOf(it, auto), mine = AUTO.filter((k) => ['stage', 'horizon', 'impact', 'effort'].includes(k) && !auto.includes(k)).length;
   const facts4 = [['When', it.targetDate ? `By ${fmtDate(it.targetDate)}` : horizonOf(it).name], ['Effort', EFFORT_LABELS[it.effort]], ['Impact', IMPACT_LABELS[it.impact]], ['Stage', stageOf(it).name]];
@@ -3104,7 +3334,7 @@ function renderInspector() {
   const mFrac = metric.target ? clamp(Number(metric.current || 0) / Number(metric.target), 0, 1) : 0;
   el.innerHTML = `
     <div class="inspector-head">
-      <span class="domain-select" style="--c:${d.color}"><select data-set="domain" aria-label="Domain">${DOMAINS.map((o) => `<option value="${o.id}" ${o.id === it.domain ? 'selected' : ''}>${o.name}</option>`).join('')}</select></span>
+      <span class="domain-select" style="--c:${d.color}"><select data-set="domain" aria-label="Domain">${(it.domain === 'life' ? [...DOMAINS, LIFE_AREA] : DOMAINS).map((o) => `<option value="${o.id}" ${o.id === it.domain ? 'selected' : ''}>${o.name}</option>`).join('')}</select></span>
       <span class="topbar-grow"></span>
       <span class="inline-note" id="save-indicator" style="margin:0">${saveLabel()}</span>
       <button class="icon-btn" data-action="close-inspector" title="Close (Esc)">${I.x}</button>
@@ -3146,7 +3376,7 @@ function renderInspector() {
       <div class="field"><span class="field-label">Supports</span>
         <div class="link-list">${it.supports.map(item).filter(Boolean).map((o) => `<div class="link-row" style="--c:${domainOf(o).color}"><span class="dot"></span><span class="t" data-action="open" data-id="${o.id}">${esc(o.title) || 'Untitled'}</span><button class="rm" data-action="unlink" data-id="${o.id}" aria-label="Remove link">${I.x}</button></div>`).join('')}
           ${backs.map((o) => `<div class="link-row readonly" style="--c:${domainOf(o).color}" title="This item is supported by"><span class="dot"></span><span class="t" data-action="open" data-id="${o.id}">${esc(o.title) || 'Untitled'}</span><span class="inline-note" style="margin:0">supports this</span></div>`).join('')}</div>
-        ${others.length ? `<select class="select add-select" data-action="link" aria-label="Link to another item"><option value="">Link to something this supports…</option>${DOMAINS.map((dom) => { const os = others.filter((o) => o.domain === dom.id); return os.length ? `<optgroup label="${dom.name}">${os.map((o) => `<option value="${o.id}">${esc(o.title) || 'Untitled'}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>` : ''}</div>
+        ${others.length ? `<select class="select add-select" data-action="link" aria-label="Link to another item"><option value="">Link to something this supports…</option>${areas().map((dom) => { const os = others.filter((o) => o.domain === dom.id); return os.length ? `<optgroup label="${dom.name}">${os.map((o) => `<option value="${o.id}">${esc(o.title) || 'Untitled'}</option>`).join('')}</optgroup>` : ''; }).join('')}</select>` : ''}</div>
       <div class="field"><span class="field-label">Resources</span>
         <div class="link-list">${it.resources.map((r, i) => `<div class="link-row"><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.label || r.url)}</a><button class="rm" data-action="remove-resource" data-index="${i}" aria-label="Remove">${I.x}</button></div>`).join('')}
           <div class="add-line">${I.link}<input id="add-resource" placeholder="Paste a link and press Enter"></div></div></div>
@@ -3169,7 +3399,7 @@ function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight 
 /* ---------- Mutations ---------- */
 function commit(fn, opts = {}) { fn(); save(opts.immediate); if (opts.render !== false) render(); }
 function createItem(overrides = {}) {
-  if (ui.filters.domain !== 'all') overrides = { domain: ui.filters.domain, ...overrides };
+  if (ui.filters.domain !== 'all' && ui.filters.domain !== 'life') overrides = { domain: ui.filters.domain, ...overrides };
   const it = blankItem({ auto: AUTO.filter((k) => !(k in overrides)), ...overrides });
   commit(() => { state.items.unshift(it); log('created', it); ui.selectedId = it.id; });
   requestAnimationFrame(() => { const t = $('.title-input'); if (t) t.focus(); });
@@ -3193,7 +3423,8 @@ function completeNext(it) {
   ui.planUndo = null;
   if (!it.nextAction) return;
   const text = it.nextAction;
-  commit(() => { log('next-done', it, text); it.nextAction = ''; if (autoOf(it).includes('nextAction')) { it.autoStep = (Number(it.autoStep) || 0) + 1; fillItem(it); } else if (it.moneyStep) { const m = it.milestones.find((x) => !x.done && x.text === text); if (m) m.done = true; it.nextAction = it.milestones.find((x) => !x.done)?.text || ''; } touch(it); });
+  commit(() => { log('next-done', it, text); it.nextAction = ''; if (autoOf(it).includes('nextAction')) { it.autoStep = (Number(it.autoStep) || 0) + 1; fillItem(it); } else if (it.moneyStep || it.lifeStep) { const m = it.milestones.find((x) => !x.done && x.text === text); if (m) m.done = true; it.nextAction = it.milestones.find((x) => !x.done)?.text || ''; if (it.lifeStep && !it.nextAction) { setField(it, 'stage', 'achieved'); if (ui.planOf === it.id) ui.planOf = ''; } } touch(it); });
+  if (it.lifeStep && it.stage === 'achieved') return toast(`Done: ${it.title}. Enjoy it.`, { mascot: true });
   if (it.nextAction) return toast(`Done. Next: ${it.nextAction}`, { action: 'Change it', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
   toast(`Done: ${text}`, { action: 'Set next', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
 }
@@ -3293,7 +3524,7 @@ function closeModal() { const was = ui.modal; const root = $('#modal'); root.hid
 
 function openHelp() {
   ui.modal = 'help';
-  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 4', 'Switch page'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
+  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 5', 'Switch page'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
   openModal(`<div class="modal-head"><h2>Keyboard shortcuts</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
     <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Show the welcome tour again</button></p></div>`);
@@ -3315,7 +3546,7 @@ function boardCopy() {
   delete copy.firstRun; delete copy.rescued; copy.exportedAt = nowISO(); return copy;
 }
 // An empty or example-only board is never backed up, so it can never replace a real one.
-const worthKeeping = () => state.items.some((it) => !it.sample) || moneyReady() || state.reviews.length > 0;
+const worthKeeping = () => state.items.some((it) => !it.sample) || moneyReady() || state.reviews.length > 0 || state.life.log.length > 0;
 const backupText = (withCovers, gap) => JSON.stringify(withCovers && covers.size ? { ...boardCopy(), covers: Object.fromEntries(covers) } : boardCopy(), null, gap);
 const isBackup = (raw) => !!raw && typeof raw === 'object' && Array.isArray(raw.items) && raw.items.every((x) => x && typeof x === 'object' && typeof x.title === 'string');
 async function listPoints() { bak.points = ((await bakTx('points', 'readonly', (st) => st.getAll())) || []).map(({ data, ...p }) => p).sort((a, b) => b.at - a.at); }
@@ -3568,6 +3799,7 @@ function renderReview() {
   let body = '';
   if (at === 'Wins') body = `<p class="lead">Start by noticing what moved since ${state.settings.lastReviewAt ? relTime(r.since) : 'last week'}.</p>
     <div class="wins-list">${r.wins.length ? r.wins.map(({ a, it }) => `<div class="win" style="--c:${domainOf(it).color}"><span class="dot"></span><span>${esc(activityText(a, it))}</span><time>${relTime(a.ts)}</time></div>`).join('') : '<div class="row-empty">No logged wins this week. That is information too.</div>'}</div>
+    <p class="field-label">How was life this week?</p>${lifeAskHTML()}
     <label class="field-label" for="r-went">What else went well?</label><textarea id="r-went" class="textarea" data-review="went" placeholder="Conversations, insights, small steps">${esc(r.went)}</textarea>`;
   else if (at === 'Income') body = reviewPayHTML(r);
   else if (at === 'Sweep') body = `<p class="lead">For everything committed or in motion: is the next action still the right one? Edit it, move it, or park it.</p>
@@ -4316,6 +4548,10 @@ document.addEventListener('click', (e) => {
       case 'open': return openItem(actEl.dataset.id);
       case 'pick-cover': e.stopPropagation(); ui.coverTarget = actEl.dataset.cover; $('#cover-file').click(); return;
       case 'remove-cover': e.stopPropagation(); dropCover(actEl.dataset.cover); return;
+      case 'life-set': return setLife(actEl.dataset.q, Number(actEl.dataset.value));
+      case 'life-more': ui.lifeMore = true; renderView(); return $$('#view .life-ask [data-value="0"]')[3]?.focus();
+      case 'life-other': ui.lifeTurn = (ui.lifeTurn || 0) + 1; renderView(); return $('#view [data-action="life-other"]')?.focus({ preventScroll: true });
+      case 'life-lesson': ui.lessonTurn = (ui.lessonTurn || 0) + 1; renderView(); return $('#view [data-action="life-lesson"]')?.focus({ preventScroll: true });
       case 'move-setup': return setUpMove(actEl.dataset.moveId);
       case 'move-later': { const id = actEl.dataset.moveId, d = new Date(), was = state.settings.movesLater; commit(() => { state.settings.movesLater = { ...was, [id]: dayISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7)) }; }); return toast('Set aside for a week.', { action: 'Undo', onAction: () => commit(() => { if (was) state.settings.movesLater = was; else delete state.settings.movesLater; }) }); }
       case 'move-ideas': ui.moneyTab = 'ideas'; return switchView('money');
@@ -4476,7 +4712,7 @@ document.addEventListener('keydown', (e) => {
     commit(() => { sel.resources.push({ label, url }); touch(sel); }); $('#add-resource')?.focus(); return;
   }
   if (t.classList.contains('title-input') && e.key === 'Enter') { e.preventDefault(); t.blur(); const it = item(ui.selectedId); if (it) fillSoon(it, 0); return; }
-  if (ui.modal && ui.review && e.key === 'Enter' && !typing) { const btn = $('[data-action="review-next"], [data-action="review-finish"]'); if (btn) btn.click(); return; }
+  if (ui.modal && ui.review && e.key === 'Enter' && !typing && t.dataset?.action !== 'life-set') { const btn = $('[data-action="review-next"], [data-action="review-finish"]'); if (btn) btn.click(); return; }
   if (typing || ui.modal) return;
 
   if ((e.key === 'Enter' || e.key === ' ') && t.matches?.('.pb-hit')) { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
