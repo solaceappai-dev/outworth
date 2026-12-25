@@ -619,7 +619,9 @@ function renderView() {
   if (fresh) { clearTimeout(enterTimer); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); enterAt = Date.now(); enterTimer = setTimeout(() => el.classList.remove('enter'), 1700); }
   else if (Date.now() - enterAt > 150) el.classList.remove('enter'); // a redraw must not replay the entrance
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
+  const max = !fresh && $('.life-max', el); // keep his clip going through a redraw
   el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
+  if (max) $('.life-max', el)?.replaceWith(max);
   if (fresh) el.scrollTop = 0;
   if (ui.view === 'play') playReady();
   countUp(el);
@@ -1556,11 +1558,11 @@ function renderLife() {
   const log = state.life.log, wk = weekOf(), { pick, treat, reads, past } = lifeNow(), auto = lifeAuto(), now = lifeScore(reads, auto), weeks = lifeWeeks(log, wk, now), done = weeks.filter((w) => w.score !== null), last = done[done.length - 1], goals = lifeGoals(), name = (w) => fmtDate(w.week);
   const say = weeks.map((w) => `week of ${name(w)}: ${w.score === null ? 'no answer' : `${w.score} of 100`}`).join(', '), says = last && lifeSays(log, wk, auto, { past, why: auto.money === 0 || auto.money === 1 ? lifeWhy() : '' }), les = lifeLesson(log, wk, auto, ui.lessonTurn || 0);
   const area = (q) => { const v = q.id in auto ? auto[q.id] : reads[q.id]?.v ?? null; return `<li class="${v === null ? 'off' : `v${v}`}"><span>${q.area}</span><i aria-hidden="true">${[0, 1, 2].map((n) => `<b class="${v !== null && n <= v ? 'on' : ''}"></b>`).join('')}</i><small>${v === null ? (q.id === 'money' ? '<button class="link-btn" data-action="money-numbers">Add your numbers</button>' : 'Not yet') : (q.says || q.options)[v]}</small></li>`; };
-  return `<div class="life-page"><div class="bms-head"><h2>Is life getting better?</h2><p>Three taps a week. The questions change to follow what matters, and the app reads the rest from your board.</p></div>
+  return `<div class="life-page"><div class="life-hero"><div class="bms-head"><h2>Is life getting better?</h2><p>Three taps a week. The questions change to follow what matters, and the app reads the rest from your board.</p></div>
     <div class="bms-two">
       <article class="bm"><div class="bm-in"><h3>This week</h3>${lifeAskHTML(true)}</div></article>
       <article class="bm"><div class="bm-in"><h3>Quality of life</h3>${last ? `<div class="life-top"><p class="life-score"><b>${last.score}</b> of 100</p><p>${lifeTrend(weeks)}</p></div><div class="life-weeks" role="img" aria-label="Quality of life for each of the last eight weeks. ${say}">${weeks.map((w) => `<span title="Week of ${name(w)}: ${w.score === null ? 'no answer' : `${w.score} of 100`}"><i class="${w.score === null ? 'none' : ''}" style="height:${w.score === null ? 3 : Math.max(6, w.score)}%"></i></span>`).join('')}</div><div class="life-axis" aria-hidden="true"><span>${name(weeks[0])}</span><span>This week</span></div>` : '<p class="life-none">Your score shows up here once you answer all three.</p>'}</div></article>
-    </div>
+    </div>${lifeMax()}</div>
     ${says ? `<p class="life-says">${esc(says.t)}${says.go ? ` <button class="link-btn" data-action="view" data-view="focus">See your best money move</button>` : ''}</p>` : ''}
     ${goals.length ? goals.map(planHTML).join('') : pick ? moveHTML(pick) : treat ? moveHTML(treat) : ''}
     <div class="bms-two">
@@ -3711,12 +3713,20 @@ function openData() {
 
 /* ---------- Onboarding: a three-step welcome, then a self-checking list on Focus ---------- */
 // Max Worth, the mascot. Decoration only, so he is hidden from screen readers. `shot` frames the still picture: whole, face or coin.
-// `clip` (1 to 7) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
+// `clip` (1 to 8) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
 // still picture, and so does a missing clip.
 const mascotStill = '<img src="mascot.webp" alt="">';
 const mascot = (cls, shot = '', clip = 0) => `<span class="mascot ${cls} ${shot}" aria-hidden="true">${clip && !matchMedia('(prefers-reduced-motion: reduce)').matches ? `<video src="mascot-${clip}.mp4" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>` : mascotStill}</span>`;
 document.addEventListener('error', (e) => { const box = e.target.closest?.('.mascot'); if (!box) return; if (e.target.tagName === 'VIDEO') box.innerHTML = mascotStill; else box.remove(); }, true);
-document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused && v.dataset.hold ? '' : '1'; if (v.dataset.hold) v.pause(); else v.play().catch(() => {}); return; } if (v.ended) v.play().catch(() => {}); });
+document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused && v.dataset.hold ? '' : '1'; if (v.dataset.hold) v.pause(); else v.play().catch(() => {}); return; } if (v.ended || v.paused) v.play().catch(() => {}); });
+// On Life he plays once a day, starts and ends on his still pose, and plays again on a click.
+const MAX_DAY = 'outworth.max.life';
+function lifeMax() {
+  let seen = ''; try { seen = localStorage.getItem(MAX_DAY); } catch { /* storage is off: he just plays */ }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return '<span class="mascot life-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>';
+  return `<span class="mascot life-max" aria-hidden="true"><video src="mascot-8.mp4" poster="mascot-8.webp" ${seen === todayStr() ? 'preload="none"' : 'autoplay'} muted playsinline disablepictureinpicture tabindex="-1"></video></span>`;
+}
+document.addEventListener('playing', (e) => { if (e.target.closest?.('.life-max')) try { localStorage.setItem(MAX_DAY, todayStr()); } catch { /* storage is off */ } }, true);
 // On the best move card the clip rests on its last frame, then goes again, until you click it.
 document.addEventListener('ended', (e) => { const v = e.target; if (!v.closest?.('.bm-max')) return; setTimeout(() => { if (!v.isConnected || v.dataset.hold) return; v.classList.add('swap'); setTimeout(() => { v.currentTime = 0; v.classList.remove('swap'); v.play().catch(() => {}); }, 260); }, 3500); }, true);
 function openWelcome(step = 0) {

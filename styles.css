@@ -666,6 +666,10 @@ a:hover { text-decoration: underline; }
 .life-weeks i { display: block; width: 100%; max-width: 40px; background: var(--accent); border-radius: 4px 4px 0 0; transition: height 0.4s var(--ease); }
 .life-weeks i.none { background: var(--border-strong); }
 .life-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 8px; } .bm .life-score { color: var(--muted); } .life-score b { font-family: var(--font-display); font-size: 38px; line-height: 1; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.life-hero { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 16px; } .life-hero > .bms-head { grid-column: 1 / -1; }
+.life-max { align-self: start; aspect-ratio: 1; border-radius: 16px; } .life-max video, .life-max img { object-position: 50% 50%; }
+@media (max-width: 1180px) { .life-hero { grid-template-columns: minmax(0, 1fr) 168px; } .life-hero > .bms-head { grid-column: 1; align-self: center; } .life-hero > .bms-two { grid-area: 2 / 1 / 3 / 3; } .life-max { grid-area: 1 / 2; } }
+@media (max-width: 760px) { .life-hero { grid-template-columns: minmax(0, 1fr) 132px; } }
 .life-more { margin-top: 6px; } .life-says { margin: 0; font-size: 16px; line-height: 1.5; color: var(--text); max-width: 78ch; text-wrap: pretty; }
 .life-areas { list-style: none; margin: 10px 0 12px; padding: 0; } .life-areas li { display: grid; grid-template-columns: 84px minmax(60px, 1fr) minmax(96px, auto); align-items: center; gap: 14px; padding: 8px 0; font-size: 14px; }
 .life-areas i { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; } .life-areas i b { height: 8px; border-radius: 4px; background: var(--surface-3); } .life-areas i b.on { background: var(--accent); } .life-areas .v0 i b.on { background: var(--d-life); }
