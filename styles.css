@@ -667,7 +667,13 @@ a:hover { text-decoration: underline; }
 .life-weeks i.none { background: var(--border-strong); }
 .life-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 8px; } .bm .life-score { color: var(--muted); } .life-score b { font-family: var(--font-display); font-size: 38px; line-height: 1; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
 .life-hero { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 16px; } .life-hero > .bms-head { grid-column: 1 / -1; }
-.life-max { align-self: start; aspect-ratio: 1; border-radius: 16px; } .life-max video, .life-max img { object-position: 50% 50%; }
+.page-max { align-self: start; aspect-ratio: 1; border-radius: 16px; } .page-max video, .page-max img { object-position: 50% 50%; }
+.plan-hero { display: flex; align-items: center; gap: 18px; margin-bottom: 16px; } .plan-max { flex: none; width: 132px; } .plan-hero + .board { min-height: 0; }
+.money-top { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 16px; }
+.pb-panel { position: relative; } .play-max { position: absolute; z-index: 3; top: 14px; left: 14px; width: 132px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.35); transition: width 0.45s var(--ease), box-shadow 0.45s; }
+.play-max.on { width: min(400px, 48%); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 18px 50px rgba(0, 0, 0, 0.55); }
+@media (max-width: 980px) { .money-top { grid-template-columns: minmax(0, 1fr) 168px; } }
+@media (max-width: 760px) { .plan-hero { gap: 14px; } .plan-max { width: 104px; } .money-top { display: block; } .money-max { position: absolute; top: 16px; right: 16px; width: 104px; } .money-top .freedom { display: block; } .money-top .fr-main { min-height: 104px; padding-right: 112px; } .money-top .fr-side { border: 0; padding: 0; margin-top: 12px; } .play-max { top: 10px; left: 10px; width: 92px; } .play-max.on { width: min(300px, calc(100% - 20px)); } }
 @media (max-width: 1180px) { .life-hero { grid-template-columns: minmax(0, 1fr) 168px; } .life-hero > .bms-head { grid-column: 1; align-self: center; } .life-hero > .bms-two { grid-area: 2 / 1 / 3 / 3; } .life-max { grid-area: 1 / 2; } }
 @media (max-width: 760px) { .life-hero { grid-template-columns: minmax(0, 1fr) 132px; } }
 .life-more { margin-top: 6px; } .life-says { margin: 0; font-size: 16px; line-height: 1.5; color: var(--text); max-width: 78ch; text-wrap: pretty; }

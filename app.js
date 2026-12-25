@@ -619,9 +619,9 @@ function renderView() {
   if (fresh) { clearTimeout(enterTimer); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); enterAt = Date.now(); enterTimer = setTimeout(() => el.classList.remove('enter'), 1700); }
   else if (Date.now() - enterAt > 150) el.classList.remove('enter'); // a redraw must not replay the entrance
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
-  const max = !fresh && $('.life-max', el); // keep his clip going through a redraw
+  const max = !fresh && $('.page-max', el); // keep his clip going through a redraw
   el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
-  if (max) $('.life-max', el)?.replaceWith(max);
+  if (max) $('.page-max', el)?.replaceWith(max);
   if (fresh) el.scrollTop = 0;
   if (ui.view === 'play') playReady();
   countUp(el);
@@ -745,6 +745,11 @@ function emptyState(title, body, cta = true) {
 }
 
 /* ---------- Board ---------- */
+// Max and your nearest date, above the columns.
+function planHeroHTML() {
+  const dated = state.items.filter((it) => isActive(it) && it.targetDate).sort((a, b) => a.targetDate.localeCompare(b.targetDate)), next = dated.find((it) => daysUntil(it.targetDate) >= 0) || dated[dated.length - 1];
+  return `<div class="plan-hero">${pageMax('plan')}<div class="bms-head"><h2>Your route to the top</h2><p>${next ? `Next stop: ${esc(next.title || 'Untitled')}, ${fmtDue(next.targetDate)}.` : 'Give a goal a target date and your next stop shows here.'}</p></div></div>`;
+}
 function renderBoard() {
   const visible = state.items.filter(passesFilters);
   if (!state.items.length) return emptyState('A quiet board', 'Capture the moves you are weighing, the skills that would unlock them, the income streams you could test and the companies you might build. One line each is enough to start.');
@@ -776,7 +781,7 @@ function renderBoard() {
       <div class="column-body">${body}</div>
     </section>`;
   }).join('');
-  return samplesNotice() + `<div class="board">${html}</div>`;
+  return samplesNotice() + planHeroHTML() + `<div class="board">${html}</div>`;
 }
 
 /* ---------- Focus ---------- */
@@ -1562,7 +1567,7 @@ function renderLife() {
     <div class="bms-two">
       <article class="bm"><div class="bm-in"><h3>This week</h3>${lifeAskHTML(true)}</div></article>
       <article class="bm"><div class="bm-in"><h3>Quality of life</h3>${last ? `<div class="life-top"><p class="life-score"><b>${last.score}</b> of 100</p><p>${lifeTrend(weeks)}</p></div><div class="life-weeks" role="img" aria-label="Quality of life for each of the last eight weeks. ${say}">${weeks.map((w) => `<span title="Week of ${name(w)}: ${w.score === null ? 'no answer' : `${w.score} of 100`}"><i class="${w.score === null ? 'none' : ''}" style="height:${w.score === null ? 3 : Math.max(6, w.score)}%"></i></span>`).join('')}</div><div class="life-axis" aria-hidden="true"><span>${name(weeks[0])}</span><span>This week</span></div>` : '<p class="life-none">Your score shows up here once you answer all three.</p>'}</div></article>
-    </div>${lifeMax()}</div>
+    </div>${pageMax('life')}</div>
     ${says ? `<p class="life-says">${esc(says.t)}${says.go ? ` <button class="link-btn" data-action="view" data-view="focus">See your best money move</button>` : ''}</p>` : ''}
     ${goals.length ? goals.map(planHTML).join('') : pick ? moveHTML(pick) : treat ? moveHTML(treat) : ''}
     <div class="bms-two">
@@ -3079,7 +3084,7 @@ function renderMoney() {
   if (ui.moneyTab === 'whatif') return whatIfHTML();
   if (ui.moneyTab === 'worth') return moneyWorthHTML();
   if (ui.moneyTab === 'ideas') return moneyIdeasHTML(f);
-  return `<div class="focus-page money-page">${moneyCoverHTML(f)}
+  return `<div class="focus-page money-page"><div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
     <div class="focus"><div class="focus-main">${moneyStepHTML(f)}${gapHTML(f)}${debtPlanHTML(f)}</div>
     <div class="focus-side"><section><div class="section-head"><h3>The path</h3></div><ol class="mpath">${MONEY_STEPS.map((s) => `<li class="${f.steps[s.id].done ? 'done' : s.id === f.current ? 'now' : ''}"><span class="tick">${f.steps[s.id].done ? I.check : ''}</span><div><b>${s.name}</b><small>${stepStatus(f, s.id)}</small></div></li>`).join('')}</ol></section>${moneyStatsHTML(f)}${historyHTML(f)}</div></div>${moneyFine}</div>`;
 }
@@ -3713,20 +3718,23 @@ function openData() {
 
 /* ---------- Onboarding: a three-step welcome, then a self-checking list on Focus ---------- */
 // Max Worth, the mascot. Decoration only, so he is hidden from screen readers. `shot` frames the still picture: whole, face or coin.
-// `clip` (1 to 8) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
+// `clip` (1 to 7) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
 // still picture, and so does a missing clip.
 const mascotStill = '<img src="mascot.webp" alt="">';
 const mascot = (cls, shot = '', clip = 0) => `<span class="mascot ${cls} ${shot}" aria-hidden="true">${clip && !matchMedia('(prefers-reduced-motion: reduce)').matches ? `<video src="mascot-${clip}.mp4" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>` : mascotStill}</span>`;
 document.addEventListener('error', (e) => { const box = e.target.closest?.('.mascot'); if (!box) return; if (e.target.tagName === 'VIDEO') box.innerHTML = mascotStill; else box.remove(); }, true);
-document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused && v.dataset.hold ? '' : '1'; if (v.dataset.hold) v.pause(); else v.play().catch(() => {}); return; } if (v.ended || v.paused) v.play().catch(() => {}); });
-// On Life he plays once a day, starts and ends on his still pose, and plays again on a click.
-const MAX_DAY = 'outworth.max.life';
-function lifeMax() {
-  let seen = ''; try { seen = localStorage.getItem(MAX_DAY); } catch { /* storage is off: he just plays */ }
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return '<span class="mascot life-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>';
-  return `<span class="mascot life-max" aria-hidden="true"><video src="mascot-8.mp4" poster="mascot-8.webp" ${seen === todayStr() ? 'preload="none"' : 'autoplay'} muted playsinline disablepictureinpicture tabindex="-1"></video></span>`;
+document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused && v.dataset.hold ? '' : '1'; if (v.dataset.hold) v.pause(); else v.play().catch(() => {}); return; } if (v.ended || v.paused) v.play().catch(() => {}); else if (v.closest('.grow') && v.duration) v.currentTime = v.duration; });
+// Max on a page: plays that page's clip once a day, starts and ends on the same still pose, and plays again on a click.
+// `grow` makes him large while he plays and small at rest; a click while he is large skips to the end.
+const PAGE_CLIPS = { life: 8, plan: 9, money: 10, play: 11 }, maxKey = (id) => `outworth.max.${id}`;
+function pageMax(id, grow = false) {
+  const n = PAGE_CLIPS[id], cls = `mascot page-max ${id}-max${grow ? ' grow' : ''}`;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return `<span class="${cls}" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>`;
+  let seen = ''; try { seen = localStorage.getItem(maxKey(id)); } catch { /* storage is off: he just plays */ }
+  return `<span class="${cls}" data-max="${id}" aria-hidden="true"><video src="mascot-${n}.mp4" poster="mascot-8.webp" ${seen === todayStr() ? 'preload="none"' : 'autoplay'} muted playsinline disablepictureinpicture tabindex="-1"></video></span>`;
 }
-document.addEventListener('playing', (e) => { if (e.target.closest?.('.life-max')) try { localStorage.setItem(MAX_DAY, todayStr()); } catch { /* storage is off */ } }, true);
+document.addEventListener('playing', (e) => { const box = e.target.closest?.('.page-max'); if (!box) return; box.classList.add('on'); try { localStorage.setItem(maxKey(box.dataset.max), todayStr()); } catch { /* storage is off */ } }, true);
+['pause', 'ended'].forEach((k) => document.addEventListener(k, (e) => { const v = e.target; if (v.isConnected && v.paused) v.closest?.('.page-max')?.classList.remove('on'); }, true));
 // On the best move card the clip rests on its last frame, then goes again, until you click it.
 document.addEventListener('ended', (e) => { const v = e.target; if (!v.closest?.('.bm-max')) return; setTimeout(() => { if (!v.isConnected || v.dataset.hold) return; v.classList.add('swap'); setTimeout(() => { v.currentTime = 0; v.classList.remove('swap'); v.play().catch(() => {}); }, 260); }, 3500); }, true);
 function openWelcome(step = 0) {
@@ -4160,7 +4168,7 @@ function deedHTML(it, i) {
 function renderPlay() {
   const f = facts(), x = freedomNow(), ready = moneyReady(), w = worth(), list = holdings(), at = byId(MONEY_STEPS, f.current), now = pieceNow();
   const cell = (l, v) => `<div><small>${l}</small><b>${v}</b></div>`;
-  return `<div class="play"><section class="pb-panel"><div class="pb-scroll">${boardSVG(f)}</div>
+  return `<div class="play"><section class="pb-panel">${pageMax('play', true)}<div class="pb-scroll">${boardSVG(f)}</div>
     <div class="pb-bar">${ready ? cell('Freedom Date', x.free === 0 ? 'Now' : x.free === Infinity ? 'Not proven yet' : dayLabel(x.free)) + cell('You are working on', at ? at.name : 'Every step is done') + (w.rows.length ? cell('Net worth', count(w.net, 'net')) : '') : `<div><small>The road starts with five rough numbers</small><b>Where are you starting from?</b></div><button class="btn btn-primary" data-action="goto-money">Add your numbers</button>`}<span class="grow"></span>
       <div class="pieces" role="group" aria-label="Choose your piece">${Object.keys(PIECES).map((k) => `<button data-action="piece" data-piece="${k}" aria-pressed="${k === now}" aria-label="${k}" title="${cap(k)}"><svg viewBox="-20 -49 40 57">${PIECES[k]}</svg></button>`).join('')}</div>
       ${w.rows.length && w.missing.length && !money().market.on ? '<button class="btn" data-action="goto-worth">Set prices</button>' : ''}${money().market.on && wantsPrice().length ? `<button class="btn ${ui.pricing ? 'busy' : ''}" data-action="prices-refresh" ${ui.pricing ? 'disabled' : ''}>${I.review}Refresh prices</button>` : ''}</div></section>
@@ -4613,7 +4621,7 @@ document.addEventListener('click', (e) => {
   if (t.closest('#palette') && !t.closest('.palette')) return closePalette();
   if (t.closest('#modal') && !t.closest('.modal')) return ui.modal === 'welcome' ? finishWelcome() : closeModal();
   if (t.closest('#inspector-backdrop')) { ui.selectedId = null; return render(); }
-  if (t.closest('.bm-max, .bms')) return;
+  if (t.closest('.bm-max, .bms, .page-max')) return;
   const card = t.closest('#view [data-id]');
   if (card && !t.closest('button, input, select, textarea, a')) return openItem(card.dataset.id);
 });
