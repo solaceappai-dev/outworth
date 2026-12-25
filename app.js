@@ -91,7 +91,7 @@ function quarterLabel(d = new Date()) { return `Q${Math.floor(d.getMonth() / 3) 
 const I = {
   focus:   '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>',
   board:   '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg>',
-  matrix:  '<svg viewBox="0 0 24 24"><path d="M4 20V4M4 20h16"/><circle cx="9" cy="9" r="1.6"/><circle cx="16" cy="7" r="1.6"/><circle cx="13" cy="14" r="1.6"/><circle cx="18" cy="16" r="1.6"/></svg>',
+  more:    '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>',
   roadmap: '<svg viewBox="0 0 24 24"><path d="M3 7h8M3 12h13M3 17h6"/><circle cx="18" cy="7" r="2"/><circle cx="20" cy="12" r="1.5"/><circle cx="14" cy="17" r="2"/></svg>',
   money:   '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M15.5 14.5h2"/></svg>',
   review:  '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/><path d="M9 12l2 2 4-4"/></svg>',
@@ -390,7 +390,7 @@ function saveLabel() { return saveState === 'saved' ? 'Saved locally' : saveStat
 const ui = {
   view: 'focus', moneyTab: 'plan', logStream: '', logMonth: '', logDraft: null, quick: null, wi: null, selectedId: null, query: '', groupBy: 'domain',
   filters: { stage: 'all', horizon: 'all', domain: 'all' },
-  matrixHidden: new Set(),
+  planView: 'board', railMore: false,
   palette: null, modal: null, review: null, fold: {}, planOf: '', planUndo: null, moveX: {},
   lastDeleted: null, railCollapsed: !!state.settings.railCollapsed,
 };
@@ -433,13 +433,15 @@ function sortItems(list) {
 
 /* ---------- Rendering: shell ---------- */
 const VIEWS = [
-  { id: 'focus',   name: 'Focus',   key: '1', icon: I.focus,   sub: () => `Week of ${fmtDate(todayStr())} · ${quarterLabel()}` },
-  { id: 'board',   name: 'Board',   key: '2', icon: I.board,   sub: () => `${activeItems().length} in play, ${state.items.filter((it) => it.stage === 'achieved').length} achieved` },
-  { id: 'matrix',  name: 'Matrix',  key: '3', icon: I.matrix,  sub: () => 'Impact against effort for everything still in play' },
-  { id: 'roadmap', name: 'Roadmap', key: '4', icon: I.roadmap, sub: () => 'When each move lands over the next three years' },
-  { id: 'money',   name: 'Money',   key: '5', icon: I.money,   sub: () => (moneyReady() ? 'Where you stand and the next step to your goal' : 'From where you are to the life you want') },
-  { id: 'play',    name: 'Freedom Board', key: '6', icon: '<svg viewBox="0 0 24 24"><path d="M3 19l6-11 4 7 2-3 6 7z"/><circle cx="17" cy="6" r="2.2"/></svg>', sub: () => 'The road to your freedom, drawn from your own numbers' },
+  { id: 'focus',   name: 'Today',   key: '1', icon: I.focus,   sub: () => `Week of ${fmtDate(todayStr())} · ${quarterLabel()}` },
+  // Plan is one list of goals seen two ways. ui.view stays 'board' or 'roadmap'; ui.planView remembers which.
+  { id: 'plan',    name: 'Plan',    key: '2', icon: I.board,   sub: () => (ui.view === 'roadmap' ? 'When each goal lands over the next three years' : `${activeItems().length} in play, ${state.items.filter((it) => it.stage === 'achieved').length} achieved`) },
+  { id: 'money',   name: 'Money',   key: '3', icon: I.money,   sub: () => (moneyReady() ? 'Where you stand and the next step to your goal' : 'From where you are to the life you want') },
+  { id: 'play',    name: 'Freedom Board', key: '4', icon: '<svg viewBox="0 0 24 24"><path d="M3 19l6-11 4 7 2-3 6 7z"/><circle cx="17" cy="6" r="2.2"/></svg>', sub: () => 'The road to your freedom, drawn from your own numbers' },
 ];
+
+const isPlan = (v) => v === 'board' || v === 'roadmap';
+const pageOf = () => byId(VIEWS, isPlan(ui.view) ? 'plan' : ui.view) || VIEWS[0];
 
 function render() {
   document.documentElement.setAttribute('data-theme', state.settings.theme);
@@ -454,7 +456,7 @@ function renderView() {
   if (fresh) { clearTimeout(enterTimer); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); enterAt = Date.now(); enterTimer = setTimeout(() => el.classList.remove('enter'), 1700); }
   else if (Date.now() - enterAt > 150) el.classList.remove('enter'); // a redraw must not replay the entrance
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
-  el.innerHTML = ({ focus: renderFocus, board: renderBoard, matrix: renderMatrix, roadmap: renderRoadmap, money: renderMoney, play: renderPlay }[ui.view] || renderFocus)();
+  el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, play: renderPlay }[ui.view] || renderFocus)();
   if (fresh) el.scrollTop = 0;
   if (ui.view === 'play') playReady();
   countUp(el);
@@ -474,47 +476,53 @@ function countUp(root) {
 }
 
 function renderRail() {
-  const due = reviewDue();
+  const due = reviewDue(), needs = ['paused', 'error'].includes(railBackup());
   $('#rail').innerHTML = `
     <div class="brand">
       ${LOGO_MARK}
       <div class="brand-text">${LOGO}<div class="brand-sub">Outgrow your paycheck.</div></div>
     </div>
     <div class="nav">
-      ${VIEWS.map((v) => `
-        <button class="nav-btn ${ui.view === v.id ? 'active' : ''}" data-action="view" data-view="${v.id}" title="${v.name} (${v.key})">
-          ${v.icon}<span class="nav-label">${v.name}</span>
-          <span class="nav-kbd">${v.key}</span>
-        </button>`).join('')}
+      ${VIEWS.map((v) => navBtn(v, pageOf() === v)).join('')}
     </div>
-    <div class="rail-section-title">Rituals</div>
-    <div class="nav">
+    <div class="nav nav-ritual">
       <button class="nav-btn" data-action="review" title="Weekly review (R)">
         ${I.review}<span class="nav-label">Weekly review</span>${due ? '<span class="nav-dot" title="Review due"></span>' : '<span class="nav-kbd">R</span>'}
       </button>
     </div>
     <div class="rail-spacer"></div>
     <div class="rail-foot">
-      <button class="nav-btn" data-action="theme" title="Toggle theme (T)">${I.theme}<span class="nav-label">${state.settings.theme === 'dark' ? 'Light theme' : 'Dark theme'}</span></button>
-      <button class="nav-btn" data-action="profile" title="Profile and Claude settings">${I.user}<span class="nav-label">Profile &amp; Claude</span></button>
-      <button class="nav-btn ${['paused', 'error'].includes(railBackup()) ? 'needs' : ''}" data-action="data" title="Backups and data">${I.data}<span class="nav-label">Data &amp; backups</span></button>
-      <button class="nav-btn" data-action="help" title="Keyboard shortcuts (?)">${I.help}<span class="nav-label">Shortcuts</span><span class="nav-kbd">?</span></button>
-      <button class="nav-btn" data-action="toggle-rail" title="${ui.railCollapsed ? 'Expand' : 'Collapse'} sidebar">${ui.railCollapsed ? I.expand : I.collapse}<span class="nav-label">Collapse</span></button>
+      <button class="nav-btn ${needs ? 'needs' : ''}" data-action="rail-more" aria-expanded="${ui.railMore}" aria-controls="rail-more" title="Theme, profile, backups and shortcuts">${I.more}<span class="nav-label">More</span></button>
+    </div>
+    <div class="rail-more" id="rail-more" ${ui.railMore ? '' : 'hidden'}>
+      <button class="nav-btn" data-action="profile">${I.user}<span>Profile &amp; Claude</span></button>
+      <button class="nav-btn ${needs ? 'needs' : ''}" data-action="data">${I.data}<span>Data &amp; backups</span></button>
+      <button class="nav-btn" data-action="theme">${I.theme}<span>${state.settings.theme === 'dark' ? 'Light theme' : 'Dark theme'}</span></button>
+      <button class="nav-btn" data-action="help">${I.help}<span>Shortcuts</span></button>
+      <button class="nav-btn rail-fold" data-action="toggle-rail">${ui.railCollapsed ? I.expand : I.collapse}<span>${ui.railCollapsed ? 'Widen the menu' : 'Narrow the menu'}</span></button>
     </div>`;
 }
+const navBtn = (v, on) => `
+        <button class="nav-btn ${on ? 'active' : ''}" data-action="view" data-view="${v.id === 'plan' ? ui.planView : v.id}" ${on ? 'aria-current="page"' : ''} title="${v.name} (${v.key})">
+          ${v.icon}<span class="nav-label">${v.name}</span>
+          <span class="nav-kbd">${v.key}</span>
+        </button>`;
+function closeMore() { ui.railMore = false; const el = $('#rail-more'); if (el) { el.hidden = true; $('[data-action="rail-more"]').setAttribute('aria-expanded', 'false'); } }
 
 function renderTopbar() {
-  const v = byId(VIEWS, ui.view) || VIEWS[0];
+  const v = pageOf();
   const f = ui.filters;
   const chip = (name, value, options, all) => `
     <span class="chip-select"><select data-filter="${name}" class="${value !== 'all' ? 'on' : ''}" aria-label="Filter by ${name}">
       <option value="all">${all}</option>${options.map((o) => `<option value="${o.id}" ${value === o.id ? 'selected' : ''}>${o.name}</option>`).join('')}
     </select></span>`;
-  const showFilters = ui.view === 'board' || ui.view === 'roadmap';
+  // Sorting tools wait until there is a list worth sorting, or one of them is on.
+  const many = state.items.length > 5, showFilters = isPlan(ui.view) && (many || Object.values(f).some((x) => x !== 'all'));
   $('#topbar').innerHTML = `
     <div class="topbar-title"><h1>${v.name}</h1><p>${v.sub()}</p></div>
     <div class="topbar-grow"></div>
-    ${ui.view === 'board' ? `<div class="segmented" role="group" aria-label="Group by">
+    ${isPlan(ui.view) ? `<div class="segmented" role="group" aria-label="Show goals as">${[['board', 'List'], ['roadmap', 'Timeline']].map(([k, l]) => `<button class="${ui.view === k ? 'active' : ''}" data-action="view" data-view="${k}" aria-pressed="${ui.view === k}">${l}</button>`).join('')}</div>` : ''}
+    ${ui.view === 'board' && (many || ui.groupBy !== 'domain') ? `<div class="segmented" role="group" aria-label="Group by">
         <button class="${ui.groupBy === 'domain' ? 'active' : ''}" data-action="group" data-group="domain">By domain</button>
         <button class="${ui.groupBy === 'stage' ? 'active' : ''}" data-action="group" data-group="stage">By stage</button></div>` : ''}
     ${ui.view === 'money' && moneyReady() ? `<div class="segmented" role="group" aria-label="Money">${[['plan', 'Plan'], ['numbers', 'Numbers'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth'], ['ideas', 'Ideas']].map(([k, l]) => `<button class="${ui.moneyTab === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}">${l}</button>`).join('')}</div>` : ''}
@@ -1514,7 +1522,7 @@ function renderFocus() {
   const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
   const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it);
 
-  if (!state.items.length && !moneyReady()) return emptyState('Start with one ambition', 'The Focus view shows what you have committed to this week, what is in motion and what needs a look. It fills in as you add items.');
+  if (!state.items.length && !moneyReady()) return emptyState('Start with one ambition', 'This page shows what you have committed to this week, what is in motion and what needs a look. It fills in as you add items.');
   if (ui.query.trim()) {
     const hits = sortItems(state.items.filter((it) => matches(it, ui.query)));
     return `<section><div class="section-head"><h3>Results</h3><span class="hint">${plural(hits.length, 'match', 'matches')} for "${esc(ui.query)}"</span></div>
@@ -2640,7 +2648,7 @@ function moneyWorthHTML() {
     <section class="mlist"><div class="section-head"><h3>What you own</h3><span class="hint">savings come from Numbers</span></div>
       <div class="asset-add" role="group" aria-label="Add something you own">${ASSET_TYPES.map((t) => `<button class="btn btn-sm" data-action="add-asset" data-type="${t.id}">${I.plus}${t.name}</button>`).join('')}</div>
       ${w.rows.length ? w.rows.map(assetRowHTML).join('') : '<p class="inline-note">Nothing added yet. Pick a kind above. Rough numbers are fine.</p>'}</section>
-    ${vests.length ? `<section class="mlist"><div class="section-head"><h3>Coming up</h3><span class="hint">next vesting dates, also on your Roadmap</span></div><ol class="vests">${vests.map((e) => `<li><time datetime="${e.date}">${fmtDate(e.date)}</time><span><b>${esc(e.r.a.name) || 'Equity'}</b>${fmtUnits(e.units)} ${e.r.a.grant === 'options' ? 'options' : 'shares'}</span><b class="num">${e.r.priced ? fmtMoney(e.units * e.r.each) : ''}</b><small>in ${plural(Math.max(1, daysUntil(e.date)), 'day')}</small></li>`).join('')}</ol></section>` : ''}
+    ${vests.length ? `<section class="mlist"><div class="section-head"><h3>Coming up</h3><span class="hint">next vesting dates, also on your timeline</span></div><ol class="vests">${vests.map((e) => `<li><time datetime="${e.date}">${fmtDate(e.date)}</time><span><b>${esc(e.r.a.name) || 'Equity'}</b>${fmtUnits(e.units)} ${e.r.a.grant === 'options' ? 'options' : 'shares'}</span><b class="num">${e.r.priced ? fmtMoney(e.units * e.r.each) : ''}</b><small>in ${plural(Math.max(1, daysUntil(e.date)), 'day')}</small></li>`).join('')}</ol></section>` : ''}
     <p class="money-fine">Values are before tax. Vesting, exercising and selling can each trigger a tax bill, and jewelry usually sells for less than its metal. Private shares are your own estimate and may be hard to sell. Unvested shares and your Freedom Date are kept apart from net worth: the date counts income, not wealth. Outworth shows what you have; it does not suggest what to buy or sell.</p>
     <p class="money-fine credits">Prices: <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a>, <a href="https://gold-api.com" target="_blank" rel="noopener noreferrer">gold-api.com</a>, <a href="https://twelvedata.com" target="_blank" rel="noopener noreferrer">Twelve Data</a>, <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a>. They can be late or wrong; check before you act on one.</p></div>`;
 }
@@ -2897,70 +2905,9 @@ function moneyDigest() {
     income_plans: moversOf(freedomNow()).map((x) => ({ title: x.it.title, could_add_monthly: x.adds, proof: proofSet(x.it)[x.level].name })), current_step: byId(MONEY_STEPS, f.current)?.name };
 }
 
-/* ---------- Matrix ---------- */
-// Break a title into at most `lines` lines of `max` characters, on word boundaries.
-function wrapTitle(title, max, lines) {
-  const out = ['']; 
-  for (const word of (title || 'Untitled').split(/\s+/)) {
-    const cur = out[out.length - 1];
-    if (!cur) out[out.length - 1] = word;
-    else if (cur.length + 1 + word.length <= max) out[out.length - 1] = `${cur} ${word}`;
-    else out.push(word);
-  }
-  const kept = out.slice(0, lines);
-  if (out.length > lines) kept[lines - 1] = cut(`${kept[lines - 1]} ${out[lines]}`, max);
-  return kept.map((l) => cut(l, max));
-}
-function renderMatrix() {
-  const list = activeItems().filter((it) => matches(it, ui.query));
-  if (!state.items.length) return emptyState('Nothing to plot yet', 'Add a few goals and this view shows where the leverage is. Impact and effort are worked out for you.');
-  const full = viewWidth(), beside = window.innerWidth > 1320;
-  const W = Math.max(640, Math.round(full - (beside ? 284 : 0) - 30));
-  // Rows nobody uses are left out, so the ones in use get the room. Three rows is the minimum.
-  const low = Math.min(3, ...list.map((it) => it.impact)), nRows = 6 - low;
-  const cells = new Map();
-  sortItems(list).forEach((it) => { const k = `${it.impact}-${it.effort}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(it); });
-  const H = clamp(window.innerHeight - 200, 400, 640), P = { l: 96, r: 10, t: 10, b: 44 };
-  const cw = (W - P.l - P.r) / 5, ch = (H - P.t - P.b) / nRows;
-  const cx = (e) => P.l + (e - 1) * cw, cy = (i) => P.t + (5 - i) * ch;
-  const grid = [0, 1, 2, 3, 4, 5].map((n) => `<line class="grid" x1="${P.l + n * cw}" x2="${P.l + n * cw}" y1="${P.t}" y2="${H - P.b}"/>`).join('')
-    + Array.from({ length: nRows + 1 }, (_, n) => `<line class="grid" x1="${P.l}" x2="${W - P.r}" y1="${P.t + n * ch}" y2="${P.t + n * ch}"/>`).join('');
-  const zone = `<rect class="sweet" x="${P.l}" y="${P.t}" width="${cw * 2}" height="${ch * 2}"/><rect class="bold" x="${P.l + cw * 3}" y="${P.t}" width="${cw * 2}" height="${ch * 2}"/>
-    <text class="quad" x="${P.l + 10}" y="${P.t + 18}">Quick wins</text><text class="quad" x="${W - P.r - 10}" y="${P.t + 18}" text-anchor="end">Big bets</text>`;
-  const axes = [1, 2, 3, 4, 5].map((e) => `<text class="axis" x="${cx(e) + cw / 2}" y="${H - P.b + 18}" text-anchor="middle">${EFFORT_LABELS[e]}</text>`).join('')
-    + Array.from({ length: nRows }, (_, n) => 5 - n).map((i) => `<text class="axis" x="${P.l - 10}" y="${cy(i) + ch / 2 + 4}" text-anchor="end">${IMPACT_LABELS[i]}</text>`).join('')
-    + `<text class="axis name" x="${P.l + (cw * 5) / 2}" y="${H - 6}" text-anchor="middle">Effort</text>`;
-  const LINE = 14, maxCh = Math.floor((cw - 36) / 6.1);
-  const dots = [...cells.values()].map((g) => {
-    const x = cx(g[0].effort) + 16, top = cy(g[0].impact);
-    const head = g[0].impact === 5 ? 24 : 6, room = ch - head - 6;
-    const fit = Math.max(1, Math.floor(room / (LINE + 3)));
-    const shown = g.length > fit ? g.slice(0, Math.max(1, fit - 1)) : g;
-    const slots = shown.length + (shown.length < g.length ? 1 : 0), step = Math.min(room / slots, 64);
-    const y0 = top + head + (room - step * slots) / 2 + step / 2;
-    return shown.map((it, i) => {
-      const y = y0 + i * step, lines = wrapTitle(it.title, maxCh, clamp(Math.floor((step - 2) / LINE), 1, 4));
-      return `<g class="node ${ui.selectedId === it.id ? 'selected' : ''} ${ui.matrixHidden.has(it.domain) ? 'dim' : ''}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.title || 'Untitled')}">
-        <title>${esc(it.title || 'Untitled')} · impact ${it.impact}, effort ${it.effort}</title>
-        <rect class="hit" x="${x - 12}" y="${y - step / 2}" width="${cw - 8}" height="${step}"/>
-        <circle cx="${x}" cy="${y.toFixed(1)}" r="${it.stage === 'building' ? 7 : 5}" fill="${domainOf(it).color}" opacity="${it.stage === 'spark' ? 0.6 : 1}"/>
-        ${lines.map((l, n) => `<text x="${x + 13}" y="${(y + 4 + (n - (lines.length - 1) / 2) * LINE).toFixed(1)}">${esc(l)}</text>`).join('')}</g>`;
-    }).join('') + (slots > shown.length ? `<text class="axis" x="${x + 13}" y="${(y0 + shown.length * step + 4).toFixed(1)}">+${g.length - shown.length} more</text>` : '');
-  }).join('');
-  const top = list.filter((it) => !ui.matrixHidden.has(it.domain)).sort((a, b) => leverage(b) - leverage(a)).slice(0, 6);
-  return samplesNotice() + `<div class="matrix-wrap">
-    <div class="matrix"><svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Impact against effort">${zone}${grid}${axes}${dots}</svg></div>
-    <div class="legend">
-      <div class="legend-box"><h4>Highest leverage</h4><div class="legend-list">${top.map((it) => `<div class="item" data-id="${it.id}" style="--c:${domainOf(it).color}"><span class="dot" style="width:7px;height:7px;border-radius:50%;background:var(--c);display:inline-block;flex:none"></span><span>${esc(it.title) || 'Untitled'}</span><span class="score">${leverage(it).toFixed(1)}</span></div>`).join('') || '<div class="legend-p">Nothing visible.</div>'}</div></div>
-      <div class="legend-box"><h4>Domains</h4>${DOMAINS.map((d) => `<div class="legend-row ${ui.matrixHidden.has(d.id) ? 'off' : ''}" data-action="matrix-toggle" data-domain="${d.id}" style="--c:${d.color}"><span class="dot"></span>${d.name}<span class="n num">${list.filter((it) => it.domain === d.id).length}</span></div>`).join('')}</div>
-      <p class="legend-p">Leverage is impact divided by effort. Larger dots are in motion; faint ones are still sparks.${low > 1 ? ` Rows below ${IMPACT_LABELS[low].toLowerCase()} impact are empty, so they are left out.` : ''}</p>
-    </div>
-  </div>`;
-}
-
 /* ---------- Roadmap ---------- */
 function renderRoadmap() {
-  if (!state.items.length) return emptyState('No roadmap yet', 'Add a goal and this view lays it out over the next three years.');
+  if (!state.items.length) return emptyState('No timeline yet', 'Add a goal and this view lays it out over the next three years.');
   const visible = state.items.filter(passesFilters);
   const open = visible.filter(isActive);
   const NAME = window.innerWidth > 720 ? 112 : 0, W = Math.max(300, viewWidth() - NAME - 2);
@@ -3290,7 +3237,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.user, t: 'Fill in my profile from a resume', run: openResume },
     { group: 'Actions', icon: I.spark, t: 'See my skill gaps', run: openGaps },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
-    { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Focus' : 'Hide the quotes on Focus', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
+    { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Today' : 'Hide the quotes on Today', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
     { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (switchView('focus'), askClaude()) : openProfile()) },
     { group: 'Actions', icon: I.sparkle, t: drawable() ? 'Draw this week\'s move' : 'See this week\'s move', run: gotoMoves },
     { group: 'Actions', icon: I.money, t: 'Log income or a cost', run: () => openLog() },
@@ -3302,6 +3249,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.sparkle, t: 'Preview the first income moment', run: () => showMoment(firstMoment(null, 180)) },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the vesting-day moment', run: () => showMoment(vestMoment(null)) },
     ...VIEWS.map((v) => ({ group: 'Go to', icon: v.icon, t: v.name, sub: v.key, run: () => goView(v.id) })),
+    { group: 'Go to', icon: I.roadmap, t: 'Plan as a timeline', run: () => switchView('roadmap') },
     ...DOMAINS.map((d) => ({ group: 'Go to', icon: I.board, t: `${d.name} column`, run: () => { ui.filters.domain = 'all'; switchView('board'); ui.groupBy = 'domain'; render(); } })),
   ];
 }
@@ -3345,10 +3293,10 @@ function closeModal() { const was = ui.modal; const root = $('#modal'); root.hid
 
 function openHelp() {
   ui.modal = 'help';
-  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 6', 'Switch view'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
+  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 4', 'Switch page'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
   openModal(`<div class="modal-head"><h2>Keyboard shortcuts</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
-    <p class="data-meta">Drag cards between columns on the Board to change domain or stage. On the Roadmap, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Show the welcome tour again</button></p></div>`);
+    <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Show the welcome tour again</button></p></div>`);
 }
 /* ---------- Backups: a restore point a day in this browser, and copies in a folder you choose ---------- */
 const BACKUP_DB = 'horizon.backups.v1', KEEP_DAYS = 14, KEEP_BEFORE = 4;
@@ -3558,7 +3506,7 @@ function renderWelcome() {
         ? `<button class="btn" data-action="welcome-next">Start blank</button><span class="grow"></span><button class="btn btn-primary" data-action="welcome-samples">Start with examples</button>`
         : `<span class="grow"></span><button class="btn btn-primary" data-action="welcome-next">Continue</button>`;
   } else if (step === 1) {
-    body = `${mascot('mascot-hero', 'face', 2)}<p class="mascot-line">Look me in the eye. <em>Where are you in three years?</em></p><p class="lead">Write the one sentence everything on this board serves. It sits at the top of Focus and you can change it any time.</p>
+    body = `${mascot('mascot-hero', 'face', 2)}<p class="mascot-line">Look me in the eye. <em>Where are you in three years?</em></p><p class="lead">Write the one sentence everything on this board serves. It sits on your Today page and you can change it any time.</p>
       <div class="welcome-write"><textarea id="w-northstar" class="textarea welcome-input" rows="2" placeholder="In three years, I want to be…">${esc(s.northStar)}</textarea></div>
       <p class="data-meta">Examples: "Staff engineer at a company whose product I use, with a side business paying the mortgage." · "Running my own developer tools company by 2029."</p>`;
     foot = `<button class="btn btn-ghost" data-action="welcome-next">Skip for now</button><span class="grow"></span><button class="btn btn-primary" data-action="welcome-save-northstar">Continue</button>`;
@@ -3566,10 +3514,10 @@ function renderWelcome() {
     body = `${mascot('mascot-hero', 'coin', 3)}<p class="mascot-line">Nobody starts rich. <em>Everybody starts somewhere.</em></p><p class="lead">Three habits make the board work.</p>
       <div class="welcome-tips">
         <div class="welcome-tip">${I.plus}<b>Capture fast</b><span>Press <kbd>N</kbd> for a new item or <kbd>Ctrl K</kbd> for the palette. One line is enough; details can wait.</span></div>
-        <div class="welcome-tip">${I.arrow}<b>One next action</b><span>Every item carries the single concrete step that moves it. Tick it off from Focus and set the next.</span></div>
+        <div class="welcome-tip">${I.arrow}<b>One next action</b><span>Every item carries the single concrete step that moves it. Tick it off from Today and set the next.</span></div>
         <div class="welcome-tip">${I.review}<b>Weekly review</b><span>Press <kbd>R</kbd>. Four steps, five minutes: wins, sweep, pick three, note a lesson.</span></div>
       </div>
-      <p class="data-meta">A short getting-started list on Focus ticks itself off as you go. Press <kbd>?</kbd> any time for shortcuts. <button class="link-btn" data-action="welcome-resume">Have a resume? Use it to fill in your profile.</button></p>`;
+      <p class="data-meta">A short getting-started list on Today ticks itself off as you go. Press <kbd>?</kbd> any time for shortcuts. <button class="link-btn" data-action="welcome-resume">Have a resume? Use it to fill in your profile.</button></p>`;
     foot = `<button class="btn" data-action="welcome-back">Back</button><span class="grow"></span><button class="btn btn-primary" data-action="welcome-finish">${I.check}Open my board</button>`;
   }
   const titles = ['Welcome to Outworth', 'Your north star', 'Your first move'];
@@ -3681,8 +3629,8 @@ async function resetAll() {
 
 /* ---------- Navigation helpers ---------- */
 // Leaving Ideas for Money before the numbers exist should land on the setup page.
-function goView(v) { if (v === 'money' && !moneyReady()) ui.moneyTab = 'plan'; switchView(v); }
-function switchView(v) { ui.view = v; ui.editingNorthStar = false; render(); }
+function goView(v) { if (v === 'plan') v = ui.planView; if (v === 'money' && !moneyReady()) ui.moneyTab = 'plan'; switchView(v); }
+function switchView(v) { ui.view = v; ui.railMore = false; if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); }
 function openItem(id) { ui.selectedId = id; render(); }
 function toggleTheme() { commit(() => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; }); }
 
@@ -4054,7 +4002,7 @@ function movesHTML() {
   const link = !open && c.item && item(c.item) ? 'Open the item' : !open && c.go ? { numbers: 'Open your numbers', ideas: 'Open income ideas' }[c.go] : '', go = link ? `<button class="btn" data-action="move-open">${link}</button>` : '';
   const [head, text, acts] = open ? ['One small move a week', 'Drawn from your own road, streams and goals. You can swap it once if it does not suit you.', '<button class="btn btn-primary" data-action="move-draw">Draw this week\'s move</button>']
     : c.status === 'done' ? ['Done for this week', `Your next card is ready on ${nextWeekLabel()}.`, '']
-    : c.status === 'taken' ? [late ? 'Still open from an earlier week' : 'You took this on', late ? 'Finish it, or let it go and draw a new one.' : 'It stays on your Focus page until it is done.', `<button class="btn btn-primary" data-action="move-done">${I.check}Done</button>${go}${late ? '<button class="btn btn-ghost" data-action="move-draw">Draw a new one</button>' : ''}`]
+    : c.status === 'taken' ? [late ? 'Still open from an earlier week' : 'You took this on', late ? 'Finish it, or let it go and draw a new one.' : 'It stays on your Today page until it is done.', `<button class="btn btn-primary" data-action="move-done">${I.check}Done</button>${go}${late ? '<button class="btn btn-ghost" data-action="move-draw">Draw a new one</button>' : ''}`]
     : [c.swapped ? 'Your second card' : 'Does this one suit you?', c.swapped ? 'This is your swap for the week.' : 'Take it on, or swap it once.', `<button class="btn btn-primary" data-action="move-take">Take it on</button>${c.swapped ? '' : '<button class="btn" data-action="move-swap">Swap once</button>'}`];
   return `<div class="mv"><div class="mv-card ${open ? '' : 'drawn'} ${anim}">${`<div class="mv-turn"><${open ? 'button data-action="move-draw" aria-label="Draw this week\'s move"' : 'div aria-hidden="true"'} class="mv-face mv-back">${cardBack()}</${open ? 'button' : 'div'}>${front}</div>`}</div>
     <div class="mv-side"><div aria-live="polite"><h4>${head}</h4><p>${text}</p></div>${acts ? `<div class="mv-acts">${acts}</div>` : ''}
@@ -4235,6 +4183,7 @@ document.addEventListener('click', (e) => {
   const actEl = t.closest('[data-action]');
   const action = actEl?.dataset.action;
   const sel = item(ui.selectedId);
+  if (ui.railMore && action !== 'rail-more') closeMore();
 
   if (action) {
     switch (action) {
@@ -4343,6 +4292,7 @@ document.addEventListener('click', (e) => {
       case 'add-idea': { const idea = byId(allIdeas(), actEl.dataset.idea); if (idea && !ideaItem(idea.id)) addFromPlan(idea, { ideaId: idea.id, earnsGoal: '' }); return; }
       case 'add-step': { const st = byId(MONEY_STEPS, actEl.dataset.step); if (st && !stepItem(st.id)) addFromPlan(st, { moneyStep: st.id, stage: 'building' }); return; }
       case 'goto-roadmap': return switchView('roadmap');
+      case 'rail-more': ui.railMore = !ui.railMore; renderRail(); return $(ui.railMore ? '#rail-more button' : '[data-action="rail-more"]')?.focus();
       case 'toggle-rail': ui.railCollapsed = !ui.railCollapsed; return commit(() => { state.settings.railCollapsed = ui.railCollapsed; });
       case 'close-inspector': ui.selectedId = null; return render();
       case 'close-modal': return closeModal();
@@ -4362,7 +4312,6 @@ document.addEventListener('click', (e) => {
       case 'reset': return resetAll();
       case 'edit-northstar': ui.editingNorthStar = true; renderView(); const ta = $('#northstar-input'); if (ta) { autosize(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } return;
       case 'goto-domain': ui.filters = { stage: 'all', horizon: 'all', domain: 'all' }; ui.groupBy = 'domain'; switchView('board'); return;
-      case 'matrix-toggle': { const d = actEl.dataset.domain; ui.matrixHidden.has(d) ? ui.matrixHidden.delete(d) : ui.matrixHidden.add(d); return renderView(); }
       case 'toast-action': { const fn = $('#toast')._onAction; $('#toast').innerHTML = ''; if (fn) fn(); return; }
       case 'open': return openItem(actEl.dataset.id);
       case 'pick-cover': e.stopPropagation(); ui.coverTarget = actEl.dataset.cover; $('#cover-file').click(); return;
@@ -4505,6 +4454,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    if (ui.railMore) { closeMore(); return $('[data-action="rail-more"]').focus(); }
     if (ui.modal === 'welcome') return finishWelcome();
     if (ui.modal) return closeModal();
     if (ui.editingNorthStar) { ui.editingNorthStar = false; return renderView(); }
@@ -4605,7 +4555,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('focusout', (e) => { if (e.target.matches?.('.wc')) $$('.debt-tip, .hair', e.target).forEach((el) => el.setAttribute('hidden', '')); });
 
-// The trajectory, Matrix and Roadmap are drawn to the width they have.
+// The trajectory and the timeline are drawn to the width they have.
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (ui.view !== 'board' && !ui.editingNorthStar && !$('#view').contains(document.activeElement?.closest?.('input, textarea, select'))) renderView(); }, 150); });
 document.addEventListener('toggle', (e) => { if (e.target.id === 'focus-more') ui.focusMore = e.target.open; else if (e.target.id === 'insp-adjust') ui.fold.adjust = e.target.open; else if (e.target.id === 'insp-more') ui.fold.more = e.target.open; }, true);
