@@ -1400,16 +1400,17 @@ function moveGains(m, x) {
 }
 const gainsHTML = (m, x) => moveGains(m, x).map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('');
 const slideText = (m, x) => { const f = facts(), rest = f.left - x; return `${m.id === 'debt' ? 'Pay' : 'Save'} <b>${fmtMoney(x)}</b> ${m.id === 'debt' ? 'extra ' : ''}a month. That leaves ${fmtMoney(Math.max(0, rest))}.${m.id === 'debt' && !f.steps.starter.done && rest > 0 ? ' Use some of it to build one month of safety.' : ''}`; };
-// Which of Max's clips suits the move: snapping a card, a rising chart, the first bill, a straight look; a coin toss for the rest.
-const MOVE_CLIP = { debt: 5, raise: 3, stream: 6, left: 2 };
-const itemClip = (it) => (it === debtGoal() ? 4 : it.moneyStep ? 1 : { career: 3, income: 6, venture: 6, skill: 1 }[it.domain] || 1);
+// Which of Max's clips suits the move: cards turning into coins, a rising chart, the first bill, a straight look; a coin toss for the rest.
+const cardsOnly = () => costlyNow().every((d) => d.type === 'card');
+const MOVE_CLIP = { debt: 7, raise: 3, stream: 6, left: 2 };
+const itemClip = (it) => (it === debtGoal() && cardsOnly() ? 7 : it.moneyStep ? 1 : { career: 3, income: 6, venture: 6, skill: 1 }[it.domain] || 1);
 function moveHTML(m, lead) {
   const s = m.slide ? slideOf(m.id) : null, x = m.slide ? slideOf(m.id).value : 0;
   const color = { Money: 'var(--accent)', Career: 'var(--d-career)', 'Side income': 'var(--d-income)', Ventures: 'var(--d-venture)' }[m.kind] || 'var(--accent)';
   return `<article class="bm ${lead ? 'bm-lead' : ''}"><div class="bm-in"><div class="bm-kind" style="--c:${color}"><span class="dot"></span>${m.kind}</div><h3>${esc(m.title)}</h3>
     ${s ? `<div class="bm-gains" aria-live="polite">${gainsHTML(m, x)}</div><label class="bm-slide"><span id="bm-text">${slideText(m, x)}</span><input type="range" id="bm-range" data-move="${m.id}" min="${s.step}" max="${s.max}" step="${s.step}" value="${x}" aria-label="Amount a month" aria-valuetext="${fmtMoney(x)} a month"></label>`
       : `<p class="bm-big">${m.big}</p><p>${m.text}</p>`}
-    <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? MOVE_CLIP[m.id] || 1 : 0) : ''}</article>`;
+    <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? (m.id === 'debt' && !cardsOnly() ? 1 : MOVE_CLIP[m.id] || 1) : 0) : ''}</article>`;
 }
 function moveStripHTML(f) {
   const w = worth(), cost = f.costly.reduce((n, d) => n + (Number(d.balance) * (Number(d.rate) || 0)) / 1200, 0), cell = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
@@ -3531,7 +3532,7 @@ function openData() {
 
 /* ---------- Onboarding: a three-step welcome, then a self-checking list on Focus ---------- */
 // Max Worth, the mascot. Decoration only, so he is hidden from screen readers. `shot` frames the still picture: whole, face or coin.
-// `clip` (1 to 6) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
+// `clip` (1 to 7) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
 // still picture, and so does a missing clip.
 const mascotStill = '<img src="mascot.webp" alt="">';
 const mascot = (cls, shot = '', clip = 0) => `<span class="mascot ${cls} ${shot}" aria-hidden="true">${clip && !matchMedia('(prefers-reduced-motion: reduce)').matches ? `<video src="mascot-${clip}.mp4" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>` : mascotStill}</span>`;
