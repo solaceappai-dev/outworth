@@ -391,7 +391,7 @@ const ui = {
   view: 'focus', moneyTab: 'plan', logStream: '', logMonth: '', logDraft: null, quick: null, wi: null, selectedId: null, query: '', groupBy: 'domain',
   filters: { stage: 'all', horizon: 'all', domain: 'all' },
   matrixHidden: new Set(),
-  palette: null, modal: null, review: null,
+  palette: null, modal: null, review: null, fold: {},
   lastDeleted: null, railCollapsed: !!state.settings.railCollapsed,
 };
 
@@ -782,8 +782,8 @@ function applySuggestion(sg) {
   }
   if (!it) return toast('That item is no longer on the board.');
   commit(() => {
-    if (sg.kind === 'next_action' && sg.proposed_next_action) it.nextAction = sg.proposed_next_action;
-    if (sg.kind === 'reprioritize') { if (byId(STAGES, sg.proposed_stage)) setField(it, 'stage', sg.proposed_stage); if (byId(HORIZONS, sg.proposed_horizon)) it.horizon = sg.proposed_horizon; }
+    if (sg.kind === 'next_action' && sg.proposed_next_action) setField(it, 'nextAction', sg.proposed_next_action);
+    if (sg.kind === 'reprioritize') { if (byId(STAGES, sg.proposed_stage)) setField(it, 'stage', sg.proposed_stage); if (byId(HORIZONS, sg.proposed_horizon)) setField(it, 'horizon', sg.proposed_horizon); }
     if (sg.kind === 'park') setField(it, 'stage', 'parked');
     touch(it); sg.dismissed = true; ui.selectedId = it.id;
   });
@@ -2728,11 +2728,14 @@ function addFromPlan(src, extra) {
   commit(() => { state.items.unshift(it); log('created', it); });
   toast(`"${it.title}" is on your board.`, { action: 'Open', onAction: () => openItem(it.id) });
 }
-function earnFieldsHTML(it) {
+function moneyFieldsHTML(it) {
   if (it.moneyStep || it.domain === 'skill') return '';
   const now = canEarn(it);
-  return `<span class="field-label">Money, a month</span><div class="earn-row">${now ? `<label>Earns now ${moneyInput(`stream.${it.id}.earnsNow`, it.earnsNow, 'Earns now, a month')}</label>` : ''}<label>${now ? 'Could earn' : 'Could add to your pay'} ${moneyInput(`stream.${it.id}.earnsGoal`, it.earnsGoal, 'Could earn, a month')}</label></div>${now && moneyReady() && !it.sample ? `<span></span><button class="link-btn lg-link" data-action="log-open" data-stream="${it.id}">Log a payment, cost or hours</button>` : ''}
-    <span class="field-label">Proof</span><div><div class="seg-wide proof-seg" role="group" aria-label="How proven is it">${proofSet(it).map((p, i) => `<button class="${i === proofLevel(it) ? 'active' : ''}" data-action="set-proof" data-level="${i}" title="${p.name}" aria-pressed="${i === proofLevel(it)}">${p.short}</button>`).join('')}</div>
+  return `<div class="insp-money"><span class="field-label">Money, a month <small>if you know it</small></span><div class="earn-row">${now ? `<label>Earns now ${moneyInput(`stream.${it.id}.earnsNow`, it.earnsNow, 'Earns now, a month')}</label>` : ''}<label>${now ? 'Could earn' : 'Could add to your pay'} ${moneyInput(`stream.${it.id}.earnsGoal`, it.earnsGoal, 'Could earn, a month')}</label></div>${now && moneyReady() && !it.sample ? `<button class="link-btn lg-link" data-action="log-open" data-stream="${it.id}">Log a payment, cost or hours</button>` : ''}</div>`;
+}
+function proofFieldsHTML(it) {
+  if (it.moneyStep || it.domain === 'skill') return '';
+  return `<span class="field-label">Proof</span><div><div class="seg-wide proof-seg" role="group" aria-label="How proven is it">${proofSet(it).map((p, i) => `<button class="${i === proofLevel(it) ? 'active' : ''}" data-action="set-proof" data-level="${i}" title="${p.name}" aria-pressed="${i === proofLevel(it)}">${p.short}</button>`).join('')}</div>
     <p class="inline-note" id="proof-note">${proofNote(it)}</p></div>`;
 }
 function proofNote(it) {
@@ -2764,7 +2767,7 @@ function wrapTitle(title, max, lines) {
 }
 function renderMatrix() {
   const list = activeItems().filter((it) => matches(it, ui.query));
-  if (!state.items.length) return emptyState('Nothing to plot yet', 'Once you have a few ambitions with impact and effort set, this view shows where the leverage is.');
+  if (!state.items.length) return emptyState('Nothing to plot yet', 'Add a few goals and this view shows where the leverage is. Impact and effort are worked out for you.');
   const full = viewWidth(), beside = window.innerWidth > 1320;
   const W = Math.max(640, Math.round(full - (beside ? 284 : 0) - 30));
   // Rows nobody uses are left out, so the ones in use get the room. Three rows is the minimum.
@@ -2811,7 +2814,7 @@ function renderMatrix() {
 
 /* ---------- Roadmap ---------- */
 function renderRoadmap() {
-  if (!state.items.length) return emptyState('No roadmap yet', 'Give each ambition a target date or a horizon and this view lays them out over the next three years.');
+  if (!state.items.length) return emptyState('No roadmap yet', 'Add a goal and this view lays it out over the next three years.');
   const visible = state.items.filter(passesFilters);
   const open = visible.filter(isActive);
   const NAME = window.innerWidth > 720 ? 112 : 0, W = Math.max(300, viewWidth() - NAME - 2);
@@ -2842,10 +2845,144 @@ function renderRoadmap() {
   return samplesNotice() + `<div class="rt" style="--name:${NAME}px">
     <div class="rt-head"><span class="rt-tick today" style="left:0">Today</span>${ticks}<span class="rt-tick end">3 years</span></div>
     <div class="rt-body" data-timeline><div class="rt-zones">${zones}<div class="rt-now"></div></div>${lanes && flags && ui.filters.domain === 'all' ? lanes + `<div class="rt-lane"><div class="rt-lane-name" style="--c:var(--d-income)"><i class="rt-gem"></i>Money</div><div class="rt-lane-body">${flags}</div></div>` : lanes || '<div class="rt-none">Nothing matches.</div>'}</div>
-    <p class="rt-key"><span class="rt-swatch dated"></span>Has a target date, length from your effort estimate<span class="rt-swatch open"></span>No date yet, drawn across its horizon. Drag one to move it.</p>
+    <p class="rt-key"><span class="rt-swatch dated"></span>Has a target date, length from its effort<span class="rt-swatch open"></span>No date yet, drawn across its horizon. Drag one to move it.</p>
     <div class="rt-strip" data-drop="horizon" data-drop-value="someday"><h3>Someday</h3><div>${chips(someday) || '<span class="rt-none">Nothing here</span>'}</div></div>
     ${done.length ? `<div class="rt-strip"><h3>Achieved</h3><div>${chips(done, (it) => (it.achievedAt ? fmtDate(it.achievedAt) : ''))}</div></div>` : ''}
   </div>`;
+}
+
+/* ---------- Goal reader: works out an item's settings from its goal. Pure, and offline. ---------- */
+// It fills only what the item lists in `auto`; a choice made by hand leaves that list. It never sets money or proof.
+const AUTO = ['domain', 'stage', 'horizon', 'impact', 'effort', 'targetDate', 'nextAction'];
+// h = hours of work, spread over the hours a week in the profile. d = days that pass whatever the hours. Rules of thumb.
+const GOALS = [
+  { id: 'funding', name: 'raising money', domain: 'venture', re: /\b(pre-?seed|seed (?:round|funding)|fundrais\w*|investors?|raise (?:money|capital|funding|a round))\b/, d: 180, impact: 5,
+    steps: ['Write one page: the problem, who pays, and what you have proved', 'List 20 investors who fund this kind of company', 'Ask for three introductions'] },
+  { id: 'sell', name: 'something you make once and sell', domain: 'income', re: /\b(?:sell|launch|create|make|write|publish|build)\b.*\b(course|e-?books?|books?|templates?|presets?|printables?)\b/, h: 80, impact: 3,
+    steps: ['Ask five people what they would pay for and why', 'Make the smallest version worth paying for', 'Offer it to ten people and ask for a sale'] },
+  { id: 'learn', name: 'a skill to learn', domain: 'skill', re: /^(?:learn|study|practi[cs]e|master|improve|get better|become fluent|take an? .*(?:course|class)|understand|read)\b/, h: 60, impact: 3,
+    steps: ['Pick one free course or book and do the first lesson', 'Use it on one small real project', 'Show the result to someone who knows it well'] },
+  { id: 'degree', name: 'a degree', domain: 'skill', re: /\b(degree|bachelor'?s?|master'?s|mba|diploma|phd)\b/, d: 730, impact: 4,
+    steps: ['Compare three programs on cost, time and results', 'Ask your employer about tuition help', 'Send the first application'] },
+  { id: 'cert', name: 'a certification', domain: 'skill', re: /\b(certif\w*|certs?|exams?|licen[cs]e|pmp|cissp|ccna|comptia|security\+)(?![\w+])/, h: 80, impact: 3,
+    steps: ['Read the official exam outline and mark what you do not know', 'Take one practice test to find your weak areas', 'Book the exam date'] },
+  { id: 'speak', name: 'speaking in public', domain: 'skill', re: /\b(public speaking|speak(?:ing)? at|talks?|toastmasters|presentation skills)\b/, h: 30, impact: 3,
+    steps: ['Pick one topic you can explain in five minutes', 'Give it to a small friendly group', 'Offer it to one meetup or team meeting'] },
+  { id: 'raise', name: 'a raise', domain: 'career', re: /\b(raise|pay (?:increase|bump|rise)|salary increase|negotiat\w+|more pay)\b/, d: 60, impact: 4,
+    steps: ['List three results you delivered, with numbers', 'Look up what your role pays elsewhere', 'Book the pay conversation with your manager'] },
+  { id: 'product', name: 'a product or company', domain: 'venture', re: /^(?:build|launch|start|ship|create|found|grow)\b.*\b(app|saas|start-?up|software|platform|company|business|product|mvp|agency|brand|open.?source|tool)\b/, h: 200, impact: 4,
+    steps: ['Ask ten people who have the problem how they handle it today', 'Build the smallest version that solves it', 'Get one person to pay for it'] },
+  { id: 'promotion', name: 'a promotion', domain: 'career', re: /\b(promot\w+|senior|staff|principal|lead(?! gen)|manager|management|supervisor|director|head of|vp|vice president|chief|c[etof]o|next level)\b/, d: 180, impact: 5,
+    steps: ['Ask your manager what the next level needs from you', 'Pick one project that shows it', 'Agree a date to review your progress'] },
+  { id: 'audience', name: 'building an audience', domain: 'income', re: /\b(newsletter|youtube|podcast|blog|channel|tiktok|instagram|content creator|influencer|substack|followers|subscribers)\b/, h: 150, impact: 3,
+    steps: ['Write down who it is for and ten topics they would want', 'Publish the first one this week', 'Publish weekly for a month, then see what people came back for'] },
+  { id: 'property', name: 'property income', domain: 'income', re: /\b(rental|real estate|airbnb|duplex|landlord|investment property|house hack\w*)\b/, d: 365, impact: 4,
+    steps: ['Work out the full monthly cost of one real listing', 'Ask a lender what you would qualify for', 'Talk to two people who already rent out a place nearby'] },
+  { id: 'service', name: 'work for clients', domain: 'income', re: /\b(freelanc\w*|consult\w*|clients?|coach(?:ing)?|tutor\w*|contract work|side (?:hustle|gig)|photography|bookkeeping|gigs?)\b/, h: 40, impact: 4,
+    steps: ['Write one sentence: who you help and what they get', 'Message ten people who might need it', 'Do one small paid job and ask for a review'] },
+  { id: 'shop', name: 'an online shop', domain: 'income', re: /\b(shop|etsy|ebay|store|resell\w*|flipping|dropship\w*|print on demand|merch|e-?commerce)\b/, h: 60, impact: 3,
+    steps: ['Check what similar things actually sold for', 'List three items', 'Keep what sold and drop what did not'] },
+  { id: 'job', name: 'a new job', domain: 'career', re: /^(?:move|switch|transition|pivot|break) (?:in)?to\b|\b(jobs?|engineer|developer|analyst|designer|architect|role|position|hired|offers?|switch (?:to|into)|move (?:to|into)|career|remote|team)\b/, d: 120, impact: 5,
+    steps: ['Save three job posts you would say yes to', 'Match your resume to the one you want most', 'Apply to five and message someone at each'] },
+  { id: 'product', name: 'a product or company', domain: 'venture', re: /\b(app|saas|start-?up|software|platform|company|business|product|mvp|agency|brand|open.?source|tool)\b/, h: 200, impact: 4,
+    steps: ['Ask ten people who have the problem how they handle it today', 'Build the smallest version that solves it', 'Get one person to pay for it'] },
+];
+const GOAL_DEFAULT = {
+  career: { id: '', name: 'a career move', d: 120, impact: 4, steps: ['Write down what done looks like in one sentence', 'Ask someone who has done it what mattered most', 'Book the first real step'] },
+  skill: { id: '', name: 'a skill to build', h: 60, impact: 3, steps: ['Pick one free course or book and do the first lesson', 'Use it on one small real project', 'Show the result to someone who knows it well'] },
+  income: { id: '', name: 'an income stream', h: 80, impact: 3, steps: ['Talk to ten people who might pay', 'Get a first payment, however small', 'Find out what would make them buy again'] },
+  venture: { id: '', name: 'a venture', h: 200, impact: 4, steps: ['Ask ten people who have the problem how they handle it today', 'Build the smallest version that solves it', 'Get one person to pay for it'] },
+};
+const MONTH_RE = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const COUNT_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, eighteen: 18 };
+// The date a goal names, as YYYY-MM-DD, or '' when it names none or one already gone.
+function goalDate(text, now = new Date()) {
+  const s = String(text).toLowerCase(), y = now.getFullYear(), today = new Date(y, now.getMonth(), now.getDate());
+  const iso = (d) => (Number.isFinite(+d) && d >= today && d.getFullYear() < 2100 ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '');
+  let m = s.match(/\b(?:in|within)\s+(?:the next\s+)?(\d{1,3}|[a-z]+)\s+(day|week|month|year)s?\b/);
+  const n = m && (COUNT_WORDS[m[1]] || Number(m[1]));
+  if (n) {
+    if (m[2] === 'day' || m[2] === 'week') return iso(new Date(y, now.getMonth(), now.getDate() + n * (m[2] === 'week' ? 7 : 1)));
+    const months = n * (m[2] === 'year' ? 12 : 1), last = new Date(y, now.getMonth() + months + 1, 0).getDate();
+    return iso(new Date(y, now.getMonth() + months, Math.min(now.getDate(), last)));
+  }
+  m = s.match(new RegExp(`\\b(?:by|before|until|in|end of|mid)[\\s-]+(?:the\\s+)?(end of\\s+|mid[\\s-]*)?(${MONTH_RE})\\b\\.?(?:\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\d))?(?:,?\\s+(20\\d\\d))?`));
+  if (m) {
+    const mo = MONTH_RE.split('|').findIndex((p) => new RegExp(`^(?:${p})$`).test(m[2])), mid = /\bmid/.test(m[0]);
+    let yr = m[4] ? Number(m[4]) : y;
+    const make = (v) => { const last = new Date(v, mo + 1, 0).getDate(); return new Date(v, mo, m[3] ? Math.min(Number(m[3]) || 1, last) : mid ? 15 : last); };
+    if (!m[4] && make(yr) < today) yr += 1;
+    return iso(make(yr));
+  }
+  m = s.match(/\b(?:by|before|in|end of)\s+(?:the\s+)?(?:end of\s+)?q([1-4])(?:\s+(20\d\d))?\b/);
+  if (m) { const end = (v) => new Date(v, Number(m[1]) * 3, 0); return iso(end(m[2] ? Number(m[2]) : end(y) < today ? y + 1 : y)); }
+  m = s.match(/\b(by|before|in|end of)\s+(?:the\s+)?(end of\s+)?(20\d\d)\b/);
+  if (m) { const v = Number(m[3]), before = (m[1] === 'by' || m[1] === 'before') && !m[2]; return iso(new Date(before && v > y ? v - 1 : v, 11, 31)); }
+  if (/\bnext year\b/.test(s)) return iso(new Date(y + 1, 11, 31));
+  if (/\b(?:this year|end of (?:the )?year|year[- ]end|eoy)\b/.test(s)) return iso(new Date(y, 11, 31));
+  return '';
+}
+// A monthly amount the goal names, or 0. Only ever offered, never applied. A salary is not extra money, so a career goal must say more, extra or raise.
+function goalMoney(text, job) {
+  const s = String(text).toLowerCase();
+  const m = s.match(/(?:[$€£]\s?|\b(?:earn|earning|make|making|add|adding)\s+(?:an?\s+)?(?:extra\s+)?)(\d[\d,]*(?:\.\d+)?)\s*(k\b)?\s*(?:more\s+|extra\s+)?(?:(?:a|per|each|every)\s+month\b|\/\s?mo(?:nth)?\b|monthly\b)/);
+  const v = m ? Number(m[1].replace(/,/g, '')) * (m[2] ? 1000 : 1) : 0;
+  return v >= 20 && v < 1e7 && (!job || /\b(more|extra|raise|increase|add|adding)\b/.test(s)) ? v : 0;
+}
+const effortFor = (days) => (days <= 10 ? 1 : days <= 45 ? 2 : days <= 135 ? 3 : days <= 300 ? 4 : 5);
+const horizonFor = (days) => (days <= 90 ? 'now' : days <= 200 ? 'next' : 'later');
+function workOut(it, c) {
+  const auto = c.auto, title = String(it.title).trim().toLowerCase(), hit = GOALS.find((g) => g.re.test(title));
+  const domain = auto.includes('domain') && hit ? hit.domain : it.domain, earns = (d) => d === 'income' || d === 'venture';
+  const kind = hit && (hit.domain === domain || (earns(hit.domain) && earns(domain))) ? hit : GOAL_DEFAULT[domain] || GOAL_DEFAULT.career;
+  const hours = c.hours > 0 ? c.hours : 5, days = kind.h ? Math.ceil((kind.h / hours) * 7) : kind.d;
+  const targetDate = auto.includes('targetDate') && c.readDate ? goalDate(it.title, c.now) : it.targetDate;
+  const due = targetDate ? Math.round((new Date(`${targetDate}T00:00:00`) - new Date(c.now.getFullYear(), c.now.getMonth(), c.now.getDate())) / 864e5) : null;
+  const adds = Math.max(0, (Number(it.earnsGoal) || 0) - (earns(domain) ? Number(it.earnsNow) || 0 : 0)), base = domain === 'career' ? c.pay : c.need, share = adds && base > 0 ? adds / base : 0;
+  const cuts = domain === 'career' ? [0.2, 0.1, 0.04] : [0.5, 0.2, 0.07];
+  const impact = domain === 'skill' ? (c.supportsBig ? Math.max(4, kind.impact) : kind.impact) : share ? 5 - (cuts.findIndex((v) => share >= v) + 4) % 4 : kind.impact;
+  const step = Math.max(0, Math.floor(Number(it.autoStep) || 0)), moving = step > 0 || (it.milestones || []).some((x) => x.done) || Number(it.earnsNow) > 0 || Number(it.proof) >= 1;
+  const horizon = horizonFor(due === null ? days : Math.max(0, due));
+  const steps = c.skillStep && kind.id !== 'cert' && kind.id !== 'degree' ? [c.skillStep, ...kind.steps.slice(1)] : kind.steps;
+  return { domain, stage: moving ? 'building' : due !== null || horizon === 'now' ? 'committed' : 'exploring', horizon, impact, effort: effortFor(days), targetDate, nextAction: steps[step] || '',
+    kind, days, hours, due, share, tight: due !== null && due > 0 && days > due * 1.25 ? (kind.h ? Math.ceil(kind.h / (due / 7)) : -1) : 0 };
+}
+/* ---------- End of goal reader ---------- */
+const autoOf = (it) => (Array.isArray(it.auto) ? it.auto.filter((k) => AUTO.includes(k)) : []);
+function goalOf(it, auto = autoOf(it), readDate = false) {
+  const m = money(), f = facts(), t = it.title.trim(), known = Object.keys(SKILLS).find((n) => showsSkill(n, t));
+  return workOut(it, { auto, readDate, now: new Date(), hours: Number(state.settings.profile.hours) || 0, pay: f.pay, need: Math.max(0, (Number(m.goalMonthly) || f.essentials) - f.earned), skillStep: known ? SKILLS[known][0] : '',
+    supportsBig: it.supports.map(item).some((o) => o && isActive(o) && o.impact >= 4) });
+}
+// The date is read once, when the goal is written: read again later, "in 3 months" would keep moving away.
+function fillItem(it, readDate = false) {
+  const auto = autoOf(it);
+  if (!auto.length || !it.title.trim()) return;
+  const g = goalOf(it, auto, readDate);
+  auto.forEach((k) => { if (k !== 'stage' || isActive(it)) it[k] = g[k]; });
+}
+// A blank item from before this existed has nothing to lose, so naming it turns the filling on.
+const untouched = (it) => !it.auto && !it.sample && it.stage === 'spark' && it.horizon === 'next' && it.impact === 3 && it.effort === 3 && !it.targetDate && !it.nextAction && !it.why && !it.milestones.length && !it.ideaId && !it.moneyStep;
+let fillTimer;
+function fillSoon(it, wait = 650) {
+  clearTimeout(fillTimer);
+  if (untouched(it)) it.auto = AUTO.filter((k) => k !== 'domain');
+  if (autoOf(it).length) fillTimer = setTimeout(() => { if (item(it.id)) commit(() => fillItem(it, true)); }, wait);
+}
+function autoCardHTML(it) {
+  if (it.moneyStep || it.stage === 'achieved' || it.stage === 'parked') return '';
+  if (!it.title.trim()) return `<div class="auto-card"><p>Name the goal in your own words and the rest is worked out for you. Add a date or an amount if you have one, like <b>Senior role by June</b> or <b>Freelance design, $800 a month</b>.</p></div>`;
+  const auto = autoOf(it), on = auto.length > 0, g = goalOf(it, auto), mine = AUTO.filter((k) => ['stage', 'horizon', 'impact', 'effort'].includes(k) && !auto.includes(k)).length;
+  const facts4 = [['When', it.targetDate ? `By ${fmtDate(it.targetDate)}` : horizonOf(it).name], ['Effort', EFFORT_LABELS[it.effort]], ['Impact', IMPACT_LABELS[it.impact]], ['Stage', stageOf(it).name]];
+  const why = [];
+  if (auto.includes('effort')) why.push(`Sized as ${g.kind.name}: about ${span(g.days)}${g.kind.h ? ` at ${plural(g.hours, 'hour')} a week` : ''}.`);
+  if (auto.includes('impact') && g.share) why.push(`Impact comes from the money: about ${Math.max(1, Math.round(g.share * 100))}% of ${it.domain === 'career' ? 'your take-home pay' : 'what your streams still need to cover'}.`);
+  if (g.tight > 0 && auto.includes('effort')) why.push(`To make that date, plan on about ${g.tight} hours a week.`);
+  else if (g.tight && auto.includes('effort')) why.push('Your date is sooner than that, so start this week.');
+  const offer = canPlan(it) && !Number(it.earnsGoal) ? goalMoney(it.title, !canEarn(it)) : 0;
+  return `<div class="auto-card"><div class="auto-head"><b>${on ? 'Worked out for you' : 'Your settings'}</b>${on && !mine ? '' : `<button class="link-btn" data-action="auto-fill">${on ? 'Work it out again' : 'Work these out for me'}</button>`}</div>
+    <dl>${facts4.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    ${why.length ? `<p>${why.join(' ')}</p>` : ''}${offer ? `<p><button class="btn btn-sm" data-action="take-money" data-amount="${offer}">Count ${fmtMoney(offer)} a month in my plan</button></p>` : ''}</div>`;
 }
 
 /* ---------- Inspector ---------- */
@@ -2854,11 +2991,12 @@ function renderInspector() {
   const it = item(ui.selectedId);
   if (!it) { el.innerHTML = ''; delete el.dataset.itemId; return; }
   const sameItem = el.dataset.itemId === it.id;
+  if (!sameItem) ui.fold = {};
   const prevScroll = sameItem ? ($('.inspector-body', el)?.scrollTop || 0) : 0;
   const ae = document.activeElement;
   let focusSel = null, selRange = null;
   if (sameItem && el.contains(ae) && ae !== el) {
-    focusSel = ae.id ? `#${ae.id}` : ae.dataset.field ? `[data-field="${ae.dataset.field}"]` : ae.dataset.metric ? `[data-metric="${ae.dataset.metric}"]` : ae.dataset.mfield ? `[data-mid="${ae.closest('[data-mid]')?.dataset.mid}"] input` : null;
+    focusSel = ae.id ? `#${ae.id}` : ae.dataset.field ? `[data-field="${ae.dataset.field}"]` : ae.dataset.money ? `[data-money="${ae.dataset.money}"]` : ae.dataset.metric ? `[data-metric="${ae.dataset.metric}"]` : ae.dataset.mfield ? `[data-mid="${ae.closest('[data-mid]')?.dataset.mid}"] input` : null;
     if (focusSel && typeof ae.selectionStart === 'number') selRange = [ae.selectionStart, ae.selectionEnd];
   }
   const d = domainOf(it);
@@ -2868,6 +3006,8 @@ function renderInspector() {
   const seg = (field, options, value) => `<div class="seg-wide ${options.length > 4 ? 'seg-grid' : ''}" role="group">${options.map((o) => `<button class="${value === o.id ? 'active' : ''}" data-set="${field}" data-value="${o.id}" title="${o.hint || o.name}">${o.short || o.name}</button>`).join('')}</div>`;
   const scale = (field, value, labels) => `<div class="scale">${[1, 2, 3, 4, 5].map((n) => `<button class="${value >= n ? 'on' : ''}" data-set="${field}" data-value="${n}" aria-label="${labels[n]}">${n}</button>`).join('')}<span class="lbl">${labels[value] || ''}</span></div>`;
   const metric = it.metric || { label: '', current: '', target: '' };
+  const hasAmount = Number(it.earnsGoal) > 0 || Number(it.earnsNow) > 0;
+  const hasMore = !!(it.why || it.notes || it.metric || it.milestones.length || it.supports.length || it.resources.length || it.tags.length || backs.length);
   const mFrac = metric.target ? clamp(Number(metric.current || 0) / Number(metric.target), 0, 1) : 0;
   el.innerHTML = `
     <div class="inspector-head">
@@ -2878,19 +3018,23 @@ function renderInspector() {
     </div>
     <div class="inspector-body"><div class="doc">
       ${covers.has(it.id) ? `<div class="cover-preview" data-cover-drop="${it.id}"><img src="${covers.get(it.id)}" alt=""><div class="cover-actions"><button class="btn btn-sm" data-action="pick-cover" data-cover="${it.id}">Replace</button><button class="btn btn-sm btn-danger" data-action="remove-cover" data-cover="${it.id}">Remove</button></div></div>` : ''}
-      <textarea class="title-input" data-field="title" rows="1" placeholder="Name the ambition">${esc(it.title)}</textarea>
+      <textarea class="title-input" data-field="title" rows="1" placeholder="What is the goal?" aria-label="Goal">${esc(it.title)}</textarea>
       ${it.stage === 'achieved' ? '' : `<div class="doc-next"><label for="f-next">Next action</label>
         <div class="next-action"><textarea id="f-next" data-field="nextAction" rows="1" placeholder="The one concrete step that moves this">${esc(it.nextAction)}</textarea>
         <button class="btn btn-sm done-btn" data-action="complete-next" title="Mark done and clear" ${it.nextAction ? '' : 'disabled'}>${I.check}Done</button></div></div>`}
-      <div class="props">
+      ${autoCardHTML(it)}
+      ${it.title.trim() || Number(it.earnsGoal) || Number(it.earnsNow) ? moneyFieldsHTML(it) : ''}
+      ${hasAmount ? `<div class="props insp-proof">${proofFieldsHTML(it)}</div>` : ''}
+      <details class="fold insp-fold" id="insp-adjust" ${ui.fold.adjust ? 'open' : ''}><summary>Adjust the settings yourself</summary><div class="props">
         <span class="field-label">Stage</span>${seg('stage', STAGES, it.stage)}
         <span class="field-label">Horizon</span>${seg('horizon', HORIZONS, it.horizon)}
         <span class="field-label">Impact</span>${scale('impact', it.impact, IMPACT_LABELS)}
         <span class="field-label">Effort</span>${scale('effort', it.effort, EFFORT_LABELS)}
         <label class="field-label" for="f-date">Target date</label><input id="f-date" class="input" type="date" data-field="targetDate" value="${esc(it.targetDate)}">
-        ${earnFieldsHTML(it)}
-        <label class="field-label" for="f-tags">Tags</label><input id="f-tags" class="input" data-field="tags" placeholder="comma, separated" value="${esc(it.tags.join(', '))}">
-      </div>
+        ${hasAmount ? '' : proofFieldsHTML(it)}
+      </div></details>
+      <details class="fold insp-fold" id="insp-more" ${ui.fold.more ?? hasMore ? 'open' : ''}><summary>Add details: why, milestones, links and notes</summary><div class="insp-more">
+      <div class="field"><label for="f-tags">Tags</label><input id="f-tags" class="input" data-field="tags" placeholder="comma, separated" value="${esc(it.tags.join(', '))}"></div>
       <div class="field"><label for="f-why">Why it matters</label><textarea id="f-why" class="textarea" data-field="why" placeholder="What changes if this lands?">${esc(it.why)}</textarea></div>
       <div class="field"><span class="field-label">Milestones${mp.total ? ` <span class="num" style="color:var(--faint);text-transform:none;letter-spacing:0">${mp.done}/${mp.total}</span>` : ''}</span>
         <div class="checklist">${it.milestones.map((m) => `<div class="check-item ${m.done ? 'done' : ''}" data-mid="${m.id}">
@@ -2915,6 +3059,7 @@ function renderInspector() {
           <div class="add-line">${I.link}<input id="add-resource" placeholder="Paste a link and press Enter"></div></div></div>
       <div class="field"><label for="f-notes">Notes</label><textarea id="f-notes" class="textarea" data-field="notes" placeholder="Context, people, numbers, decisions">${esc(it.notes)}</textarea></div>
       ${covers.has(it.id) ? '' : `<div class="field"><button class="cover-zone" data-action="pick-cover" data-cover="${it.id}" data-cover-drop="${it.id}">${I.image}<span>Add a cover image</span><small>Click, drop a file, or paste</small></button></div>`}
+      </div></details>
     </div></div>
     <div class="inspector-foot">
       <span class="meta">Added ${fmtDate(it.createdAt)} · changed ${relTime(it.updatedAt)}</span>
@@ -2931,7 +3076,8 @@ function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight 
 /* ---------- Mutations ---------- */
 function commit(fn, opts = {}) { fn(); save(opts.immediate); if (opts.render !== false) render(); }
 function createItem(overrides = {}) {
-  const it = blankItem({ domain: ui.filters.domain !== 'all' ? ui.filters.domain : 'career', ...overrides });
+  if (ui.filters.domain !== 'all') overrides = { domain: ui.filters.domain, ...overrides };
+  const it = blankItem({ auto: AUTO.filter((k) => !(k in overrides)), ...overrides });
   commit(() => { state.items.unshift(it); log('created', it); ui.selectedId = it.id; });
   requestAnimationFrame(() => { const t = $('.title-input'); if (t) t.focus(); });
   return it;
@@ -2945,12 +3091,15 @@ function setField(it, field, value) {
   } else if (field === 'impact' || field === 'effort') it[field] = clamp(Number(value), 1, 5);
   else if (field === 'tags') it.tags = String(value).split(',').map((s) => s.trim()).filter(Boolean);
   else it[field] = value;
+  if (it.auto && AUTO.includes(field)) it.auto = autoOf(it).filter((k) => k !== field);
+  if (field === 'title') fillSoon(it); else if (field !== 'nextAction' && AUTO.includes(field)) fillItem(it);
   touch(it);
 }
 function completeNext(it) {
   if (!it.nextAction) return;
   const text = it.nextAction;
-  commit(() => { log('next-done', it, text); it.nextAction = ''; touch(it); });
+  commit(() => { log('next-done', it, text); it.nextAction = ''; if (autoOf(it).includes('nextAction')) { it.autoStep = (Number(it.autoStep) || 0) + 1; fillItem(it); } touch(it); });
+  if (it.nextAction) return toast(`Done. Next: ${it.nextAction}`, { action: 'Change it', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
   toast(`Done: ${text}`, { action: 'Set next', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
 }
 function deleteItem(it) {
@@ -2980,7 +3129,7 @@ function toast(msg, opts = {}) {
 /* ---------- Command palette ---------- */
 function paletteCommands() {
   return [
-    { group: 'Actions', icon: I.plus, t: 'New ambition', sub: 'N', run: () => createItem() },
+    { group: 'Actions', icon: I.plus, t: 'New goal', sub: 'N', run: () => createItem() },
     { group: 'Actions', icon: I.review, t: 'Start weekly review', sub: 'R', run: openReview },
     { group: 'Actions', icon: I.theme, t: `Switch to ${state.settings.theme === 'dark' ? 'light' : 'dark'} theme`, sub: 'T', run: toggleTheme },
     { group: 'Actions', icon: I.data, t: 'Export backup (JSON)', sub: 'Ctrl+S', run: exportJSON },
@@ -3048,7 +3197,7 @@ function closeModal() { const was = ui.modal; const root = $('#modal'); root.hid
 
 function openHelp() {
   ui.modal = 'help';
-  const rows = [['N', 'New ambition'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 6', 'Switch view'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
+  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 6', 'Switch view'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
   openModal(`<div class="modal-head"><h2>Keyboard shortcuts</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
     <p class="data-meta">Drag cards between columns on the Board to change domain or stage. On the Roadmap, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Show the welcome tour again</button></p></div>`);
@@ -3990,7 +4139,7 @@ document.addEventListener('click', (e) => {
         if (!sel) return;
         const level = Number(actEl.dataset.level), ready = moneyReady(), before = ready ? freedomNow() : null;
         if (canEarn(sel) && Number(sel.earnsNow) > 0 && level < 2) return toast('It already earns, so it has at least a first payment. Set "Earns now" to 0 to go lower.');
-        commit(() => { sel.proof = level; touch(sel); if (ready) snapshotMoney(false); });
+        commit(() => { sel.proof = level; fillItem(sel); touch(sel); if (ready) snapshotMoney(false); });
         const moved = ready ? movedText(before, freedomNow()) : ''; if (moved) toast(moved);
         return;
       }
@@ -4068,13 +4217,20 @@ document.addEventListener('click', (e) => {
       case 'open': return openItem(actEl.dataset.id);
       case 'pick-cover': e.stopPropagation(); ui.coverTarget = actEl.dataset.cover; $('#cover-file').click(); return;
       case 'remove-cover': e.stopPropagation(); dropCover(actEl.dataset.cover); return;
+      case 'auto-fill': {
+        if (!sel) return;
+        const was = JSON.stringify({ auto: sel.auto ?? null, ...Object.fromEntries(AUTO.map((k) => [k, sel[k]])) });
+        commit(() => { const had = autoOf(sel); sel.auto = AUTO.filter((k) => k !== 'domain' && (had.includes(k) || !((k === 'targetDate' || k === 'nextAction') && sel[k]))); fillItem(sel, true); touch(sel); });
+        return toast('Worked out from your goal.', { action: 'Undo', onAction: () => commit(() => { const o = JSON.parse(was); if (o.auto === null) { delete o.auto; delete sel.auto; } Object.assign(sel, o); touch(sel); }) });
+      }
+      case 'take-money': { if (!sel) return; const ready = moneyReady(), before = ready ? freedomNow() : null; commit(() => { sel.earnsGoal = Number(actEl.dataset.amount); fillItem(sel); touch(sel); if (ready) snapshotMoney(false); }); const moved = ready ? movedText(before, freedomNow()) : ''; if (moved) toast(moved); return; }
       case 'complete-next': { e.stopPropagation(); const row = t.closest('[data-id]'); const it = row ? item(row.dataset.id) : sel; if (it) completeNext(it); return; }
       case 'not-today': { const id = actEl.closest('[data-id]').dataset.id; return commit(() => { state.settings.skips = { date: todayStr(), ids: [...skippedToday(), id] }; }); }
       case 'unskip': return commit(() => { state.settings.skips = { date: '', ids: [] }; });
       case 'set-next': openItem(actEl.dataset.id); $('#f-next')?.focus(); return;
       case 'delete': if (sel) deleteItem(sel); return;
       case 'unlink': if (sel) commit(() => { sel.supports = sel.supports.filter((id) => id !== actEl.dataset.id); touch(sel); }); return;
-      case 'toggle-milestone': { const m = sel?.milestones.find((x) => x.id === t.closest('[data-mid]').dataset.mid); if (m) commit(() => { m.done = !m.done; if (m.done) log('milestone', sel, m.text); touch(sel); }); return; }
+      case 'toggle-milestone': { const m = sel?.milestones.find((x) => x.id === t.closest('[data-mid]').dataset.mid); if (m) commit(() => { m.done = !m.done; if (m.done) log('milestone', sel, m.text); fillItem(sel); touch(sel); }); return; }
       case 'remove-milestone': { const id = t.closest('[data-mid]').dataset.mid; commit(() => { sel.milestones = sel.milestones.filter((x) => x.id !== id); touch(sel); }); return; }
       case 'remove-resource': commit(() => { sel.resources.splice(Number(actEl.dataset.index), 1); touch(sel); }); return;
       case 'review-back': ui.review.step--; return renderReview();
@@ -4090,7 +4246,7 @@ document.addEventListener('click', (e) => {
       case 'welcome-finish': return finishWelcome();
       case 'dismiss-checklist': return commit(() => { state.settings.checklistDismissed = true; });
       case 'checklist-next': { const isOwn = (o) => !o.sample && !o.id.startsWith('ex-'); const it = state.items.find((o) => isOwn(o) && !o.nextAction) || state.items.find(isOwn); if (it) { openItem(it.id); $('#f-next')?.focus(); } else createItem(); return; }
-      case 'checklist-link': { const isOwn = (o) => !o.sample && !o.id.startsWith('ex-'); const it = state.items.find((o) => isOwn(o) && o.domain === 'skill') || state.items.find(isOwn); if (it) { openItem(it.id); $('.add-select')?.focus(); } else createItem({ domain: 'skill' }); return; }
+      case 'checklist-link': { const isOwn = (o) => !o.sample && !o.id.startsWith('ex-'); const it = state.items.find((o) => isOwn(o) && o.domain === 'skill') || state.items.find(isOwn); if (it) { openItem(it.id); ui.fold.more = true; render(); $('.add-select')?.focus(); } else createItem({ domain: 'skill' }); return; }
     }
   }
   const setEl = t.closest('[data-set]');
@@ -4147,7 +4303,7 @@ document.addEventListener('input', (e) => {
     if (t.closest('#inspector')) { const n = $('#proof-note'), it = item(id); if (n && it) { n.innerHTML = proofNote(it); $$('.proof-seg button').forEach((b, i) => b.classList.toggle('active', i === proofLevel(it))); } rerenderViewSoon(); }
     return;
   }
-  if (t.dataset.reviewField) { const it = item(t.closest('[data-id]').dataset.id); if (it) { it[t.dataset.reviewField] = t.value; touch(it); save(); } return; }
+  if (t.dataset.reviewField) { const it = item(t.closest('[data-id]').dataset.id); if (it) { setField(it, t.dataset.reviewField, t.value); save(); } return; }
   if (!sel || !t.closest('#inspector')) return;
   if (t.dataset.field) { setField(sel, t.dataset.field, t.value); if (t.tagName === 'TEXTAREA') autosize(t); if (t.dataset.field === 'nextAction') { const b = $('.done-btn'); if (b) b.disabled = !t.value; } save(); return rerenderViewSoon(); }
   if (t.dataset.mfield) { const m = sel.milestones.find((x) => x.id === t.closest('[data-mid]').dataset.mid); if (m) { m.text = t.value; touch(sel); save(); } return; }
@@ -4157,7 +4313,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   const sel = item(ui.selectedId);
-  if (t.dataset.money) { if (!t.hasAttribute('aria-invalid')) { if (t.classList.contains('num')) t.value = /^asset\./.test(t.dataset.money) && !t.dataset.money.endsWith('.value') ? plainQty(parseQty(t.value)) : plainNum(parseAmount(t.value, isRatePath(t.dataset.money))); if (!t.dataset.money.startsWith('price.')) snapshotMoney(); if (/^debt\..+\.balance$/.test(t.dataset.money)) debtChanged(t.dataset.money.split('.')[1]); save(); } else toast('That does not look like an amount. Try something like 2,500.'); return; }
+  if (t.dataset.money) { if (!t.hasAttribute('aria-invalid')) { if (t.classList.contains('num')) t.value = /^asset\./.test(t.dataset.money) && !t.dataset.money.endsWith('.value') ? plainQty(parseQty(t.value)) : plainNum(parseAmount(t.value, isRatePath(t.dataset.money))); if (!t.dataset.money.startsWith('price.')) snapshotMoney(); if (/^debt\..+\.balance$/.test(t.dataset.money)) debtChanged(t.dataset.money.split('.')[1]); save(); const own = /^stream\.(.+)\.earns/.exec(t.dataset.money), it = own && item(own[1]); if (it && autoOf(it).length) { if (t.closest('#inspector')) setTimeout(() => commit(() => fillItem(it)), 200); else { fillItem(it); save(); } } } else toast('That does not look like an amount. Try something like 2,500.'); return; }
   if (t.dataset.assetSet) return commit(() => { const [id, k] = t.dataset.assetSet.split('.'), a = byId(money().assets, id); if (a) { a[k] = k === 'every' ? Number(t.value) : t.value; vestSeen(a); snapshotMoney(); } });
   if (t.dataset.debtType) return commit(() => { const d = byId(money().debts, t.dataset.debtType); if (d) { d.type = t.value; snapshotMoney(); } });
   if (t.matches('[data-money-currency]')) return commit(() => { money().currency = t.value; });
@@ -4209,7 +4365,7 @@ document.addEventListener('keydown', (e) => {
     let label = url; try { label = new URL(url).hostname.replace(/^www\./, ''); } catch (err) {}
     commit(() => { sel.resources.push({ label, url }); touch(sel); }); $('#add-resource')?.focus(); return;
   }
-  if (t.classList.contains('title-input') && e.key === 'Enter') { e.preventDefault(); $('#f-why')?.focus(); return; }
+  if (t.classList.contains('title-input') && e.key === 'Enter') { e.preventDefault(); t.blur(); const it = item(ui.selectedId); if (it) fillSoon(it, 0); return; }
   if (ui.modal && ui.review && e.key === 'Enter' && !typing) { const btn = $('[data-action="review-next"], [data-action="review-finish"]'); if (btn) btn.click(); return; }
   if (typing || ui.modal) return;
 
@@ -4292,7 +4448,7 @@ document.addEventListener('focusout', (e) => { if (e.target.matches?.('.wc')) $$
 // The trajectory, Matrix and Roadmap are drawn to the width they have.
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (ui.view !== 'board' && !ui.editingNorthStar && !$('#view').contains(document.activeElement?.closest?.('input, textarea, select'))) renderView(); }, 150); });
-document.addEventListener('toggle', (e) => { if (e.target.id === 'focus-more') ui.focusMore = e.target.open; }, true);
+document.addEventListener('toggle', (e) => { if (e.target.id === 'focus-more') ui.focusMore = e.target.open; else if (e.target.id === 'insp-adjust') ui.fold.adjust = e.target.open; else if (e.target.id === 'insp-more') ui.fold.more = e.target.open; }, true);
 
 /* ---------- Init ---------- */
 window.addEventListener('beforeunload', () => { if (saveState === 'pending') save(true); });

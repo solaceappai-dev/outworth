@@ -756,6 +756,21 @@ a:hover { text-decoration: underline; }
 .props .field-label { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; }
 .props .seg-wide.seg-grid { grid-template-columns: repeat(6, auto); }
 .props input[type="date"] { max-width: 190px; }
+.auto-card { margin: 0 0 18px; padding: 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.auto-card p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.auto-card p + p { margin-top: 10px; }
+.auto-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.auto-card dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px 14px; margin: 10px 0 12px; }
+.auto-card dl:last-child { margin-bottom: 0; }
+.auto-card dt { font-size: 12px; color: var(--muted); }
+.auto-card dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
+.insp-money { display: grid; gap: 8px; justify-items: start; margin-bottom: 14px; }
+.insp-money .field-label { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; }
+.insp-money small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.insp-proof { margin-bottom: 14px; }
+.insp-fold > summary { font-size: 13px; padding: 9px 4px; }
+.insp-fold > .props { padding: 8px 4px 14px; }
+.insp-more { padding: 0 4px; }
 .doc .cover-zone { flex-direction: row; justify-content: center; padding: 10px; gap: 8px; }
 .doc .cover-zone svg { margin: 0; }
 
