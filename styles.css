@@ -1115,7 +1115,7 @@ a:hover { text-decoration: underline; }
 .moment.grand .mo-rays { opacity: 0.55; } .moment.grand h2 { color: #ffe3a6; }
 
 /* ---------- Freedom Board ---------- */
-.play { --serif: Constantia, "Iowan Old Style", Georgia, serif; --brass: #e9b665; --cream: #fbf1de; --s1: #e9a56b; --s2: #f6cf9b; --s3: #fdebcd; --r1: #4a7680; --r2: #35616c; --r3: #234c58; --r4: #163945; --line: rgba(255, 255, 255, 0.09); --road: #0f2c37; --redge: #6f979c; --sun: #fff4da; --pine: #12323d; --mist: rgba(253, 235, 205, 0.22); --slab: #5d8288; --slab2: #2b525d; --w1: #8fd0d6; --w3: #3f9aab; --w2: #1f6377; max-width: 1180px; }
+.play { --serif: Constantia, "Iowan Old Style", Georgia, serif; --brass: #e9b665; --cream: #fbf1de; --s1: #e9a56b; --s2: #f6cf9b; --s3: #fdebcd; --r1: #4a7680; --r2: #35616c; --r3: #234c58; --r4: #163945; --line: rgba(255, 255, 255, 0.09); --road: #0f2c37; --redge: #6f979c; --sun: #fff4da; --pine: #12323d; --mist: rgba(253, 235, 205, 0.22); --slab: #5d8288; --slab2: #2b525d; --w1: #8fd0d6; --w3: #3f9aab; --w2: #1f6377; }
 :root[data-theme="dark"] .play { --s1: #1b1d3f; --s2: #7b4163; --s3: #ef9a62; --r1: #5a3a5c; --r2: #3f3156; --r3: #292849; --r4: #191d38; --line: rgba(255, 220, 190, 0.07); --road: #101329; --redge: #6d5a7c; --sun: #ffd9a0; --pine: #14172e; --mist: rgba(239, 154, 98, 0.16); --slab: #57486e; --slab2: #2f2848; --w1: #b56a78; --w3: #4a5694; --w2: #262b5c; }
 .pb-panel { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .pb-scroll { overflow-x: auto; scrollbar-width: none; } .pb-stack { position: relative; min-width: 880px; } .pb { display: block; width: 100%; height: auto; } .pb-layer { position: absolute; overflow: visible; pointer-events: none; will-change: transform; } .pb-layer .pb-hit { pointer-events: auto; }
@@ -1145,7 +1145,13 @@ a:hover { text-decoration: underline; }
 @keyframes pb-up { from { fill: #7df0ae; } } @keyframes pb-down { from { fill: #ff9d9b; } } .moved.up .val { animation: pb-up 3s ease-out; } .moved.down .val { animation: pb-down 3s ease-out; }
 .enter .pb-place, .enter .deed { animation: settle 0.6s var(--ease) 0.25s backwards; }
 .pb-bar .grow { flex: 1; }
-.play { max-width: clamp(880px, calc((100dvh - 190px) * 1.62), 1180px); }
+/* The road is sized to the window's height and centered. The land around it fills whatever width is left. */
+.play { max-width: 1760px; margin-inline: auto; container-type: inline-size; }
+@container (min-width: 900px) {
+  .pb-scroll { overflow: clip; }
+  .pb-stack { --bw: min(100%, clamp(930px, calc((100dvh - 70px) * 1.62), 1500px)); width: var(--bw); min-width: 0; margin: calc(var(--bw) * -0.02) auto 0; }
+  .pb-stack > .pb { overflow: visible; }
+}
 @keyframes pb-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
 .pb-sway { transform-box: fill-box; transform-origin: center; animation: pb-sway 5s ease-in-out infinite; }
 
@@ -1198,8 +1204,8 @@ button.mv-back { cursor: pointer; transition: transform 0.25s var(--ease); } but
 .wc-panel .wc-try { margin-top: 24px; }
 
 /* Jet and yacht. At rest both are in plain view, which is also what reduced motion shows. */
-.pb-jet { transform: translate(560px, 52px); animation: pb-fly 30s linear calc(var(--sky) + 0.8s) infinite backwards; } .pb-jet-body { transform: rotate(-3deg); animation: pb-drift 5s ease-in-out infinite; }
-@keyframes pb-fly { 0% { transform: translate(-90px, 66px); } 58%, 100% { transform: translate(1440px, 34px); } }
+.pb-jet { transform: translate(560px, 52px); animation: pb-fly 34s linear calc(var(--sky) - 3s) infinite backwards; } .pb-jet-body { transform: rotate(-3deg); animation: pb-drift 5s ease-in-out infinite; }
+@keyframes pb-fly { 0% { transform: translate(-420px, 72px); opacity: 0; } 5% { opacity: 1; } 66% { opacity: 1; } 71%, 100% { transform: translate(1700px, 48px); opacity: 0; } }
 @keyframes pb-drift { 0%, 100% { transform: translateY(-1.5px) rotate(-2.4deg); } 50% { transform: translateY(2px) rotate(-3.6deg); } }
 .pb-bill > g { animation: pb-bill 3.4s linear var(--d) infinite; }
 @keyframes pb-bill { 0% { opacity: 0; transform: translate(0, 0) rotate(0) scaleY(1); } 8% { opacity: 1; } 25% { transform: translate(-32px, calc(var(--fall) * 0.12)) rotate(calc(var(--turn) * 0.25)) scaleY(0.3); } 50% { transform: translate(-70px, calc(var(--fall) * 0.38)) rotate(calc(var(--turn) * 0.5)) scaleY(1); } 75% { opacity: 0.95; transform: translate(-108px, calc(var(--fall) * 0.7)) rotate(calc(var(--turn) * 0.75)) scaleY(0.35); } 100% { opacity: 0; transform: translate(-146px, var(--fall)) rotate(var(--turn)) scaleY(1); } }
