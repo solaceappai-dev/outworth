@@ -89,6 +89,7 @@ function quarterLabel(d = new Date()) { return `Q${Math.floor(d.getMonth() / 3) 
 
 /* ---------- Icons (inline, stroke-based) ---------- */
 const I = {
+  case:    '<svg viewBox="0 0 24 24"><rect x="3.500" y="7.500" width="17" height="12" rx="2"/><path d="M9 7.500V6a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 6v1.500M3.500 12.500h17M12 11.500v2"/></svg>',
   heart:   '<svg viewBox="0 0 24 24"><path d="M12 20s-7.500-4.600-9-9.200C1.900 7.300 4 4.500 7 4.500c2.100 0 3.900 1.200 5 3 1.100-1.800 2.900-3 5-3 3 0 5.100 2.800 4 6.300-1.500 4.600-9 9.200-9 9.200z"/></svg>',
   focus:   '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>',
   board:   '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg>',
@@ -3257,12 +3258,12 @@ function saveDebtPay() {
   const amount = parseAmount(ui.debtPay.amount), old = Number(d.balance), fail = (why) => { $('#debtpay-error').textContent = why; $('[data-debtpay]')?.focus(); };
   if (amount === null || !(amount > 0)) return fail('Enter what you paid, like 250.');
   if (amount > old + 0.004) return fail(`That is more than you owe. Enter ${fmtExact(old)} to clear it.`);
-  const before = { balance: d.balance, was: d.was, paidAt: d.paidAt || '' }, left = Math.max(0, Math.round((old - amount) * 100) / 100);
+  const track = payTrack(d, amount), before = { balance: d.balance, was: d.was, paidAt: d.paidAt || '' }, left = Math.max(0, Math.round((old - amount) * 100) / 100);
   let goal = null; const back = ui.debtPay.back; ui.planUndo = null;
   commit(() => { goal = goalPaid(d.id); d.balance = left; ui.debtPay = null; if (goal) goalSettle(goal.it); snapshotMoney(); debtChanged(d.id); }, { immediate: true });
   if (back) switchView('focus');
   const undo = () => toast(`Logged ${fmtExact(amount)} toward ${debtName(d) === esc(d.name) ? cut(d.name, 30) : debtName(d)}`, { action: 'Undo', onAction: () => commit(() => { Object.assign(d, before); goalUndo(goal); paidQueue.delete(d.id); snapshotMoney(); }, { immediate: true }) });
-  celebrate(left ? () => (d.balance === left ? payMoment(d, amount, old) : null) : null, undo);
+  celebrate(left ? () => (d.balance === left ? payMoment(d, amount, old, false, track) : null) : null, undo);
 }
 function debtRowsHTML() {
   const list = money().debts;
@@ -3676,12 +3677,106 @@ function completeNext(it) {
   if (it === debtGoal()) return goalPay();
   ui.planUndo = null;
   if (!it.nextAction) return;
-  const text = it.nextAction;
-  commit(() => { log('next-done', it, text); it.nextAction = ''; if (autoOf(it).includes('nextAction')) { it.autoStep = (Number(it.autoStep) || 0) + 1; fillItem(it); } else if (it.moneyStep || it.lifeStep) { const m = it.milestones.find((x) => !x.done && x.text === text); if (m) m.done = true; it.nextAction = it.milestones.find((x) => !x.done)?.text || ''; if (it.lifeStep && !it.nextAction) { setField(it, 'stage', 'achieved'); if (ui.planOf === it.id) ui.planOf = ''; } } touch(it); });
-  if (it.lifeStep && it.stage === 'achieved') return toast(`Done: ${it.title}. Enjoy it.`, { mascot: true });
-  if (it.nextAction) return toast(`Done. Next: ${it.nextAction}`, { action: 'Change it', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
-  toast(`Done: ${text}`, { action: 'Set next', onAction: () => { ui.selectedId = it.id; render(); $('#f-next')?.focus(); } });
+  const text = it.nextAction, was = JSON.stringify(it), from = stepCount(it);
+  let act = null;
+  commit(() => { log('next-done', it, text); act = state.activity[0]; it.nextAction = ''; if (autoOf(it).includes('nextAction')) { it.autoStep = (Number(it.autoStep) || 0) + 1; fillItem(it); } else if (it.moneyStep || it.lifeStep) { const m = it.milestones.find((x) => !x.done && x.text === text); if (m) m.done = true; it.nextAction = it.milestones.find((x) => !x.done)?.text || ''; if (it.lifeStep && !it.nextAction) { setField(it, 'stage', 'achieved'); if (ui.planOf === it.id) ui.planOf = ''; } } touch(it); });
+  showWin(stepWin(it, text, from), () => {
+    const now = item(it.id); if (!now) return;
+    commit(() => { const old = JSON.parse(was); Object.keys(now).forEach((k) => { if (!(k in old)) delete now[k]; }); Object.assign(now, old); touch(now); state.activity = state.activity.filter((x) => x.id !== act.id || x.ts !== act.ts); }, { immediate: true });
+    toast('Put back as it was.');
+  });
 }
+
+/* ---------- Payoffs: what a finished step changed ---------- */
+// Every line here comes from the user's own numbers. When no number moved, it says what the step opens up.
+function stepCount(it) {
+  if (autoOf(it).includes('nextAction')) { const n = goalOf(it).kind.steps.length; return { done: Math.min(n, Number(it.autoStep) || 0), total: n }; }
+  return it.milestones.length ? milestoneProgress(it) : null;
+}
+// What reaching a goal would do for the plan. An estimate, worded as one.
+function worthLine(it) {
+  if (!moneyReady() || !canPlan(it)) return '';
+  const adds = Math.max(0, (Number(it.earnsGoal) || 0) - (canEarn(it) ? Number(it.earnsNow) || 0 : 0)); if (!adds) return '';
+  const f = facts(), sum = `${fmtMoney(adds)} more a month`;
+  if (f.costlyDebt > 0) {
+    const extra = Number(money().extraDebt) || 0, a = payoff(f.costly, extra, money().method), b = payoff(f.costly, extra + adds, money().method), n = a.months - b.months, what = f.costly.every((d) => d.type === 'card') ? 'your cards' : 'your costly debt';
+    if (!b.never && a.never) return `Get there and ${sum} could clear ${what} by ${slipMonth(monthsOut(b.months), 1)}.`;
+    if (!b.never && n >= 1) return `Get there and ${sum} could clear ${what} ${plural(n, 'month')} sooner.`;
+  }
+  const need = f.essentials + f.mins; return need > 0 ? `Get there and ${sum} could cover ${Math.min(100, Math.round((adds / need) * 100))}% of your bills.` : '';
+}
+function weeksLine(cash) { const e = Number(money().essentials) || 0, d = e > 0 ? Math.floor((cash / e) * 30.4) : 0; return !e ? '' : d < 14 ? plural(d, 'day') : d < 92 ? plural(Math.floor(d / 7), 'week') : plural(Math.floor(d / 30.4), 'month'); }
+function stepWin(it, text, from) {
+  const now = stepCount(it), over = now && now.done >= now.total, w = { id: it.id, eyebrow: 'Done', title: text, line: '', small: '', next: it.nextAction };
+  if (now && now.total > 1) w.bar = { from: (from?.done || 0) / now.total, to: now.done / now.total, text: over ? `All ${now.total} steps done` : `${now.done} of ${now.total} steps done` };
+  if (it.lifeStep) { w.line = over ? 'Enjoy it. You earned this one.' : ''; if (over) { w.eyebrow = 'All done'; w.title = it.title; w.big = true; } return w; }
+  if ((it.moneyStep === 'starter' || it.moneyStep === 'buffer') && moneyReady()) {
+    const f = facts(), goal = f.steps[it.moneyStep], target = f.cash + goal.short;
+    w.bar = { from: target ? f.cash / target : 0, to: target ? f.cash / target : 0, text: `${fmtMoney(f.cash)} of ${fmtMoney(target)} saved` };
+    w.line = f.cash > 0 ? `Your savings would cover ${weeksLine(f.cash)} of bills.` : 'Every deposit from here buys you time.'; w.ask = { kind: 'cash', label: 'Did you add money? Type what is saved now.', value: f.cash || '', go: 'Update' }; return w;
+  }
+  if (it.moneyStep === 'rate') { const d = facts().costly.slice().sort((a, b) => b.rate - a.rate)[0], y = d ? Number(d.balance) / 100 : 0; if (y >= 5) { w.line = `Each point off ${debtName(d)} saves about ${fmtMoney(y)} in a year.`; w.html = true; } return w; }
+  if (it.domain === 'skill') { const up = it.supports.map(item).find((o) => o && isActive(o)); if (up) w.line = `This moves ${cut(up.title, 60)} forward.`; return w; }
+  w.line = worthLine(it); w.small = w.line ? 'An estimate from the numbers you typed.' : '';
+  if (over && it.domain === 'career') { w.eyebrow = 'Every step done'; w.ask = { kind: 'won', label: `Did it happen: ${cut(it.title, 60)}?`, go: 'Yes, it happened' }; }
+  if (!w.line && !w.next && !w.ask && !w.bar) w.line = 'One less thing in the way.';
+  return w;
+}
+let winTimer = 0, winUndo = null, winNow = null;
+const calmNow = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const barHTML = (b, cls = '') => `<div class="win-bar ${cls}" role="img" aria-label="${esc(b.text)}" style="--a:${(clamp(b.from, 0, 1) * 100).toFixed(1)}%;--b:${(clamp(b.to, 0, 1) * 100).toFixed(1)}%"><i></i></div>`;
+// The old month turns over to the new one. Screen readers get the new one only.
+const flipHTML = (a, b) => (a === b ? `<span class="flip">${b}</span>` : `<span class="flip turn"><i aria-hidden="true">${a}</i><em>${b}</em></span>`);
+function showWin(w, undo) {
+  let root = $('#win'); if (!root) { root = document.createElement('div'); root.id = 'win'; root.setAttribute('aria-live', 'polite'); document.body.append(root); }
+  clearTimeout(winTimer); $('#toast').innerHTML = ''; winUndo = undo || null; winNow = w; root.className = 'win-root';
+  const say = w.html ? w.line : esc(w.line), ask = w.ask;
+  root.innerHTML = `<section class="winc ${w.big ? 'big' : ''}" aria-label="What that changed"><span class="win-tick" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><path d="M14.500 24.800l6.600 6.700 12.600-14"/></svg>${Array.from({ length: 8 }, (_, i) => `<b style="--r:${i * 45}deg"></b>`).join('')}</span>
+    <div class="win-in"><p class="win-eye">${w.eyebrow}</p><h3>${esc(w.title)}</h3>${w.bar ? `${barHTML(w.bar)}<p class="win-of">${esc(w.bar.text)}</p>` : ''}${say ? `<p class="win-line">${say}</p>` : ''}${w.small ? `<p class="win-small">${esc(w.small)}</p>` : ''}
+      ${ask ? `<div class="win-ask"><label ${ask.kind === 'won' ? '' : 'for="win-val"'}>${esc(ask.label)}</label><div>${ask.kind === 'won' ? '' : `<input class="input" id="win-val" inputmode="decimal" autocomplete="off" value="${ask.value === '' ? '' : plainNum(ask.value)}" aria-describedby="win-err">`}<button class="btn btn-sm btn-primary" data-win="save">${ask.go}</button></div><p class="lg-err" id="win-err" role="alert"></p></div>` : ''}
+      ${w.next ? `<p class="win-next"><span>Next</span>${esc(w.next)}</p>` : ''}
+      ${undo ? `<div class="win-acts">${!w.next && !ask && item(w.id) && isActive(item(w.id)) ? '<button class="link-btn" data-win="next">Set the next step</button>' : ''}<button class="link-btn" data-win="undo">Undo</button></div>` : ''}</div>
+    <button class="icon-btn win-x" data-win="close" aria-label="Close" title="Close">${I.x}</button></section>`;
+  // Stays while it is being read or typed in. A question waits for an answer.
+  const leave = () => { if (root.matches(':hover') || root.contains(document.activeElement)) winTimer = setTimeout(leave, 1500); else closeWin(); };
+  winTimer = setTimeout(leave, ask ? 30000 : calmNow() ? 10000 : 8000);
+}
+function closeWin() { const root = $('#win'); clearTimeout(winTimer); if (!root?.innerHTML) return; const had = root.contains(document.activeElement); root.classList.add('out'); winUndo = null; winNow = null; if (had) $('#view')?.focus({ preventScroll: true }); setTimeout(() => { if (!winNow) root.innerHTML = ''; }, calmNow() ? 0 : 220); }
+function saveWin() {
+  const w = winNow, it = w && item(w.id); if (!w?.ask) return; if (!it) return closeWin();
+  const fail = (t) => { $('#win-err').textContent = t; $('#win-val')?.focus(); };
+  if (w.ask.kind === 'won') { commit(() => setField(it, 'stage', 'achieved'), { immediate: true }); return moneyReady() ? askPay(it) : closeWin(); }
+  const v = parseAmount($('#win-val').value); if (v === null || v === '' || v < 0) return fail('Type a number, like 1200.');
+  const m = money();
+  if (w.ask.kind === 'cash') {
+    const old = Number(m.cash) || 0, was = m.cash, goal = facts().steps[it.moneyStep], target = old + goal.short;
+    commit(() => { m.cash = v; snapshotMoney(); }, { immediate: true });
+    const full = target > 0 && v >= target, back = () => { commit(() => { money().cash = was; snapshotMoney(); }, { immediate: true }); toast('Put back as it was.'); };
+    return showWin({ id: it.id, eyebrow: full ? 'Goal reached' : v > old ? 'Savings up' : 'Savings updated', title: v > old ? `${fmtMoney(v - old)} more behind you` : 'Your number is up to date', big: full, bar: { from: target ? old / target : 0, to: target ? v / target : 0, text: `${fmtMoney(v)} of ${fmtMoney(target)} saved` }, line: v > 0 && weeksLine(v) ? `That would cover ${weeksLine(v)} of bills${weeksLine(old) !== weeksLine(v) && old > 0 && v > old ? `, up from ${weeksLine(old)}` : ''}.` : '', next: it.nextAction }, back);
+  }
+  if (w.ask.kind === 'pay') {
+    const old = Number(m.pay) || 0, was = m.pay, before = moneyReady() ? facts().left : 0;
+    commit(() => { m.pay = v; snapshotMoney(); }, { immediate: true }); closeWin();
+    const undo = () => toast('Take-home pay updated', { action: 'Undo', onAction: () => commit(() => { money().pay = was; snapshotMoney(); }, { immediate: true }) });
+    if (v > old) celebrate(() => raiseMoment(it, old, v, before), undo); else undo();
+  }
+}
+const askPay = (it) => showWin({ id: it.id, eyebrow: 'Goal reached', title: it.title, big: true, line: 'You did it. One number brings the rest of your plan up to date.', ask: { kind: 'pay', label: 'Your take-home pay a month now', value: money().pay, go: 'Update' } });
+function raiseMoment(it, old, now, before) {
+  shown.moPay = old; shown.moLeft = before; const f = facts(), up = now - old;
+  return { kind: 'grand', clip: 6, eyebrow: 'Goal reached', title: esc(cut(it.title, 60)), text: `That is ${fmtMoney(up)} more every month, ${fmtMoney(up * 12)} over a year. Today will suggest where to send it.`,
+    stats: mStat('Take-home pay a month', count(now, 'moPay')) + mStat('Left each month', count(f.left, 'moLeft')) };
+}
+// Compares the payment with the one the plan expected, so only the part above it brings the date closer.
+function payTrack(d, amount) {
+  if (d.rate === '' || !(Number(d.balance) > 0)) return null;
+  const it = debtGoal(), mine = costlyNow().includes(d), list = mine ? costlyNow() : [d], extra = !mine ? 0 : it ? goalExtra(it) : Number(money().extraDebt) || 0, budget = list.reduce((n, x) => n + debtMin(x), 0) + extra, old = Number(d.balance);
+  const p = mine && it ? goalPays(it) : null, plan = p?.list.find((x) => x.id === d.id), due = plan ? (p.done.includes(d.id) ? 0 : plan.amount) : Math.ceil(debtMin(d));
+  const at = (paid) => { const l = list.map((x) => (x === d ? { ...x, balance: Math.max(0, old - paid) } : { ...x })).filter((x) => Number(x.balance) > 0), r = payoff(l, Math.max(0, budget - l.reduce((n, x) => n + debtMin(x), 0)), money().method); return r.never ? null : r.months; };
+  const a = at(Math.min(due, old)), b = at(amount); if (b === null) return null;
+  return { name: mine ? (list.every((x) => x.type === 'card') ? (list.length > 1 ? 'Cards cleared' : 'Card cleared') : 'Debt cleared') : 'Cleared', a: a ?? b, b, mine, month: Math.round((amount * Number(d.rate)) / 1200) };
+}
+
 function deleteItem(it) {
   const idx = state.items.indexOf(it);
   ui.lastDeleted = { it, idx, cover: covers.get(it.id) };
@@ -3699,6 +3794,7 @@ function clearSamples(quiet = false) {
 /* ---------- Toast ---------- */
 let toastTimer;
 function toast(msg, opts = {}) {
+  if (winNow) closeWin();
   const root = $('#toast');
   root.innerHTML = `<div class="toast">${opts.mascot ? mascot('mascot-toast') : ''}<span>${esc(msg)}</span>${opts.action ? `<button data-action="toast-action">${esc(opts.action)}</button>` : ''}</div>`;
   root._onAction = opts.onAction;
@@ -3730,7 +3826,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.money, t: 'Try a what-if', run: () => { ui.moneyTab = 'whatif'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'See my monthly statement', run: () => { switchView('play'); $('#statement')?.scrollIntoView({ block: 'center' }); } },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the paid-off moment', run: () => showMoment(debtMoment([{ name: 'Example card', type: 'card', was: 1200, rate: 24, min: 90, term: '' }], true)) },
-    { group: 'Actions', icon: I.sparkle, t: 'Preview the debt payment shot', run: () => showMoment(payMoment({ name: 'Example card', type: 'card', balance: 950 }, 250, 1200, true)) },
+    { group: 'Actions', icon: I.sparkle, t: 'Preview the debt payment shot', run: () => showMoment(payMoment({ name: 'Example card', type: 'card', balance: 950 }, 250, 1200, true, { name: 'Card cleared', a: 9, b: 7, month: 5 })) },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the first income moment', run: () => showMoment(firstMoment(null, 180)) },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the vesting-day moment', run: () => showMoment(vestMoment(null)) },
     ...VIEWS.map((v) => ({ group: 'Go to', icon: v.icon, t: v.name, sub: v.key, run: () => goView(v.id) })),
@@ -4012,7 +4108,7 @@ function openData() {
 // `clip` (1 to 7) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
 // still picture, and so does a missing clip.
 const mascotStill = '<img src="mascot.webp" alt="">';
-const mascot = (cls, shot = '', clip = 0) => `<span class="mascot ${cls} ${shot}" aria-hidden="true">${clip && !matchMedia('(prefers-reduced-motion: reduce)').matches ? `<video src="mascot-${clip}.mp4" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>` : mascotStill}</span>`;
+const mascot = (cls, shot = '', clip = 0) => `<span class="mascot ${cls} ${shot}" aria-hidden="true">${clip && !matchMedia('(prefers-reduced-motion: reduce)').matches ? `<video src="mascot-${clip}.mp4" poster="mascot.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>` : mascotStill}</span>`;
 document.addEventListener('error', (e) => { const box = e.target.closest?.('.mascot'); if (!box) return; if (e.target.tagName === 'VIDEO') box.innerHTML = mascotStill; else box.remove(); }, true);
 document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused && v.dataset.hold ? '' : '1'; if (v.dataset.hold) v.pause(); else v.play().catch(() => {}); return; } if (v.ended || v.paused) v.play().catch(() => {}); else if (v.closest('.grow') && v.duration) v.currentTime = v.duration; });
 // Max on a page: plays that page's clip once a day, starts and ends on the same still pose, and plays again on a click.
@@ -4031,7 +4127,7 @@ document.addEventListener('ended', (e) => { const v = e.target; if (!v.closest?.
 /* ---------- Quick start: one question, then one useful answer ---------- */
 const QS_PATHS = [
   { id: 'money', name: 'Money', sub: 'Pay off debt, save, or get some breathing room', icon: 'money' },
-  { id: 'work', name: 'Work', sub: 'Better pay, a new job, or a way back in', icon: 'job' },
+  { id: 'work', name: 'Work', sub: 'Better pay, a new job, or a way back in', icon: 'case' },
   { id: 'life', name: 'Life', sub: 'More time, less stress, better days', icon: 'heart' },
 ];
 const QS_WORK = ['Get a better paying job', 'Ask for a raise', 'Get promoted', 'Find a job'];
@@ -4741,12 +4837,14 @@ function debtMoment(list, example = false) {
     stats: mStat('Freed each month', count(freed, 'moFreed')) + mStat('Debt left', count(left, 'moLeft')) + (!example && fr.free !== Infinity ? mStat('Freedom Date', fr.free ? dayLabel(fr.free) : 'Now') : '') };
 }
 // Progress is measured from the highest balance on record.
-function payMoment(d, amount, before, example = false) {
-  const left = Number(d.balance), peak = Math.max(before, ...money().history.map((r) => Number(r.debts?.[d.id]) || 0)), pct = Math.floor((1 - left / peak) * 100), fr = freedomNow();
+function payMoment(d, amount, before, example = false, track = null) {
+  const left = Number(d.balance), peak = Math.max(before, ...money().history.map((r) => Number(r.debts?.[d.id]) || 0)), pct = Math.floor((1 - left / peak) * 100), fr = freedomNow(), g = debtGoal();
   shown.moLeft = before;
+  const end = track && (track.mine && g?.targetDate ? g.targetDate : monthsOut(track.b)), late = end && dayISO(new Date(Number(end.slice(0, 4)), Number(end.slice(5, 7)) + Math.max(0, track.a - track.b), 0)), sooner = track ? track.a - track.b : 0;
   return { kind: 'pay', clip: 4, stay: 6500, eyebrow: example ? 'Example' : 'Nothing but net', title: `${fmtExact(amount)} off ${debtName(d)}`,
-    text: pct >= 1 ? `${pct}% of it is gone. Keep shooting.` : 'Every shot counts. Keep shooting.',
-    stats: mStat('Still owed', count(left, 'moLeft')) + (!example && fr.free !== Infinity ? mStat('Freedom Date', fr.free ? dayLabel(fr.free) : 'Now') : '') };
+    text: `${pct >= 1 ? `${pct}% of it is gone.` : 'Every shot counts.'} ${sooner >= 1 ? `The extra brings the finish ${plural(sooner, 'month')} closer.` : 'Keep shooting.'}`,
+    bar: { from: 1 - before / peak, to: 1 - left / peak, text: `${pct}% paid off` },
+    stats: mStat('Still owed', count(left, 'moLeft')) + (track ? mStat(track.name, flipHTML(slipMonth(late, 1), slipMonth(end, 1))) : '') + (track && track.month >= 1 ? mStat('Less interest', `${fmtMoney(track.month)} a month`) : '') + (!track && !example && fr.free !== Infinity ? mStat('Freedom Date', fr.free ? dayLabel(fr.free) : 'Now') : '') };
 }
 function firstMoment(it, amount) {
   delete shown.moFirst;
@@ -4767,8 +4865,8 @@ function vestMoment(a, v, before) {
 function showMoment(o) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let root = $('#moment');
   if (!root) { root = document.createElement('div'); root.id = 'moment'; root.setAttribute('role', 'status'); document.body.append(root); }
-  momentOpen = true; $('#toast').innerHTML = ''; root.className = `moment ${o.kind}`; root.hidden = false;
-  root.innerHTML = `<div class="mo-card">${o.art ? `<div class="mo-art">${o.art}</div>` : ''}${mascot(o.art ? 'mascot-moment' : 'mascot-star', '', o.clip || 1)}<div class="mo-eyebrow">${o.eyebrow}</div><h2>${o.title}</h2><p>${o.text}</p><div class="mo-stats">${o.stats}</div><button class="btn btn-primary" data-moment-close>Continue</button></div>`;
+  momentOpen = true; $('#toast').innerHTML = ''; closeWin(); root.className = `moment ${o.kind}`; root.hidden = false;
+  root.innerHTML = `<div class="mo-card">${o.art ? `<div class="mo-art">${o.art}</div>` : ''}${mascot(o.art ? 'mascot-moment' : 'mascot-star', '', o.clip || 1)}<div class="mo-eyebrow">${o.eyebrow}</div><h2>${o.title}</h2><p>${o.text}</p>${o.bar ? barHTML(o.bar, 'mo-bar') : ''}<div class="mo-stats">${o.stats}</div><button class="btn btn-primary" data-moment-close>Continue</button></div>`;
   clearTimeout(momentTimer);
   setTimeout(() => { if (momentOpen) countUp(root); }, calm ? 0 : 1900);
   // Leaves by itself, unless the pointer or keyboard is on it, or motion is reduced.
@@ -4782,6 +4880,8 @@ function closeMoment() {
 }
 document.addEventListener('click', (e) => { if (momentOpen && e.target.closest('#moment') && (e.target.closest('[data-moment-close]') || !e.target.closest('.mo-card'))) { e.stopPropagation(); closeMoment(); } }, true);
 document.addEventListener('keydown', (e) => { if (momentOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMoment(); } }, true);
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-win]'); if (!b) return; e.stopPropagation(); if (b.dataset.win === 'close') return closeWin(); if (b.dataset.win === 'save') return saveWin(); if (b.dataset.win === 'next') { const id = winNow?.id; closeWin(); if (!item(id)) return; ui.selectedId = id; render(); return $('#f-next')?.focus(); } const go = winUndo; closeWin(); go?.(); }, true);
+document.addEventListener('keydown', (e) => { if (!winNow || !e.target.closest?.('#win')) return; if (e.key === 'Escape') { e.preventDefault(); closeWin(); } if (e.key === 'Enter' && e.target.id === 'win-val') { e.preventDefault(); saveWin(); } e.stopPropagation(); }, true);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && bak.timer) backupNow(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(playMoments, 600); });
 
@@ -4987,7 +5087,7 @@ document.addEventListener('click', (e) => {
     }
   }
   const setEl = t.closest('[data-set]');
-  if (setEl && setEl.tagName === 'BUTTON' && sel) { commit(() => setField(sel, setEl.dataset.set, setEl.dataset.value)); return; }
+  if (setEl && setEl.tagName === 'BUTTON' && sel) { const got = setEl.dataset.set === 'stage' && setEl.dataset.value === 'achieved' && sel.stage !== 'achieved' && !sel.sample && sel.domain === 'career' && moneyReady(); commit(() => setField(sel, setEl.dataset.set, setEl.dataset.value)); if (got) askPay(sel); return; }
   const rs = t.closest('[data-review-set]');
   if (rs) { const it = item(rs.closest('[data-id]').dataset.id); if (it) { commit(() => setField(it, rs.dataset.reviewSet, rs.dataset.value), { render: false }); renderReview(); } return; }
   const pick = t.closest('[data-pick]');
