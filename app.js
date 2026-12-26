@@ -1175,6 +1175,8 @@ const SKILLS = {
   'Leading across teams': ['Run one project that spans two teams, and coach whoever leads each part', 'manag\\w+ (?:multiple|several|two or more|\\d+) teams|(?:multiple|several|multi)[- ]teams? leadership|managers? of managers|manag(?:e|ing) managers'],
   'Reliability and incidents': ['Write up one outage: what broke, why, and what stops it next time', 'incident (?:response|management|triage)|root[- ]cause|uptime|SLAs?|site reliability|post-?mortems?'],
   'Automation': ['Automate one task you repeat every week, and note the time it saves', '(?:process|workflow|cloud|infrastructure|self-service|operational) automation|automation (?:initiatives|solutions|tooling|issues)|infrastructure automation|scripting'],
+  'Escalations': ['Follow one hard customer issue from report to fix, and write down each handoff', 'escalations?'],
+  'Support metrics': ['Track how fast you answer and fix ten customer issues', 'CSAT|NPS|customer satisfaction|time to (?:resolution|resolve|fix)|first response|resolution SLAs?|response times?|support metrics'],
   'AI in operations': ['Use an AI tool on one task you repeat, and note the time saved', 'AI(?:/ML)?[- ](?:assisted|driven|enabled|powered)|AIOps|AI and automation|AI tools', ''],
   'Coaching and mentoring': ['Offer to help one newer person for a month', 'coach\\w*|mentor\\w*|staff development'], 'Hiring': ['Sit in on one interview and write your own notes', 'hiring|recruit(?:ing|ment)|interviewing candidates|talent acquisition'],
   'Budgeting': ['Build a simple monthly budget for a team or project', 'budget\\w*|p&l|profit and loss|cost control'], 'Scheduling': ['Plan one full week of shifts or tasks and check what slipped', 'scheduling|shift planning|rota|rostering'],
@@ -1192,17 +1194,34 @@ const SKILLS = {
   'Reading plans and blueprints': ['Work through one free set of plans, room by room', 'blueprints?|schematics|technical drawings|construction plans'], 'Commercial driving license': ['Get the learner permit handbook and book the written test', 'cdl|class a|commercial driv\\w+'], 'Equipment operation': ['Ask which machine ticket is most needed where you work', 'forklift|equipment operation|heavy equipment|power tools|hand tools'],
   'Legal research': ['Research one question and write a one-page memo', 'legal research|westlaw|lexis\\w*'], 'Local market knowledge': ['Track ten local listings from asking price to sale', 'market knowledge|market analysis|local market'], 'Talking to customers': ['Have five conversations with people who have the problem you want to solve', 'customer (?:discovery|interviews|conversations)|user interviews'],
 };
-// Software postings read in full for the list below. counts: how many of them mention each skill.
-const SOFT_CHECKED = '2026-12-25', SOFT_ROLE = 'Software operations manager';
-const SOFT_POSTS = [
-  ['PTC, Senior Cloud Operations Manager', 'https://ptc.wd1.myworkdayjobs.com/en-US/PTC/job/Senior-Cloud-Operations-Manager_JR112187-1', '$175,000 to $250,000'],
-  ['CloudBolt, Senior Manager, Cloud Ops', 'https://freehire.me/jobs/senior-manager-cloud-ops-cloudbolt-software-g635ew6m', '$165,000 to $215,000', true],
-  ['Oracle, Cloud Operations Senior Manager', 'https://simplify.jobs/p/c128fe83-183e-409a-bebb-0ec88b86ccb8/Cloud-Operations-Senior-Manager', '$118,300 to $251,600', true],
-];
-const SOFT_COUNTS = { 'Leading people': 3, 'Stakeholder communication': 3, 'Reliability and incidents': 3, 'Automation': 3, 'AI in operations': 3, 'Cloud (AWS, Azure or Google)': 2, 'Process improvement': 2, 'Budgeting': 2, 'Security basics': 2, 'CI/CD': 2, 'Coaching and mentoring': 1, 'Hiring': 1 };
+// Software job posts read in full for the two lists below. Only posts whose listed pay tops out at $200,000 or more are used.
+// counts: how many of the posts mention each skill.
+const SOFT_CHECKED = '2026-12-25', SOFT_ROLE = 'Software operations manager', SUPPORT_ROLE = 'Software support manager';
+const SOFT = {
+  [SOFT_ROLE]: {
+    kind: 'cloud operations',
+    posts: [
+      ['PTC, Senior Cloud Operations Manager', 'https://ptc.wd1.myworkdayjobs.com/en-US/PTC/job/Senior-Cloud-Operations-Manager_JR112187-1', '$175,000 to $250,000 a year'],
+      ['CloudBolt, Senior Manager, Cloud Ops', 'https://freehire.me/jobs/senior-manager-cloud-ops-cloudbolt-software-g635ew6m', '$165,000 to $215,000 a year (now closed)'],
+      ['Oracle, Cloud Operations Senior Manager', 'https://simplify.jobs/p/c128fe83-183e-409a-bebb-0ec88b86ccb8/Cloud-Operations-Senior-Manager', '$118,300 to $251,600 a year (now closed)'],
+    ],
+    counts: { 'Leading people': 3, 'Stakeholder communication': 3, 'Reliability and incidents': 3, 'Automation': 3, 'AI in operations': 3, 'Cloud (AWS, Azure or Google)': 2, 'Process improvement': 2, 'Budgeting': 2, 'Security basics': 2, 'CI/CD': 2, 'Coaching and mentoring': 1, 'Hiring': 1 },
+  },
+  [SUPPORT_ROLE]: {
+    kind: 'support and escalation',
+    posts: [
+      ['Databricks, Senior Manager, Global Premier Support', 'https://databricks.com/company/careers/open-positions/job?gh_jid=8422798002', '$170,000 to $275,000 a year, by location'],
+      ['Ramp, Senior Manager, Customer Experience Strategy & Operations', 'https://jobs.ashbyhq.com/ramp/fe280d10-4258-420a-b0bb-0dc9021bd803', '$175,000 to $250,000 a year, by location'],
+      ['Snowflake, Senior Manager, Technical Support', 'https://careers.wing.vc/companies/snowflake/jobs/75323226-senior-manager-technical-support', '$179,000 to $235,200 a year (now closed)'],
+      ['Salesforce, Senior Manager, Technical Support Engineering', 'https://builtin.com/job/sr-manager-technical-support-engineering-government-cloud-public-sector/8215233', '$165,000 to $227,000 a year (now closed)'],
+    ],
+    counts: { 'Leading people': 4, 'Stakeholder communication': 4, 'Support metrics': 4, 'Coaching and mentoring': 4, 'Process improvement': 4, 'Escalations': 3, 'AI in operations': 3, 'Reliability and incidents': 3, 'Hiring': 3, 'Cloud (AWS, Azure or Google)': 2 },
+  },
+};
 const ROLES = [
+  [SUPPORT_ROLE, /^(?!.*\b(?:product|project|program(?:me)?|sales|account|marketing|finance|hr|recruit\w*)\b)(?=.*\b(?:managers?|director|head|vp|vice president|lead)\b).*\b(?:software support|saas support|support engineering|technical support|premier support|support operations|escalations?|customer reliability|customer experience (?:strategy|operations|ops))\b/i, Object.keys(SOFT[SUPPORT_ROLE].counts)],
   ['Engineering manager', /engineering (?:manager|director|lead)|head of engineering|\bcto\b|development manager/i, ['Leading people', 'Coaching and mentoring', 'Hiring', 'System design', 'Project management', 'Stakeholder communication', 'Prioritization', 'Budgeting']],
-  [SOFT_ROLE, /^(?!.*\b(?:product|project|program(?:me)?|sales|account|marketing|customer|finance|hr|recruit\w*|engineer)\b)(?=.*\b(?:managers?|director|head|vp|vice president|lead)\b).*\b(?:software|saas|cloud|devops|sre|site reliability|tech(?:nical|nology)? (?:operations|ops)|production operations|platform operations|it operations)\b/i, Object.keys(SOFT_COUNTS)],
+  [SOFT_ROLE, /^(?!.*\b(?:product|project|program(?:me)?|sales|account|marketing|customer|finance|hr|recruit\w*|engineer)\b)(?=.*\b(?:managers?|director|head|vp|vice president|lead)\b).*\b(?:software|saas|cloud|devops|sre|site reliability|tech(?:nical|nology)? (?:operations|ops)|production operations|platform operations|it operations)\b/i, Object.keys(SOFT[SOFT_ROLE].counts)],
   ['Machine learning engineer', /machine learning|\b(?:ml|ai) engineer/i, ['Python', 'Machine learning', 'Statistics', 'SQL', 'Cloud (AWS, Azure or Google)', 'Docker and Kubernetes', 'System design', 'Testing']],
   ['Data scientist', /data scien/i, ['Statistics', 'Python', 'SQL', 'Machine learning', 'Data visualization', 'Stakeholder communication', 'Git']],
   ['Data analyst', /data analy|business intelligence|\bbi analyst|business analyst|reporting analyst/i, ['SQL', 'Excel', 'Data visualization', 'Data analysis', 'Statistics', 'Stakeholder communication', 'Python']],
@@ -1251,6 +1270,8 @@ const LEAD_STEPS = {
   'Conflict resolution': 'Settle one disagreement between two teams, and write down what was agreed',
   'Reliability and incidents': 'Take the incident that repeats most, remove its cause, and record the count before and after',
   'Automation': 'Pick one manual task your team repeats, get it automated, and count the hours saved',
+  'Escalations': 'Take over one hard customer escalation, and write down what would have prevented it',
+  'Support metrics': 'Report response time, time to fix and customer satisfaction every month',
   'AI in operations': 'Try AI on one repeated task, such as sorting tickets, and measure the time saved',
   'Cloud (AWS, Azure or Google)': 'Learn what your service costs to run each month, and what drives it',
   'Security basics': 'Own one access or compliance review from start to finish',
@@ -1272,9 +1293,10 @@ const roleFor = (text) => ROLES.find(([name]) => name.toLowerCase() === String(t
 // "Senior manager" and "Senior operations manager" name no industry, so it comes from the job the person has now, or from software in their own strengths.
 const BARE_OPS = /^\W*(?:(?:become|be|get promoted to) )?(?:an? )?(?:(?:senior|sr\.?|group) )*(?:operations|ops) (?:manager|director)\W*$|^\W*director of operations\W*$/i;
 const TECH = /\b(?:software|saas|web apps?|cloud|devops|sre|developer|javascript|typescript|python|kubernetes|aws|azure)\b/i;
+const NEAR_CUSTOMERS = /\b(?:customer (?:experience|support|operations)|technical support|support engineering|escalations?)\b/i;
 const roleIn = (text, now = '', have = '') => {
   const r = roleFor(text); if (!r || !(r[0] === 'People manager' || BARE_OPS.test(text)) || !managesPeople(now)) return r;
-  const own = roleFor(now); if ((!own || own[0] === 'Operations manager' || own[0] === 'People manager') && TECH.test(have)) return roleFor(SOFT_ROLE);
+  const own = roleFor(now); if ((!own || own[0] === 'Operations manager' || own[0] === 'People manager') && TECH.test(have)) return roleFor(NEAR_CUSTOMERS.test(have) ? SUPPORT_ROLE : SOFT_ROLE);
   return (r[0] === 'People manager' && own) || r;
 };
 // have: text describing what the person can do. learning: titles of skills in progress. now: their job title. Returns null when there is nothing to compare with.
@@ -1297,7 +1319,7 @@ function skillGaps(target, post, have, learning, now = '') {
     let list = [...role[2]];
     if (seniorLead(target)) { const front = ['Leading people', 'Leading across teams', 'Stakeholder communication']; list = [...front, ...list.filter((k) => !front.includes(k))]; if (!list.includes('Coaching and mentoring')) list.splice(4, 0, 'Coaching and mentoring'); }
     else if (/\b(?:senior|staff|principal|lead)\b/i.test(target)) ['Coaching and mentoring', 'Stakeholder communication'].reverse().forEach((k) => { const i = list.indexOf(k); if (i > 2) list.splice(i, 1); if (i < 0 || i > 2) list.splice(2, 0, k); });
-    want = list.map((name, i) => ({ name, why: name === 'Leading across teams' ? 'Senior managers often run more than one team.' : role[0] === SOFT_ROLE && SOFT_COUNTS[name] ? `In ${SOFT_COUNTS[name]} of the ${SOFT_POSTS.length} software job posts checked.` : i < 3 ? 'Usually one of the first things these roles ask for.' : 'Common in these roles.' }));
+    want = list.map((name, i) => ({ name, why: name === 'Leading across teams' ? 'Senior managers often run more than one team.' : SOFT[role[0]]?.counts[name] ? `In ${SOFT[role[0]].counts[name]} of the ${SOFT[role[0]].posts.length} software job posts checked.` : i < 3 ? 'Usually one of the first things these roles ask for.' : 'Common in these roles.' }));
   }
   const out = { role: role ? role[0] : '', post: !role, leads, fromJob: false, have: [], learning: [], gaps: [] };
   want.forEach((w) => {
@@ -1350,13 +1372,16 @@ function gapsHTML() {
 }
 // Where a built-in list comes from, said plainly.
 function gapSourceHTML(role) {
-  if (role !== SOFT_ROLE) return '<details class="gap-post gap-src"><summary>What am I judged against?</summary><p class="data-meta">A general list written for this app, not live job posts. Treat it as a starting point, and paste a real post for the job you want.</p></details>';
-  return `<details class="gap-post gap-src"><summary>What am I judged against?</summary><p class="data-meta">Three senior cloud operations job posts at software companies, read in full on ${fmtDate(SOFT_CHECKED)}. That is a small sample, and posts close, so paste one you want for a closer match. Leading across teams is not from these posts; it comes from guides on moving up to senior manager.</p>
-    <ul class="data-meta">${SOFT_POSTS.map(([n, u, p, shut]) => `<li><a href="${u}" target="_blank" rel="noopener noreferrer">${n}</a>: ${p} a year${shut ? ' (now closed)' : ''}</li>`).join('')}
+  const soft = SOFT[role], other = role === SOFT_ROLE ? SUPPORT_ROLE : SOFT_ROLE;
+  if (!soft) return '<details class="gap-post gap-src"><summary>What am I judged against?</summary><p class="data-meta">A general list written for this app, not live job posts. Treat it as a starting point, and paste a real post for the job you want.</p></details>';
+  return `<p class="data-meta">Software has more than one path. <button class="link-btn" data-action="gap-role" data-role="${esc(other)}">Compare with ${SOFT[other].kind} instead</button></p>
+    <details class="gap-post gap-src"><summary>What am I judged against?</summary><p class="data-meta">${soft.posts.length} senior ${soft.kind} job posts at software companies, read in full on ${fmtDate(SOFT_CHECKED)}. Only posts with listed pay reaching $200,000 or more are used. That is a small sample, and posts close, so paste one you want for a closer match. Leading across teams is not from these posts; it comes from guides on moving up to senior manager.</p>
+    <ul class="data-meta">${soft.posts.map(([n, u, p]) => `<li><a href="${u}" target="_blank" rel="noopener noreferrer">${esc(n)}</a>: ${p}</li>`).join('')}
     <li><a href="${BLS}management/computer-and-information-systems-managers.htm" target="_blank" rel="noopener noreferrer">US BLS, May 2025</a>: half of computer and information systems managers earn more than $175,140; in the information sector, $200,510</li></ul></details>`;
 }
 // The career move this skill would serve, if one of the person's own items names the same kind of role.
-function moveFor(target) { const now = state.settings.profile.role, have = haveText(), role = roleIn(target, now, have); const words = target.trim().toLowerCase(); return state.items.find((it) => it.domain === 'career' && !it.sample && isActive(it) && ((role && roleIn(it.title, now, have) === role) || (words && it.title.toLowerCase().includes(words)))); }
+const kin = (r) => (r && SOFT[r[0]] ? 'software' : r?.[0] || '');
+function moveFor(target) { const now = state.settings.profile.role, have = haveText(), role = roleIn(target, now, have); const words = target.trim().toLowerCase(); return state.items.find((it) => it.domain === 'career' && !it.sample && isActive(it) && ((role && kin(roleIn(it.title, now, have)) === kin(role)) || (words && it.title.toLowerCase().includes(words)))); }
 function addGap(name) {
   const g = ui.gaps, x = gapResult()?.gaps.find((k) => k.name === name); if (!x) return;
   const move = moveFor(g.role), where = g.role.trim() ? cut(g.role.trim(), 60) : 'the job post I compared';
@@ -4515,6 +4540,7 @@ document.addEventListener('click', (e) => {
       case 'resume-again': ui.resume.stage = 'pick'; return renderResume();
       case 'resume-save': return saveResume();
       case 'gaps': return openGaps();
+      case 'gap-role': ui.gaps.role = t.dataset.role; ui.gaps.ai = null; ui.gaps.all = false; commit(() => { state.settings.skillTarget = t.dataset.role; }); $('#gap-role').value = t.dataset.role; paintGaps(); $('#gap-role').focus(); return;
       case 'goto-ideas': return openIdeas();
       case 'idea-sort': ui.ideaSort = actEl.dataset.sort; return render();
       case 'idea-mine': ui.ideaMine = !ui.ideaMine; return render();
