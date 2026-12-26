@@ -1,45 +1,46 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-pPld5/zT0O5Zasy2qSBQ3aV662uJn8t1umn9zzxlgUw='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.anthropic.com https://api.coingecko.com https://api.gold-api.com https://open.er-api.com https://api.twelvedata.com">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-5Zcckhue4r8uzxXf03bT+3/rBsw4SrJVfvQQftwZwvQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Plan career moves, skills, side income and ventures, and see the day your income streams could cover your life.">
+<meta name="description" content="Outworth looks at your money, your work and your life, then hands you the one move that matters next. Free, no account.">
+<link rel="canonical" href="https://outworth.app/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://outworth.app/">
 <meta property="og:title" content="Outworth: outgrow your paycheck">
-<meta property="og:description" content="Plan career moves, skills, side income and ventures, and see the day your income streams could cover your life.">
-<meta name="theme-color" content="#0c3b2e">
-<title>Outworth</title>
+<meta property="og:description" content="Outworth looks at your money, your work and your life, then hands you the one move that matters next. Free, no account.">
+<meta property="og:image" content="https://outworth.app/landing/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<title>Outworth: outgrow your paycheck</title>
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#030d0a">
 <script>
-  // Apply the saved theme before first paint so the page never flashes.
-  try {
-    var saved = JSON.parse(localStorage.getItem('horizon.board.v1') || 'null');
-    var theme = saved && saved.settings && saved.settings.theme;
-    if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
-  } catch (e) {}
+  // A board already lives in this browser: go straight to it, before anything is drawn. ?home shows this page anyway.
+  function hasBoard() {
+    try {
+      var raw = localStorage.getItem('horizon.board.v1'); if (!raw) return false;
+      try { var s = JSON.parse(raw); } catch (e) { return true; } // the app knows how to rescue a damaged board
+      return !!(s && ((s.settings && s.settings.onboarded) || (s.money && s.money.started) || (s.items || []).some(function (i) { return !i.sample; })));
+    } catch (e) { return false; }
+  }
+  if (!/[?&]home\b/.test(location.search) && hasBoard()) location.replace('app.html');
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='120' height='120' rx='27' fill='%230c3b2e'/%3E%3Cg transform='translate(18.7 101.8) scale(.95)'%3E%3Cg fill='none' stroke-width='12'%3E%3Cpath d='M72 -39A33 33 0 1 1 39 -72' stroke='%23f5f0e1'/%3E%3Cpath d='M39 -72A33 33 0 0 1 72 -39' transform='translate(9 -9)' stroke='%23b8f28c'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=49c6fed38d">
-</head>
-<body>
-<div class="app" id="app">
-  <nav class="rail" id="rail" aria-label="Primary"></nav>
-  <main class="main" id="main">
-    <header class="topbar" id="topbar"></header>
-    <section class="view" id="view" tabindex="-1" aria-live="polite"></section>
-  </main>
-  <aside class="inspector" id="inspector" aria-label="Item details"></aside>
-  <div class="inspector-backdrop" id="inspector-backdrop"></div>
-</div>
-
-<div class="palette-root" id="palette" hidden></div>
-<div class="modal-root" id="modal" hidden></div>
-<div class="toast-root" id="toast" aria-live="polite"></div>
-<input type="file" id="import-file" accept="application/json,.json" hidden>
-<input type="file" id="resume-file" accept=".docx,.txt,.md,.pdf" hidden>
-<input type="file" id="cover-file" accept="image/*" hidden>
-
-<script src="app.js?v=a1f74fe13d"></script>
-</body>
-</html>
+<link rel="preload" as="image" href="landing/hero.webp">
+<link rel="stylesheet" href="landing/landing.css?v=78cc17dfb7"></head><body>
+<canvas id="coin" width="640" height="640" aria-hidden="true"></canvas>
+<nav aria-label="Main"><a href="#top" aria-label="Outworth" style="display:flex"><svg class="logo" viewBox="-2 -88 497 92" role="img" aria-label="Outworth"><g fill="none" stroke-width="12"><path d="M72 -39A33 33 0 1 1 39 -72" stroke="currentColor"/><path d="M39 -72A33 33 0 0 1 72 -39" transform="translate(9 -9)" stroke="#b8f28c"/></g><g fill="none" stroke="currentColor" stroke-width="12" stroke-linejoin="miter" stroke-miterlimit="3"><path transform="translate(98 0)" d="M0 -52V-26a20 20 0 0 0 40 0V-52M40 -52V0"/><path transform="translate(173 0)" d="M0 -70V-21q0 15 15 15h8M-13 -46H21"/><path transform="translate(212 0)" d="M0 -52L14.5 -6L29 -47L43.5 -6L58 -52"/><path transform="translate(289 0)" d="M0 -26a20 20 0 1 0 40 0a20 20 0 1 0 -40 0"/><path transform="translate(354 0)" d="M0 0V-52M0 -24a22 22 0 0 1 23 -22"/><path transform="translate(403 0)" d="M0 -70V-21q0 15 15 15h8M-13 -46H21"/><path transform="translate(447 0)" d="M0 0V-78M0 -26a20 20 0 0 1 40 0V0"/></g></svg></a><span class="sp"></span><a class="lk" href="#product">The app</a><a class="lk" href="#try">Try it</a><a class="lk" href="#privacy">Privacy</a><a class="mine" href="app.html#open">Open my board</a><a class="go" href="app.html#start">Start free</a></nav>
+<main id="top">
+<section class="hero"><div class="stage"><img src="landing/hero.webp" alt="Max Worth, your guide, in a black suit and gold tie"><video id="hv" muted playsinline preload="auto" aria-hidden="true"></video></div><div class="flash"></div><canvas id="dust" aria-hidden="true"></canvas><i class="spot" data-spot></i>
+<div class="hc"><h1><span class="ln"><span>Outgrow</span></span><span class="ln"><span>your paycheck.</span></span></h1><p>Outworth looks at your money, your work and your life, then hands you the one move that matters next.</p><div class="act"><a class="cta" href="app.html#start"><span>Find my first move</span> <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h14M11 4l6 6-6 6"/></svg></a><a class="q" href="#try">Try it with your numbers</a></div></div>
+<div class="foot"><span>Free. About a minute. No account.</span><button id="calm" aria-pressed="false">Pause motion</button></div></section>
+<section class="say"><p data-words>Most money apps tell you where your money went. Outworth tells you what to do next.</p></section>
+<section class="prod" id="product"><div class="top"><h2>Your whole climb, on one&nbsp;board.</h2><i class="spot" data-spot></i></div>
+<div class="rig"><div class="lap"><div class="scr"><div class="view" data-l></div></div><div class="base"></div></div><div class="ph"><div class="view" data-p></div></div></div>
+<p class="now" aria-live="polite"></p><div class="tabs" role="tablist" aria-label="Screens"></div><p class="note">Real screens from the app, filled with example data.</p></section>
+<section class="calc" id="try"><div class="top"><div><h2>See what one move is&nbsp;worth.</h2><p>Drag the coins. This is the same kind of math Outworth runs on your own numbers.</p></div><i class="spot" data-spot></i></div>
+<div class="cg"><div><div class="f"><label for="bal">Card balance<output id="o-bal"></output></label><input id="bal" type="range" min="500" max="20000" step="100" value="4000"></div><div class="f"><label for="apr">Interest rate<output id="o-apr"></output></label><input id="apr" type="range" min="6" max="36" step=".5" value="27"></div><div class="f"><label for="pay">You pay each month<output id="o-pay"></output></label><input id="pay" type="range" min="25" max="800" step="5" value="120"></div><div class="f"><label for="add">What if you added<output id="o-add"></output></label><input id="add" type="range" min="10" max="500" step="10" value="120"></div></div>
+<div class="out"><div class="big" aria-live="polite"><div><b id="r1"></b><span id="s1"></span></div><div><b id="r2"></b><span id="s2"></span></div></div><svg id="plot" role="img" aria-label="Balance over time with and without the extra payment"></svg></div></div><p class="fine">An estimate that assumes a fixed rate, the same payment every month and no new spending on the card.</p></section>
+<section class="story" aria-label="Max's climb"><div class="pin"><div class="reel"></div><div class="txt"></div><div class="ring"><svg viewBox="0 0 168 168" fill="none" stroke-width="7"><circle cx="84" cy="84" r="74" stroke="#1d4a3a"/><circle id="arc" cx="84" cy="84" r="74" stroke="#b8f28c" stroke-linecap="round" pathLength="100" stroke-dasharray="0 200"/></svg><i class="spot" data-spot data-pin></i></div><p class="cap">Max’s story is imagined, not a promise. Yours starts with your own numbers.</p></div></section>
+<section class="priv" id="privacy"><i class="spot" data-spot></i><div><h2>Your numbers stay with&nbsp;you.</h2><dl><div><dt>No account</dt><dd>Open it and start. There is nothing to sign up for.</dd></div><div><dt>No bank login</dt><dd>You type rough numbers. Guesses are fine.</dd></div><div><dt>On your device</dt><dd>Your board is kept in this browser. Something is sent out only if you switch on an online feature.</dd></div><div><dt>Your own backup</dt><dd>Clearing the browser clears the board, so Outworth reminds you to save a copy.</dd></div></dl></div></section>
+<section class="faq"><h2>Fair questions</h2><div id="qa"></div></section>
+<section class="end"><video id="ev" muted playsinline preload="none" aria-hidden="true"></video><div class="ec"><i class="spot" data-spot></i><h2>Make your first&nbsp;move.</h2><p>What needs to change first?</p><div class="pick"><a href="app.html#money">My money</a><a href="app.html#work">My work</a><a href="app.html#life">My life</a></div></div></section>
+</main><footer><svg class="logo" viewBox="-2 -88 497 92" role="img" aria-label="Outworth"><g fill="none" stroke-width="12"><path d="M72 -39A33 33 0 1 1 39 -72" stroke="currentColor"/><path d="M39 -72A33 33 0 0 1 72 -39" transform="translate(9 -9)" stroke="#b8f28c"/></g><g fill="none" stroke="currentColor" stroke-width="12" stroke-linejoin="miter" stroke-miterlimit="3"><path transform="translate(98 0)" d="M0 -52V-26a20 20 0 0 0 40 0V-52M40 -52V0"/><path transform="translate(173 0)" d="M0 -70V-21q0 15 15 15h8M-13 -46H21"/><path transform="translate(212 0)" d="M0 -52L14.5 -6L29 -47L43.5 -6L58 -52"/><path transform="translate(289 0)" d="M0 -26a20 20 0 1 0 40 0a20 20 0 1 0 -40 0"/><path transform="translate(354 0)" d="M0 0V-52M0 -24a22 22 0 0 1 23 -22"/><path transform="translate(403 0)" d="M0 -70V-21q0 15 15 15h8M-13 -46H21"/><path transform="translate(447 0)" d="M0 0V-78M0 -26a20 20 0 0 1 40 0V0"/></g></svg><p>Outworth gives estimates from what you type. It isn’t financial advice.</p><span>A Henriquez Holdings creation</span></footer>
+<script src="landing/landing.js?v=912478a2ec"></script></body></html>

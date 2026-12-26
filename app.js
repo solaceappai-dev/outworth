@@ -3901,7 +3901,7 @@ function openHelp() {
   const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 5', 'Switch page'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
   openModal(`<div class="modal-head"><h2>Keyboard shortcuts</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
-    <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Run the quick start again</button></p></div>`);
+    <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Run the quick start again</button>, or <a class="link-btn" href="./?home">see the welcome page</a>.</p></div>`);
 }
 /* ---------- Backups: a restore point a day in this browser, and copies in a folder you choose ---------- */
 const BACKUP_DB = 'horizon.backups.v1', KEEP_DAYS = 14, KEEP_BEFORE = 4;
@@ -4147,6 +4147,10 @@ function renderWelcome() {
       <div class="qs-picks">${QS_PATHS.map((p) => `<button class="qs-pick" data-action="qs-path" data-path="${p.id}">${I[p.icon] || I.spark}<b>${p.name}</b><span>${p.sub}</span></button>`).join('')}</div>
       <p class="data-meta">Everything stays on this device. No account needed. <button class="link-btn" data-action="import">Restore a backup</button></p>`;
     foot = own ? '' : `<button class="btn btn-ghost" data-action="welcome-blank">Start empty</button><span class="grow"></span><button class="btn" data-action="welcome-samples">See examples</button>`;
+  } else if (w.step === 'open') {
+    title = 'No board in this browser yet';
+    body = `<p class="lead">A board stays in the browser where you made it. If yours is somewhere else, open it there, save a backup file, then restore it here.</p>`;
+    foot = `<button class="btn" data-action="welcome-back">Start a new board</button><span class="grow"></span><button class="btn btn-primary" data-action="import">Restore a backup</button>`;
   } else if (w.step === 'money') {
     const has = money().debts.some((d) => d.id !== w.v.debtId && Number(d.balance) > 0);
     title = 'A few rough numbers';
@@ -5299,6 +5303,12 @@ if (state.firstRun) { if (rescued !== 'blocked') save(true); delete state.firstR
 if (rescued) setTimeout(() => toast(rescued === 'kept' ? 'Your saved board could not be opened. A copy is kept safe in this browser. Open Data & backups to go back to an earlier day.' : 'Your saved board could not be opened. Close this tab without making changes, so nothing is saved over it.', { sticky: true }), 600);
 dayTurn();
 loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'ready' : 'unavailable'; if (covers.size) render(); }).finally(startBackups);
-if (!state.settings.onboarded) openWelcome();
+// The landing page opens the app at one of these doors. A door works once, and never reopens the quick start for someone who has a board.
+const door = location.hash.slice(1);
+if (['start', 'open', 'money', 'work', 'life'].includes(door)) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+if (!state.settings.onboarded) {
+  openWelcome();
+  if (QS_PATHS.some((p) => p.id === door)) qsPath(door); else if (door === 'open') { ui.welcome.step = 'open'; renderWelcome(); }
+}
 setTimeout(playMoments, 1100);
 })();
