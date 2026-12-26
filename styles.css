@@ -1361,3 +1361,20 @@ section.lg-note, div.lg-note { display: flex; align-items: center; justify-conte
 /* Why a date moved, and what to do about it. */
 .slip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px 16px; border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 10px; font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
 .slip p { flex: 1 1 280px; min-width: 0; } .slip b { color: var(--text); } .slip-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Quick start */
+.qs-picks { clear: both; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 4px 0 16px; }
+.qs-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 128px; padding: 18px; text-align: left; border: 1px solid var(--border-strong, var(--border)); border-radius: 14px; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, transform .15s; }
+.qs-pick:hover, .qs-row:hover { border-color: var(--accent); } .qs-pick:hover { transform: translateY(-2px); }
+.qs-pick svg { width: 22px; height: 22px; stroke: var(--accent); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.qs-pick b { font-family: var(--font-display); font-size: 20px; } .qs-pick span { color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
+.qs-grid { margin-bottom: 14px; } .qs-debt { padding-top: 14px; border-top: 1px solid var(--border); }
+.qs-list { display: grid; gap: 8px; margin-bottom: 18px; }
+.qs-row { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.qs-row b { font-weight: 600; } .qs-row svg { width: 16px; height: 16px; stroke: var(--muted); fill: none; stroke-width: 1.8; }
+.qs-job { display: flex; align-items: flex-end; gap: 10px; } .qs-job .mfield { flex: 1; }
+.qs-answer { display: flow-root; } .qs-max { width: 170px; height: 170px; } .qs-top { font-size: 15px; color: var(--text-2); margin: 0 0 6px; } .qs-top b { color: var(--text); }
+.qs-title { font-family: var(--font-display); font-size: 25px; line-height: 1.2; margin: 0 0 12px; } .qs-text { line-height: 1.5; } .qs-answer .bm-steps { clear: both; }
+@media (max-width: 720px) { .qs-picks { grid-template-columns: 1fr; gap: 10px; } .qs-pick { min-height: 0; display: grid; grid-template-columns: 26px 1fr; gap: 2px 12px; padding: 14px 16px; } .qs-pick svg { grid-row: span 2; margin-top: 3px; } .qs-max { width: 110px; height: 110px; } .qs-title { font-size: 21px; } }
+@media (prefers-reduced-motion: reduce) { .qs-pick, .qs-pick:hover { transition: none; transform: none; } }
+.qs-job .btn { min-height: 37px; } .qs .lg-err:empty { display: none; }

@@ -89,6 +89,7 @@ function quarterLabel(d = new Date()) { return `Q${Math.floor(d.getMonth() / 3) 
 
 /* ---------- Icons (inline, stroke-based) ---------- */
 const I = {
+  heart:   '<svg viewBox="0 0 24 24"><path d="M12 20s-7.500-4.600-9-9.200C1.900 7.300 4 4.500 7 4.500c2.100 0 3.900 1.200 5 3 1.100-1.800 2.900-3 5-3 3 0 5.100 2.800 4 6.300-1.500 4.600-9 9.200-9 9.200z"/></svg>',
   focus:   '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>',
   board:   '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg>',
   more:    '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>',
@@ -377,46 +378,46 @@ function sampleItems() {
   const d = (n) => new Date(Date.now() - n * DAY).toISOString();
   const future = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
   const S = (o) => blankItem({ sample: true, ...o });
-  const staff = S({ id: 'ex-staff', domain: 'career', title: 'Senior to Staff engineer', stage: 'committed', horizon: 'next', impact: 5, effort: 4,
-    why: 'Scope over a whole product area, and the leverage to shape how the team builds.',
-    nextAction: 'Draft a one-page promo narrative and get feedback from my manager', targetDate: future(260),
-    milestones: [{ id: 'm1', text: 'Lead one cross-team design review', done: true }, { id: 'm2', text: 'Own a quarterly roadmap item end to end', done: false }, { id: 'm3', text: 'Mentor two engineers through a launch', done: false }],
+  const staff = S({ id: 'ex-staff', domain: 'career', title: 'Get promoted to team lead', stage: 'committed', horizon: 'next', impact: 5, effort: 4,
+    why: 'More pay, steadier hours and a say in how the work gets done.',
+    nextAction: 'List three results from this year and show them to my manager', targetDate: future(260),
+    milestones: [{ id: 'm1', text: 'Run one project from start to finish', done: true }, { id: 'm2', text: 'Cover for the team lead for a week', done: false }, { id: 'm3', text: 'Train two new people', done: false }],
     tags: ['promotion'], createdAt: d(80), updatedAt: d(3) });
-  const infra = S({ id: 'ex-infra', domain: 'career', title: 'Move into a platform or infrastructure team', stage: 'exploring', horizon: 'later', impact: 4, effort: 3,
-    why: 'Deeper systems work and a stronger path toward principal-level scope.', nextAction: 'Coffee chat with two engineers on the platform team', createdAt: d(40), updatedAt: d(12) });
-  const em = S({ id: 'ex-em', domain: 'career', title: 'Try the engineering manager track', stage: 'spark', horizon: 'someday', impact: 3, effort: 4,
-    why: 'Keep the option open; decide after leading a project with real people responsibility.', createdAt: d(100), updatedAt: d(60) });
+  const infra = S({ id: 'ex-infra', domain: 'career', title: 'Move to a company that pays more', stage: 'exploring', horizon: 'later', impact: 4, effort: 3,
+    why: 'The same work pays noticeably more across town.', nextAction: 'Talk to two people who already work there', createdAt: d(40), updatedAt: d(12) });
+  const em = S({ id: 'ex-em', domain: 'career', title: 'Try managing people', stage: 'spark', horizon: 'someday', impact: 3, effort: 4,
+    why: 'Keep the option open, and decide after leading a small team.', createdAt: d(100), updatedAt: d(60) });
 
-  const sysdesign = S({ id: 'ex-sysdesign', domain: 'skill', title: 'System design depth', stage: 'building', horizon: 'now', impact: 5, effort: 3,
-    why: 'The gap most often named in Staff-level feedback.', nextAction: 'Write up the design of our queueing layer as a case study',
-    supports: ['ex-staff', 'ex-infra'], metric: { label: 'Case studies written', current: 2, target: 6 },
-    milestones: [{ id: 'm1', text: 'Finish Designing Data-Intensive Applications', done: true }, { id: 'm2', text: 'Present one internal tech talk', done: false }],
-    resources: [{ label: 'Google SRE workbook', url: 'https://sre.google/workbook/table-of-contents/' }], createdAt: d(70), updatedAt: d(1) });
-  const cloud = S({ id: 'ex-cloud', domain: 'skill', title: 'Cloud architecture certification', stage: 'committed', horizon: 'now', impact: 3, effort: 3,
-    why: 'Signals breadth for infra roles and sharpens consulting credibility.', nextAction: 'Book the exam date', targetDate: future(75),
-    supports: ['ex-infra', 'ex-consult'], metric: { label: 'Practice exam score', current: 68, target: 85 }, createdAt: d(30), updatedAt: d(9) });
+  const sysdesign = S({ id: 'ex-sysdesign', domain: 'skill', title: 'Get really good at spreadsheets', stage: 'building', horizon: 'now', impact: 5, effort: 3,
+    why: 'The skill every better paid job near me asks for.', nextAction: 'Turn our weekly rota into one clean sheet',
+    supports: ['ex-staff', 'ex-infra'], metric: { label: 'Real projects finished', current: 2, target: 6 },
+    milestones: [{ id: 'm1', text: 'Finish a free beginner course', done: true }, { id: 'm2', text: 'Teach one coworker what I learned', done: false }],
+    resources: [{ label: 'Free Excel lessons, GCFGlobal', url: 'https://edu.gcfglobal.org/en/excel/' }], createdAt: d(70), updatedAt: d(1) });
+  const cloud = S({ id: 'ex-cloud', domain: 'skill', title: 'Project management certificate', stage: 'committed', horizon: 'now', impact: 3, effort: 3,
+    why: 'Shows up in most team lead job posts, and helps with side work too.', nextAction: 'Book the exam date', targetDate: future(75),
+    supports: ['ex-infra', 'ex-consult'], metric: { label: 'Practice test score', current: 68, target: 85 }, createdAt: d(30), updatedAt: d(9) });
   const speaking = S({ id: 'ex-speak', domain: 'skill', title: 'Public speaking: two talks this year', stage: 'exploring', horizon: 'next', impact: 4, effort: 2,
-    why: 'Visibility compounds: promotions, consulting leads and an audience for anything I build.', nextAction: 'Submit a CFP to one regional conference',
+    why: 'Speaking up is how people get noticed for the next role.', nextAction: 'Offer to run one team meeting',
     supports: ['ex-staff', 'ex-newsletter'], metric: { label: 'Talks given', current: 0, target: 2 }, createdAt: d(25), updatedAt: d(25) });
 
-  const newsletter = S({ id: 'ex-newsletter', domain: 'income', title: 'Technical newsletter on distributed systems', stage: 'building', horizon: 'now', impact: 3, effort: 2,
-    why: 'Low-cost way to build an audience that every other stream can draw on.', nextAction: 'Publish issue 4: idempotency keys in practice',
+  const newsletter = S({ id: 'ex-newsletter', domain: 'income', title: 'Weekly newsletter on cooking for less', stage: 'building', horizon: 'now', impact: 3, effort: 2,
+    why: 'Costs almost nothing, and gives me people to sell to later.', nextAction: 'Publish issue 4: five dinners under $10',
     metric: { label: 'Subscribers', current: 140, target: 1000 }, milestones: [{ id: 'm1', text: 'First 100 subscribers', done: true }, { id: 'm2', text: 'First paid sponsor', done: false }],
     tags: ['audience'], createdAt: d(60), updatedAt: d(5) });
-  const consult = S({ id: 'ex-consult', domain: 'income', title: 'Fractional consulting, 5 hours a week', stage: 'exploring', horizon: 'next', impact: 4, effort: 3,
-    why: 'Highest hourly value of any stream; also sharpens judgment I bring back to my day job.', nextAction: 'Write a one-page offer and send to three former colleagues',
+  const consult = S({ id: 'ex-consult', domain: 'income', title: 'Bookkeeping for small shops, 5 hours a week', stage: 'exploring', horizon: 'next', impact: 4, effort: 3,
+    why: 'The best pay per hour of anything I could do on the side.', nextAction: 'Write a one-page offer and send it to three shop owners',
     metric: { label: 'Monthly revenue', current: 0, target: 3000 }, createdAt: d(45), updatedAt: d(30) });
   const course = S({ id: 'ex-course', domain: 'income', title: 'Short video course from the newsletter material', stage: 'spark', horizon: 'later', impact: 3, effort: 3,
-    why: 'Turns writing already done into a product that sells while I sleep.', createdAt: d(20), updatedAt: d(20) });
+    why: 'Turns writing I have already done into something I can sell.', createdAt: d(20), updatedAt: d(20) });
 
-  const devtool = S({ id: 'ex-devtool', domain: 'venture', title: 'Developer tool: local-first incident timelines', stage: 'exploring', horizon: 'next', impact: 5, effort: 5,
-    why: 'A pain I feel every on-call rotation, and no small team is serving it well.', nextAction: 'Interview five on-call engineers about how they reconstruct incidents',
-    milestones: [{ id: 'm1', text: 'Ten customer interviews', done: false }, { id: 'm2', text: 'Clickable prototype', done: false }, { id: 'm3', text: 'Three design partners', done: false }],
+  const devtool = S({ id: 'ex-devtool', domain: 'venture', title: 'Meal prep business for busy families', stage: 'exploring', horizon: 'next', impact: 5, effort: 5,
+    why: 'Every parent I know asks for this, and nobody nearby does it well.', nextAction: 'Ask five parents what they do for dinner on weeknights',
+    milestones: [{ id: 'm1', text: 'Ten customer interviews', done: false }, { id: 'm2', text: 'One test week for two families', done: false }, { id: 'm3', text: 'Three paying families', done: false }],
     metric: { label: 'Customer interviews', current: 3, target: 10 }, createdAt: d(35), updatedAt: d(2) });
-  const oss = S({ id: 'ex-oss', domain: 'venture', title: 'Open-source library with a sponsorship tier', stage: 'spark', horizon: 'later', impact: 3, effort: 4,
-    why: 'Reputation first, revenue second. Pairs well with the newsletter.', supports: ['ex-newsletter'], createdAt: d(15), updatedAt: d(15) });
-  const achieved = S({ id: 'ex-done', domain: 'skill', title: 'Ship a production service in Go', stage: 'achieved', horizon: 'now', impact: 3, effort: 3,
-    why: 'Broaden beyond the primary stack.', achievedAt: d(12), createdAt: d(140), updatedAt: d(12), supports: ['ex-infra'] });
+  const oss = S({ id: 'ex-oss', domain: 'venture', title: 'Recipe booklet I can sell online', stage: 'spark', horizon: 'later', impact: 3, effort: 4,
+    why: 'Make it once, sell it many times. Pairs well with the newsletter.', supports: ['ex-newsletter'], createdAt: d(15), updatedAt: d(15) });
+  const achieved = S({ id: 'ex-done', domain: 'skill', title: 'Finish a customer service course', stage: 'achieved', horizon: 'now', impact: 3, effort: 3,
+    why: 'A first step toward leading people.', achievedAt: d(12), createdAt: d(140), updatedAt: d(12), supports: ['ex-infra'] });
   return [staff, infra, em, sysdesign, cloud, speaking, newsletter, consult, course, devtool, oss, achieved];
 }
 
@@ -823,7 +824,7 @@ function samplesNotice() {
     <button class="btn btn-sm" data-action="clear-samples">Clear examples</button></div>`;
 }
 function emptyState(title, body, cta = true) {
-  return `<div class="empty"><div><h3>${title}</h3><p>${body}</p>${cta ? `<button class="btn btn-primary" data-action="new">${I.plus}Add your first ambition</button>` : ''}</div></div>`;
+  return `<div class="empty"><div><h3>${title}</h3><p>${body}</p>${cta === 'start' ? '<button class="btn btn-primary" data-action="welcome">Find my first move</button> <button class="btn" data-action="new">Add a goal myself</button>' : cta ? `<button class="btn btn-primary" data-action="new">${I.plus}Add your first ambition</button>` : ''}</div></div>`;
 }
 
 /* ---------- Board ---------- */
@@ -1150,7 +1151,7 @@ async function docxText(buf) {
   }
   throw bad();
 }
-const RS_FIELDS = [['role', 'Current role'], ['level', 'Level or title band'], ['years', 'Years of experience'], ['stack', 'Stack and strengths']];
+const RS_FIELDS = [['role', 'Current role'], ['level', 'Level or title band'], ['years', 'Years of experience'], ['stack', 'Skills and strengths']];
 function openResume() { ui.modal = 'resume'; ui.resume = { stage: 'pick', text: '', name: '', pdf: '', err: '', confirm: false, busy: false }; renderResume(); }
 function renderResume() {
   const r = ui.resume, key = state.settings.ai.key; if (!r) return;
@@ -1506,10 +1507,10 @@ function openProfile() {
       <p class="lead">A few facts about you sharpen both the board's own insights and anything Claude suggests. Your profile stays on this device until you press Ask Claude.</p>
       <button class="rs-open" data-action="resume">${I.spark}<span><b>Fill this in from a resume</b><small>Read on this device. You check it before anything is saved.</small></span>${I.arrow}</button>
       <div class="profile-grid">
-        ${f('role', 'Current role', 'Senior software engineer')}${f('level', 'Level or title band', 'L5 / Senior II')}
+        ${f('role', 'Current role', 'Shift supervisor, nurse, sales rep')}${f('level', 'Level, if your work has one', 'Senior, lead, grade 5')}
         ${f('years', 'Years of experience', '8')}${f('hours', 'Hours a week for this', '6')}
-        ${f('stack', 'Stack and strengths', 'TypeScript, distributed systems, mentoring', true)}
-        ${f('targets', 'Target roles or companies', 'Staff at a product company; infra teams', true)}
+        ${f('stack', 'Skills and strengths', 'Scheduling, customer service, Excel', true)}
+        ${f('targets', 'Target roles or companies', 'Store manager; a hospital near home', true)}
         ${f('constraints', 'Constraints', 'No relocation; two kids; mortgage', true)}
       </div>
       <p class="data-meta gap-link"><button class="link-btn" data-action="gaps">See my skill gaps</button> or <button class="link-btn" data-action="goto-ideas">side income ideas from my skills</button></p>
@@ -1792,7 +1793,7 @@ const payText1 = (p) => { const d = byId(money().debts, p.id), all = p.amount >=
 // Why this amount: the minimum the lender asks for plus the extra, and where the rest of the left over goes.
 function payWhy(p) {
   const d = byId(money().debts, p.id), min = Math.min(debtMin(d), Number(d.balance)), more = Math.round(p.amount - Math.ceil(min - 0.005)), s = planSplit(), rest = [s.save ? `${fmtMoney(s.save)} to savings` : '', s.free ? `${fmtMoney(s.free)} for you to keep` : ''].filter(Boolean);
-  const text = [more >= 1 && p.amount < Number(d.balance) - 0.005 ? `The ${fmtPay(min)} minimum plus ${fmtMoney(more)} extra.` : '', s.debt && s.debt <= s.left && rest.length ? `The other ${fmtMoney(s.left - s.debt)} left over: ${andList(rest)}.` : '', s.debt ? planWhy(s) : ''].filter(Boolean).join(' ');
+  const text = [more >= 1 && p.amount < Number(d.balance) - 0.005 ? `The ${fmtPay(min)} minimum plus ${fmtMoney(more)} extra.` : '', s.debt && s.debt <= s.left && rest.length ? s.save && s.free ? `The other ${fmtMoney(s.left - s.debt)} left over: ${andList(rest)}.` : `The other ${fmtMoney(s.left - s.debt)} left over ${s.save ? 'goes to savings' : 'is yours to keep'}.` : '', s.debt ? planWhy(s) : ''].filter(Boolean).join(' ');
   return text ? `<p class="one-why">${text}</p>` : '';
 }
 const monthsOut = (n) => { const d = new Date(); return dayISO(new Date(d.getFullYear(), d.getMonth() + n + 1, 0)); };
@@ -2002,7 +2003,7 @@ function renderFocus() {
   const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
   const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it);
 
-  if (!state.items.length && !moneyReady() && !lifeNow().pick) return emptyState('Start with one ambition', 'This page shows what you have committed to this week, what is in motion and what needs a look. It fills in as you add items.');
+  if (!state.items.length && !moneyReady() && !lifeNow().pick) return emptyState('Start with one question', 'Answer it and this page shows your first move.', 'start');
   if (ui.query.trim()) {
     const hits = sortItems(state.items.filter((it) => matches(it, ui.query)));
     return `<section><div class="section-head"><h3>Results</h3><span class="hint">${plural(hits.length, 'match', 'matches')} for "${esc(ui.query)}"</span></div>
@@ -3508,7 +3509,7 @@ function goalMoney(text, job) {
 const effortFor = (days) => (days <= 10 ? 1 : days <= 45 ? 2 : days <= 135 ? 3 : days <= 300 ? 4 : 5);
 const horizonFor = (days) => (days <= 90 ? 'now' : days <= 200 ? 'next' : 'later');
 function workOut(it, c) {
-  const auto = c.auto, title = String(it.title).trim().toLowerCase(), hit = GOALS.find((g) => g.re.test(title));
+  const auto = c.auto, title = String(it.title).trim().toLowerCase(), hit = GOALS.find((g) => (/^get a job as\b/.test(title) ? g.id === 'job' : g.re.test(title)));
   const domain = auto.includes('domain') && hit ? hit.domain : it.domain, earns = (d) => d === 'income' || d === 'venture';
   const kind = hit && (hit.domain === domain || (earns(hit.domain) && earns(domain))) ? hit : GOAL_DEFAULT[domain] || GOAL_DEFAULT.career;
   const hours = c.hours > 0 ? c.hours : 5, days = kind.h ? Math.ceil((kind.h / hours) * 7) : kind.d;
@@ -3716,7 +3717,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.data, t: 'Import backup', run: () => $('#import-file').click() },
     ...(hasSamples() ? [{ group: 'Actions', icon: I.x, t: 'Clear example items', run: clearSamples }] : []),
     { group: 'Actions', icon: I.help, t: 'Keyboard shortcuts', sub: '?', run: openHelp },
-    { group: 'Actions', icon: I.spark, t: 'Show the welcome tour again', run: () => openWelcome(0) },
+    { group: 'Actions', icon: I.spark, t: 'Run the quick start again', run: () => openWelcome() },
     { group: 'Actions', icon: I.user, t: 'Profile & Claude settings', run: openProfile },
     { group: 'Actions', icon: I.user, t: 'Fill in my profile from a resume', run: openResume },
     { group: 'Actions', icon: I.spark, t: 'See my skill gaps', run: openGaps },
@@ -3804,7 +3805,7 @@ function openHelp() {
   const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 5', 'Switch page'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
   openModal(`<div class="modal-head"><h2>Keyboard shortcuts</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
-    <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Show the welcome tour again</button></p></div>`);
+    <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Run the quick start again</button></p></div>`);
 }
 /* ---------- Backups: a restore point a day in this browser, and copies in a folder you choose ---------- */
 const BACKUP_DB = 'horizon.backups.v1', KEEP_DAYS = 14, KEEP_BEFORE = 4;
@@ -4006,7 +4007,7 @@ function openData() {
     </div>`);
 }
 
-/* ---------- Onboarding: a three-step welcome, then a self-checking list on Focus ---------- */
+/* ---------- Onboarding: the quick start, then a self-checking list on Today ---------- */
 // Max Worth, the mascot. Decoration only, so he is hidden from screen readers. `shot` frames the still picture: whole, face or coin.
 // `clip` (1 to 7) plays an animated clip once, rests on its last frame, and plays again on a click. Reduced motion gets the
 // still picture, and so does a missing clip.
@@ -4027,43 +4028,120 @@ document.addEventListener('playing', (e) => { const box = e.target.closest?.('.p
 ['pause', 'ended'].forEach((k) => document.addEventListener(k, (e) => { const v = e.target; if (v.isConnected && v.paused) v.closest?.('.page-max')?.classList.remove('on'); }, true));
 // On the best move card the clip rests on its last frame, then goes again, until you click it.
 document.addEventListener('ended', (e) => { const v = e.target; if (!v.closest?.('.bm-max')) return; setTimeout(() => { if (!v.isConnected || v.dataset.hold) return; v.classList.add('swap'); setTimeout(() => { v.currentTime = 0; v.classList.remove('swap'); v.play().catch(() => {}); }, 260); }, 3500); }, true);
-function openWelcome(step = 0) {
-  ui.modal = 'welcome'; ui.welcome = { step };
-  renderWelcome();
-}
+/* ---------- Quick start: one question, then one useful answer ---------- */
+const QS_PATHS = [
+  { id: 'money', name: 'Money', sub: 'Pay off debt, save, or get some breathing room', icon: 'money' },
+  { id: 'work', name: 'Work', sub: 'Better pay, a new job, or a way back in', icon: 'job' },
+  { id: 'life', name: 'Life', sub: 'More time, less stress, better days', icon: 'heart' },
+];
+const QS_WORK = ['Get a better paying job', 'Ask for a raise', 'Get promoted', 'Find a job'];
+// Used only when someone does not know their card's rate, and always said out loud.
+const QS_CARD_RATE = 24;
+const CARE_LINE = 'Need help with food, rent or bills right now? In the US and Canada you can call 211. It is free and confidential.';
+function openWelcome() { ui.modal = 'welcome'; ui.welcome = { step: 'ask', v: {} }; renderWelcome(); }
+const qsBack = '<button class="btn" data-action="welcome-back">Back</button><span class="grow"></span>';
+const qsField = (k, label, hint = '', ph = '') => `<label class="mfield"><span>${label}</span><input class="input qs-in" data-qs="${k}" ${k === 'job' ? 'maxlength="60"' : 'inputmode="decimal"'} autocomplete="off" value="${esc(ui.welcome.v[k] ?? '')}" placeholder="${ph}" ${hint ? `aria-describedby="qs-${k}-hint"` : ''}>${hint ? `<small id="qs-${k}-hint">${hint}</small>` : ''}</label>`;
 function renderWelcome() {
-  const step = ui.welcome.step;
-  const s = state.settings;
-  let body = '', foot = '';
-  if (step === 0) {
-    body = `${mascot('mascot-hero', '', 1)}<p class="mascot-line">I’m <em>Max Worth.</em> You bring the ambition. I’ll keep the score.</p><p class="lead">Keep the moves you are weighing, the skills that unlock them, the income you could build and the companies you might start, all on one board. It stays on this device.</p>
-      <div class="welcome-domains">${DOMAINS.map((d) => `<div class="welcome-domain" style="--c:${d.color}"><span class="dot"></span><b>${d.name}</b><span>${d.sub}</span></div>`).join('')}</div>
-      ${hasSamples() ? '<p class="data-meta">Start with a few example items to see how the views read, or begin with an empty board. Examples are marked and clear in one click.</p>' : !state.items.length ? '<p class="data-meta">Start with a few example items to see how the views read, or begin with an empty board.</p>' : ''}`;
-    foot = hasSamples()
-      ? `<button class="btn" data-action="welcome-blank">Start blank</button><span class="grow"></span><button class="btn btn-primary" data-action="welcome-next">Start with examples</button>`
-      : !state.items.length
-        ? `<button class="btn" data-action="welcome-next">Start blank</button><span class="grow"></span><button class="btn btn-primary" data-action="welcome-samples">Start with examples</button>`
-        : `<span class="grow"></span><button class="btn btn-primary" data-action="welcome-next">Continue</button>`;
-  } else if (step === 1) {
-    body = `${mascot('mascot-hero', 'face', 2)}<p class="mascot-line">Look me in the eye. <em>Where are you in three years?</em></p><p class="lead">Write the one sentence everything on this board serves. It sits on your Today page and you can change it any time.</p>
-      <div class="welcome-write"><textarea id="w-northstar" class="textarea welcome-input" rows="2" placeholder="In three years, I want to be…">${esc(s.northStar)}</textarea></div>
-      <p class="data-meta">Examples: "Staff engineer at a company whose product I use, with a side business paying the mortgage." · "Running my own developer tools company by 2029."</p>`;
-    foot = `<button class="btn btn-ghost" data-action="welcome-next">Skip for now</button><span class="grow"></span><button class="btn btn-primary" data-action="welcome-save-northstar">Continue</button>`;
+  const w = ui.welcome, s = state.settings, close = s.onboarded ? `<button class="icon-btn" data-action="close-modal">${I.x}</button>` : '';
+  let title = '', body = '', foot = '';
+  if (w.step === 'ask') {
+    const own = state.items.some((it) => !it.sample) || moneyReady();
+    title = 'What needs to change first?';
+    body = `${mascot('mascot-hero qs-max', '', 1)}<p class="mascot-line">I’m <em>Max Worth.</em> Pick one and I’ll find your first move.</p><p class="lead">It takes about a minute. The other two can wait.</p>
+      <div class="qs-picks">${QS_PATHS.map((p) => `<button class="qs-pick" data-action="qs-path" data-path="${p.id}">${I[p.icon] || I.spark}<b>${p.name}</b><span>${p.sub}</span></button>`).join('')}</div>
+      <p class="data-meta">Everything stays on this device. No account needed. <button class="link-btn" data-action="import">Restore a backup</button></p>`;
+    foot = own ? '' : `<button class="btn btn-ghost" data-action="welcome-blank">Start empty</button><span class="grow"></span><button class="btn" data-action="welcome-samples">See examples</button>`;
+  } else if (w.step === 'money') {
+    const has = money().debts.some((d) => d.id !== w.v.debtId && Number(d.balance) > 0);
+    title = 'A few rough numbers';
+    body = `<p class="lead">Guesses are fine. You can fix them any time.</p><div class="mgrid qs-grid">
+        ${qsField('pay', 'Take-home pay a month', 'What lands in your account. No pay right now? Enter 0.')}
+        ${qsField('spend', 'Spending a month', 'Rent, food, transport, phone, fun. Leave out debt payments.')}
+        ${qsField('cash', 'Savings you can reach', 'Nothing saved? Leave it empty.')}</div>
+      ${has ? '<p class="data-meta">Your debts are already in Money, so they are counted.</p>' : `<div class="mgrid qs-grid qs-debt">
+        ${qsField('owe', 'Your most expensive debt', 'What you still owe on it. None? Leave it empty.')}
+        <label class="mfield"><span>What kind</span><select class="select" data-qs="kind">${DEBT_TYPES.map((t) => `<option value="${t.id}" ${(w.v.kind || 'card') === t.id ? 'selected' : ''}>${t.name}</option>`).join('')}</select></label>
+        ${qsField('rate', 'Its interest rate, %', 'Not sure? Leave it empty.')}</div>`}
+      <p class="lg-err" id="qs-error" role="alert"></p>`;
+    foot = `${qsBack}<button class="btn btn-primary qs-go" data-action="qs-money">Show my first move</button>`;
+  } else if (w.step === 'work') {
+    title = 'What would help most?';
+    body = `<div class="qs-list">${QS_WORK.map((t) => `<button class="qs-row" data-action="qs-work" data-title="${t}"><b>${t}</b>${I.arrow}</button>`).join('')}</div>
+      <div class="qs-job">${qsField('job', 'Or name the job you want', '', 'Nurse, electrician, team lead')}<button class="btn qs-go" data-action="qs-job">Use this</button></div><p class="lg-err" id="qs-error" role="alert"></p>
+      <p class="data-meta">Have a resume? <button class="link-btn" data-action="welcome-resume">Read it to fill in your skills</button>. It stays on this device.</p>`;
+    foot = qsBack;
+  } else if (w.step === 'life') {
+    title = 'How was this week?';
+    body = `<p class="lead">Three taps. No wrong answers.</p>${lifeAskHTML()}<p class="lg-err" id="qs-error" role="alert"></p>`;
+    foot = `${qsBack}<button class="btn btn-primary" data-action="qs-life">Show my first move</button>`;
   } else {
-    body = `${mascot('mascot-hero', 'coin', 3)}<p class="mascot-line">Nobody starts rich. <em>Everybody starts somewhere.</em></p><p class="lead">Three habits make the board work.</p>
-      <div class="welcome-tips">
-        <div class="welcome-tip">${I.plus}<b>Capture fast</b><span>Press <kbd>N</kbd> for a new item or <kbd>Ctrl K</kbd> for the palette. One line is enough; details can wait.</span></div>
-        <div class="welcome-tip">${I.arrow}<b>One next action</b><span>Every item carries the single concrete step that moves it. Tick it off from Today and set the next.</span></div>
-        <div class="welcome-tip">${I.review}<b>Weekly review</b><span>Press <kbd>R</kbd>. Four steps, five minutes: wins, sweep, pick three, note a lesson.</span></div>
-      </div>
-      <p class="data-meta">A short getting-started list on Today ticks itself off as you go. Press <kbd>?</kbd> any time for shortcuts. <button class="link-btn" data-action="welcome-resume">Have a resume? Use it to fill in your profile.</button></p>`;
-    foot = `<button class="btn" data-action="welcome-back">Back</button><span class="grow"></span><button class="btn btn-primary" data-action="welcome-finish">${I.check}Open my board</button>`;
+    const a = w.answer = qsAnswer();
+    title = 'Your first move';
+    body = `${mascot('mascot-hero qs-max', '', a.clip)}${a.top ? `<p class="qs-top">${a.top}</p>` : ''}<h3 class="qs-title">${esc(a.title)}</h3>
+      ${a.gains ? `<div class="bm-gains">${a.gains}</div>` : a.big ? `<p class="bm-big">${a.big}</p>` : ''}${a.text ? `<p class="qs-text">${a.text}</p>` : ''}
+      ${a.steps ? `<ol class="bm-steps">${a.steps.map((t, i) => `<li><i>${i + 1}</i><span>${esc(t)}</span><small>${i ? '' : 'First'}</small></li>`).join('')}</ol>` : ''}
+      ${a.notes.map((n) => `<p class="data-meta">${n}</p>`).join('')}`;
+    foot = `${qsBack}${a.go ? `<button class="btn btn-ghost" data-action="welcome-finish">Not this one</button><button class="btn btn-primary" data-action="qs-setup">Set it up</button>` : '<button class="btn btn-primary" data-action="welcome-finish">Open Today</button>'}`;
   }
-  const titles = ['Welcome to Outworth', 'Your north star', 'Your first move'];
-  openModal(`<div class="modal-head"><h2>${titles[step]}</h2><span class="step-of">${step + 1} of 3</span><span class="topbar-grow"></span><div class="steps">${[0, 1, 2].map((i) => `<i class="${i <= step ? 'done' : ''}"></i>`).join('')}</div></div>
-    <div class="modal-body">${body}</div><div class="modal-foot">${foot}</div>`);
-  const ta = $('#w-northstar'); if (ta) { autosize(ta); ta.focus(); }
+  openModal(`<div class="modal-head"><h2>${title}</h2><span class="topbar-grow"></span>${close}</div><div class="modal-body qs qs-${w.step}">${body}</div>${foot ? `<div class="modal-foot">${foot}</div>` : ''}`);
+  if (w.step === 'money' && matchMedia('(pointer: fine)').matches) $('#modal .qs-in')?.focus();
 }
+const qsSteps = (title) => { const it = blankItem({ domain: 'career', title }); it.auto = AUTO.filter((k) => k !== 'domain'); return goalOf(it, it.auto, true).kind.steps; };
+// What the app says back. `go` puts it on the board.
+function qsAnswer() {
+  const w = ui.welcome, notes = [];
+  if (w.path === 'work') return { clip: 3, title: w.title, text: 'Three small steps, in order. Today shows you one at a time.', steps: qsSteps(w.title), notes, go: () => qsGoal(w.title) };
+  if (w.path === 'life') {
+    const { pick, treat } = lifeNow(), m = pick || treat;
+    if (!m) return { clip: 1, title: 'Keep doing what you are doing', text: lifeGoals().length ? 'You already have a Life goal going. It is on the Life page.' : 'This week looks good. Come back next week and see if it holds.', notes };
+    return { clip: 1, top: esc(m.kind), title: m.title, big: m.big, text: m.text, steps: m.steps, notes, go: () => setUpMove(m.id) };
+  }
+  const f = facts();
+  if (w.v.guess) notes.push(`I used ${QS_CARD_RATE}% as a stand-in for your card’s rate. Put the real one in Money when you have it.`);
+  if (f.pay <= 0 && f.left <= 0) return { clip: 2, top: `You need about <b>${fmtMoney(f.essentials + f.mins)}</b> a month to cover the basics.`, title: 'First, money coming in', text: 'Everything else gets easier after that.', steps: qsSteps('Find a job'), notes: [...notes, CARE_LINE], go: () => qsGoal('Find a job') };
+  const m = movesNow().find((x) => x.id !== 'know'), left = f.left > 0 ? `You have about <b>${fmtMoney(f.left)}</b> left each month${f.mins ? ' after spending and minimum payments' : ''}.` : '';
+  if (f.left < 0) notes.push(CARE_LINE);
+  notes.push('An estimate from what you typed, not a promise.');
+  if (!m) return { clip: 1, top: left, title: 'You are in good shape', text: 'Open Today to see what is next.', notes };
+  return { clip: m.id === 'debt' && !cardsOnly() ? 1 : MOVE_CLIP[m.id] || 1, top: left, title: m.title, gains: m.slide ? gainsHTML(m, slideOf(m.id).value) : '', big: m.big, text: m.slide ? slideText(m, slideOf(m.id).value) : m.text, notes, go: () => setUpMove(m.id) };
+}
+// A work goal, filled in the same way as one typed on the board.
+function qsGoal(title) {
+  commit(() => {
+    const it = blankItem({ domain: 'career', title }); it.auto = AUTO.filter((k) => k !== 'domain'); fillItem(it, true); it.stage = 'building'; it.auto = it.auto.filter((k) => k !== 'stage');
+    state.items.unshift(it); touch(it); log('created', it); ui.planOf = it.id; ui.planUndo = { extraDebt: money().extraDebt, item: '', made: true, before: null, id: it.id };
+  }, { immediate: true });
+}
+const qsFail = (why, k) => { const e = $('#qs-error'); if (e) e.textContent = why; $(`#modal [data-qs="${k}"]`)?.focus(); };
+function qsMoney() {
+  const v = ui.welcome.v, n = {}, ask = { pay: 'your take-home pay', spend: 'what you spend a month', cash: 'your savings', owe: 'what you owe', rate: 'the interest rate' };
+  for (const k of Object.keys(ask)) { n[k] = parseAmount(v[k], k === 'rate'); if (n[k] === null) return qsFail(`I could not read ${ask[k]}. Use a number, like ${k === 'rate' ? '24' : '2400'}.`, k); }
+  if (n.pay === '') return qsFail('Add your take-home pay. Zero is fine.', 'pay');
+  if (!n.spend) return qsFail('Add what you spend a month. A guess is fine.', 'spend');
+  if (n.rate > 100) return qsFail('That rate looks too high. Check your statement, or leave it empty.', 'rate');
+  const m = money(), kind = v.kind || 'card', guess = n.owe > 0 && n.rate === '' && kind === 'card';
+  commit(() => {
+    // Going back and forth changes the same debt, never adds a second one.
+    let d = byId(m.debts, v.debtId); if (d && !(n.owe > 0)) { m.debts = m.debts.filter((x) => x !== d); v.debtId = ''; d = null; }
+    if (n.owe > 0) { if (!d) { d = { id: uid(), name: '', type: 'card', balance: '', rate: '', min: '', term: '' }; m.debts.push(d); v.debtId = d.id; } Object.assign(d, { name: DEBT_TYPES.find((t) => t.id === kind).name, type: kind, balance: n.owe, rate: guess ? QS_CARD_RATE : n.rate }); }
+    v.guess = guess; m.pay = n.pay; { const x = v.extras ? Number(m.extras) || 0 : 0; m.essentials = n.spend > x ? n.spend - x : n.spend; if (x && n.spend <= x) m.extras = ''; } if (n.cash !== '' || m.cash === '') m.cash = n.cash || 0; m.started = true; snapshotMoney();
+  }, { immediate: true });
+  ui.welcome.step = 'answer'; renderWelcome();
+}
+function qsPath(path) {
+  const w = ui.welcome, m = money(); if (hasSamples()) clearSamples(true);
+  w.path = w.step = path;
+  // Someone who already has numbers sees them, not empty boxes. Extras are part of spending here.
+  if (path === 'money' && !w.v.seen && moneyReady()) Object.assign(w.v, { pay: plainNum(m.pay), spend: plainNum((Number(m.essentials) || 0) + (Number(m.extras) || 0)), cash: m.cash === '' ? '' : plainNum(m.cash), extras: Number(m.extras) > 0 });
+  w.v.seen = true; renderWelcome();
+}
+function qsSetup() {
+  const go = ui.welcome.answer?.go; if (!go) return finishWelcome();
+  state.settings.onboarded = true; closeModal(); ui.view = 'focus'; go(); render();
+  $('#view').scrollTop = 0; $('.bms .btn-primary')?.focus({ preventScroll: true });
+}
+document.addEventListener('input', (e) => { const k = e.target.dataset?.qs; if (!k || !ui.welcome) return; ui.welcome.v[k] = e.target.value; const x = $('#qs-error'); if (x) x.textContent = ''; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('qs-in')) { e.preventDefault(); $('#modal .qs-go')?.click(); } });
 function finishWelcome() {
   commit(() => { state.settings.onboarded = true; }, { immediate: true });
   closeModal(); switchView('focus');
@@ -4072,10 +4150,9 @@ function finishWelcome() {
 function checklistItems() {
   const own = state.items.filter((it) => !it.sample && !it.id.startsWith('ex-'));
   return [
-    { id: 'northstar', text: 'Write your north star', done: !!state.settings.northStar, action: 'edit-northstar' },
-    { id: 'item', text: 'Add an ambition of your own', done: own.length > 0, action: 'new' },
+    { id: 'northstar', text: 'Write where you want to be in three years', done: !!state.settings.northStar, action: 'edit-northstar' },
+    { id: 'item', text: 'Add a goal of your own', done: own.length > 0, action: 'new' },
     { id: 'next', text: 'Give it a next action', done: own.some((it) => it.nextAction), action: 'checklist-next' },
-    { id: 'link', text: 'Link a skill to the move it supports', done: own.some((it) => it.supports.length || supportedBy(it.id).some((o) => own.includes(o))), action: 'checklist-link' },
     { id: 'money', text: 'See where your money stands', done: moneyReady(), action: 'goto-money' },
     { id: 'review', text: 'Run your first weekly review', done: !!state.settings.lastReviewAt, action: 'review' },
   ];
@@ -4734,10 +4811,9 @@ document.addEventListener('click', (e) => {
       case 'theme': return toggleTheme();
       case 'data': return openData();
       case 'help': return openHelp();
-      case 'welcome': return openWelcome(0);
+      case 'welcome': return openWelcome();
       case 'profile': return openProfile();
       case 'resume': return openResume();
-      case 'welcome-resume': finishWelcome(); return openResume();
       case 'resume-back': ui.resume = null; return openProfile();
       case 'resume-pick': return $('#resume-file').click();
       case 'resume-read': if (ui.resume?.text.trim()) reviewResume(parseResume(ui.resume.text, todayStr()), 'laptop'); return;
@@ -4894,11 +4970,16 @@ document.addEventListener('click', (e) => {
       case 'pay-log': return savePayAsk();
       case 'pay-none': { const was = money().askedAt; commit(() => { money().askedAt = todayStr(); ui.quick = null; }, { immediate: true }); toast('I will ask again in a week.', { action: 'Undo', onAction: () => commit(() => { money().askedAt = was; }, { immediate: true }) }); return; }
       case 'review-finish': return finishReview();
-      case 'welcome-next': ui.welcome.step++; return renderWelcome();
-      case 'welcome-back': ui.welcome.step--; return renderWelcome();
-      case 'welcome-blank': clearSamples(true); ui.welcome.step++; return renderWelcome();
-      case 'welcome-samples': commit(() => { state.items = [...state.items, ...sampleItems()]; }, { immediate: true, render: false }); ui.welcome.step++; return renderWelcome();
-      case 'welcome-save-northstar': { const v = $('#w-northstar')?.value.trim() || ''; commit(() => { state.settings.northStar = v; }, { render: false }); ui.welcome.step++; return renderWelcome(); }
+      case 'welcome-back': ui.welcome.step = ui.welcome.step === 'answer' ? ui.welcome.path : 'ask'; return renderWelcome();
+      case 'welcome-blank': clearSamples(true); return finishWelcome();
+      case 'welcome-samples': if (!hasSamples()) commit(() => { state.items = [...state.items, ...sampleItems()]; }, { immediate: true, render: false }); return finishWelcome();
+      case 'welcome-resume': finishWelcome(); return openResume();
+      case 'qs-path': return qsPath(actEl.dataset.path);
+      case 'qs-money': return qsMoney();
+      case 'qs-work': ui.welcome.title = actEl.dataset.title; ui.welcome.step = 'answer'; return renderWelcome();
+      case 'qs-job': { const v = String(ui.welcome.v.job || '').trim().replace(/^(an?|the)\s+/i, '').replace(/\s+/g, ' '); if (!v) return qsFail('Type a job, or tap one of the choices above.', 'job'); ui.welcome.title = `Get a job as ${/^[aeiou]/i.test(v) ? 'an' : 'a'} ${v}`; ui.welcome.step = 'answer'; return renderWelcome(); }
+      case 'qs-life': if (!lifeFull(lifeEntry())) return qsFail('Tap an answer for each of the three.', ''); ui.welcome.step = 'answer'; return renderWelcome();
+      case 'qs-setup': return qsSetup();
       case 'welcome-finish': return finishWelcome();
       case 'dismiss-checklist': return commit(() => { state.settings.checklistDismissed = true; });
       case 'checklist-next': { const isOwn = (o) => !o.sample && !o.id.startsWith('ex-'); const it = state.items.find((o) => isOwn(o) && !o.nextAction) || state.items.find(isOwn); if (it) { openItem(it.id); $('#f-next')?.focus(); } else createItem(); return; }
@@ -5118,6 +5199,6 @@ if (state.firstRun) { if (rescued !== 'blocked') save(true); delete state.firstR
 if (rescued) setTimeout(() => toast(rescued === 'kept' ? 'Your saved board could not be opened. A copy is kept safe in this browser. Open Data & backups to go back to an earlier day.' : 'Your saved board could not be opened. Close this tab without making changes, so nothing is saved over it.', { sticky: true }), 600);
 dayTurn();
 loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'ready' : 'unavailable'; if (covers.size) render(); }).finally(startBackups);
-if (!state.settings.onboarded) openWelcome(0);
+if (!state.settings.onboarded) openWelcome();
 setTimeout(playMoments, 1100);
 })();
