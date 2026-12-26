@@ -1413,3 +1413,22 @@ section.lg-note, div.lg-note { display: flex; align-items: center; justify-conte
 .winc .win-in > :first-child { margin-top: 0; padding-top: 0; }
 .modal-head .topbar-grow { display: block; flex: 1; }
 .win-acts { display: flex; gap: 18px; }
+/* ---------- Reminders and welcome back ---------- */
+.calm .overdue, .calm .due-soon { color: inherit !important; }
+.rm section { padding: 14px 0; border-top: 1px solid var(--border); } .rm h3 { font-size: 15px; margin-bottom: 8px; }
+.rm .inline-note { margin: 0 0 10px; }
+.rm-via { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 14px 0; font-size: 13px; font-weight: 500; } .rm-via .seg-wide { flex: 1 1 260px; }
+.rm-set { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; } .rm-set .select, .rm-set .input { width: 100%; }
+.rm-due { display: grid; gap: 6px; } .rm-due label { display: flex; align-items: center; gap: 12px; font-size: 13.5px; } .rm-due label span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-due .select { width: 112px; }
+.rm-row { display: flex; align-items: center; gap: 14px; margin-top: 10px; padding: 11px 14px; border-radius: 10px; background: var(--surface-2); } .rm-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-row b { display: block; font-size: 14px; } .rm-row span { font-size: 13px; color: var(--text-2); }
+.rm-row small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--accent); } .rm-row small.warn { color: var(--warn); } .rm-row small svg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
+.rm-row .btn { flex: none; text-decoration: none; } .rm-all { margin-top: 10px; }
+.rm-names { display: flex; gap: 10px; margin-top: 12px; font-size: 13.5px; cursor: pointer; } .rm-names input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); } .rm-names small { display: block; font-size: 12.5px; color: var(--muted); }
+.rm-gone { display: grid; gap: 8px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 10px; font-size: 13.5px; } .rm-gone div { display: flex; align-items: center; gap: 12px; } .rm-gone span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .rm-gone .btn { flex: none; }
+.back-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; } .back-top h2 { font-size: 26px; line-height: 1.2; } .back-top span { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.back .back-lead { margin-top: 6px; } .back .back-ask { margin: 22px 0 0; font-size: 21px; line-height: 1.35; color: var(--text); text-wrap: balance; overflow-wrap: anywhere; outline: none; } .back .back-ask b { color: var(--accent); }
+.back-edit { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 16px; } .back-edit .mfield { flex: 1 1 130px; max-width: 240px; } .back-edit .input, .back-edit .btn { height: 40px; } .back-edit .input { width: 100%; }
+.back-skip { margin-top: 20px; } .back .link-btn.back-skip { color: var(--muted); font-size: 13px; }
+.back-done { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); outline: none; } .back-done p { flex: 1 1 240px; min-width: 0; margin: 0; font-size: 14px; color: var(--text-2); } .back-done p b { color: var(--text); }
+.back-ok { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--bg); } .back-ok svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: no-preference) { .back .back-ask { animation: back-in 0.35s ease-out; } .back-ok { animation: back-ok 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); } @keyframes back-in { from { opacity: 0; transform: translateY(8px); } } @keyframes back-ok { from { transform: scale(0.4); } } }

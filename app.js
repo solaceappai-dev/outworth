@@ -80,7 +80,7 @@ function fmtDate(dateStr) {
 function fmtDue(dateStr) {
   const n = daysUntil(dateStr);
   if (n === null) return '';
-  if (n < 0) return `${Math.abs(n)}d overdue`;
+  if (n < 0) return calm() ? fmtDate(dateStr) : `${Math.abs(n)}d overdue`;
   if (n === 0) return 'due today';
   if (n <= 14) return `in ${n}d`;
   return fmtDate(dateStr);
@@ -96,6 +96,7 @@ const I = {
   more:    '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>',
   roadmap: '<svg viewBox="0 0 24 24"><path d="M3 7h8M3 12h13M3 17h6"/><circle cx="18" cy="7" r="2"/><circle cx="20" cy="12" r="1.5"/><circle cx="14" cy="17" r="2"/></svg>',
   money:   '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M15.5 14.5h2"/></svg>',
+  bell:    '<svg viewBox="0 0 24 24"><rect x="3.500" y="5.500" width="17" height="15" rx="2"/><path d="M3.500 10h17M8 3.500v4M16 3.500v4M12 12.500v5M9.500 15h5"/></svg>',
   review:  '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/><path d="M9 12l2 2 4-4"/></svg>',
   theme:   '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>',
   data:    '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
@@ -192,6 +193,7 @@ function cleanMoney(raw) {
   m.debts = m.debts.map((d) => ({ name: '', balance: '', rate: '', min: '', term: '', ...d, type: kind(d), id: /^[\w-]+$/.test(d.id || '') ? d.id : uid() }));
   // The last balance above zero, so reaching zero can be told apart from starting there.
   m.debts.forEach((d) => { d.was = Number(d.was) > 0 ? Number(d.was) : Number(d.balance) > 0 ? Number(d.balance) : ''; });
+  m.debts.forEach((d) => { const n = Number(d.due); if (Number.isInteger(n) && n >= 1 && n <= 31) d.due = n; else delete d.due; });
   m.assets = m.assets.map(cleanAsset); m.market = cleanMarket(m.market);
   if (!/^[A-Z]{3}$/.test(m.currency)) m.currency = 'USD';
   if (![1, 3, 5, 10].includes(m.chartYears)) m.chartYears = 3;
@@ -627,7 +629,7 @@ function showCaughtUp() {
 const lookAgain = () => { if (catchUp()) showCaughtUp(); };
 window.addEventListener('storage', (e) => { if (e.key === STORAGE_KEY && e.newValue) lookAgain(); });
 ['focus', 'pageshow'].forEach((k) => window.addEventListener(k, lookAgain));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { lookAgain(); dayTurn(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { lookAgain(); const was = calm(), had = ui.back, came = checkAway(); dayTurn(); if (came && !ui.modal) { ui.view = 'focus'; ui.selectedId = null; } if ((came || had !== ui.back || was !== calm()) && !typingNow() && !ui.modal) render(); } });
 // A moment later, so the click that ended the typing still lands on what was there.
 document.addEventListener('focusout', () => setTimeout(() => { if (catchUpDue) showCaughtUp(); }, 500));
 function saveLabel() { return saveState === 'saved' ? 'Saved locally' : saveState === 'pending' ? 'Saving…' : 'Not saved'; }
@@ -650,7 +652,9 @@ const milestoneProgress = (it) => ({ done: it.milestones.filter((m) => m.done).l
 const isStale = (it) => isActive(it) && it.stage !== 'spark' && daysSince(it.updatedAt) >= STALE_DAYS;
 const leverage = (it) => +(it.impact / Math.max(1, it.effort)).toFixed(2);
 const hasSamples = () => state.items.some((it) => it.sample);
-const reviewDue = () => daysSince(state.settings.lastReviewAt) >= REVIEW_DUE_DAYS;
+// The first day back after two weeks away: nothing on screen says late, overdue or missed.
+const calm = () => !!ui.back || ui.calm === todayStr();
+const reviewDue = () => !calm() && daysSince(state.settings.lastReviewAt) >= REVIEW_DUE_DAYS;
 
 function touch(it) { it.updatedAt = nowISO(); it.sample = false; const d = state.settings.insightsDismissed; if (d && d.length) state.settings.insightsDismissed = d.filter((id) => id.startsWith('review-') || (!id.endsWith(`-${it.id}`) && !/^(too-many-moving|quarter-overload|empty-)/.test(id))); }
 function log(type, it, text) {
@@ -695,6 +699,7 @@ function render() {
   const app = $('#app');
   app.classList.toggle('has-inspector', !!ui.selectedId && !!item(ui.selectedId));
   app.classList.toggle('rail-collapsed', ui.railCollapsed);
+  document.documentElement.classList.toggle('calm', calm());
   renderRail(); renderTopbar(); renderView(); renderInspector();
 }
 function renderView() {
@@ -741,10 +746,11 @@ function renderRail() {
     </div>
     <div class="rail-spacer"></div>
     <div class="rail-foot">
-      <button class="nav-btn ${needs ? 'needs' : ''}" data-action="rail-more" aria-expanded="${ui.railMore}" aria-controls="rail-more" title="Theme, profile, backups and shortcuts">${I.more}<span class="nav-label">More</span></button>
+      <button class="nav-btn ${needs ? 'needs' : ''}" data-action="rail-more" aria-expanded="${ui.railMore}" aria-controls="rail-more" title="Profile, reminders, backups, theme and shortcuts">${I.more}<span class="nav-label">More</span></button>
     </div>
     <div class="rail-more" id="rail-more" ${ui.railMore ? '' : 'hidden'}>
       <button class="nav-btn" data-action="profile">${I.user}<span>Profile &amp; Claude</span></button>
+      <button class="nav-btn" data-action="remind">${I.bell}<span>Reminders</span></button>
       <button class="nav-btn ${needs ? 'needs' : ''}" data-action="data">${I.data}<span>Data &amp; backups</span></button>
       <button class="nav-btn" data-action="theme">${I.theme}<span>${state.settings.theme === 'dark' ? 'Light theme' : 'Dark theme'}</span></button>
       <button class="nav-btn" data-action="help">${I.help}<span>Shortcuts</span></button>
@@ -919,7 +925,7 @@ function computeInsights() {
   if (s.profile.stack && gapTarget() && !act.some((it) => it.domain === 'skill' && !it.sample)) { const r = skillGaps(gapTarget(), '', haveText(), [], s.profile.role); if (r?.gaps.length) push('skill-gaps', 1, `${plural(r.gaps.length, 'skill')} to build for the role you want. Start with ${r.gaps[0].name}.`, 'gaps', null, 'See'); }
   if (act.length >= 3) DOMAINS.filter((d) => !act.some((it) => it.domain === d.id)).forEach((d) => push(`empty-${d.id}`, 1, `Nothing in ${d.name}. Even one spark keeps the board honest.`, 'new', null, 'Add', d.id));
   const dismissed = new Set(s.insightsDismissed);
-  return out.filter((i) => !dismissed.has(i.id)).sort((a, b) => b.severity - a.severity);
+  return out.filter((i) => !dismissed.has(i.id) && !(calm() && /^(review-|overdue-|stale-|money-old-|money-late-)/.test(i.id))).sort((a, b) => b.severity - a.severity);
 }
 function insightsHTML() {
   const list = computeInsights();
@@ -1703,7 +1709,7 @@ function lifeNow() {
 }
 const lifeEntry = () => state.life.log.find((e) => e.week === weekOf());
 // A nudge near the end of the week, and only for someone who already uses this.
-const lifeDue = (d = new Date()) => state.life.log.length > 0 && !lifeFull(lifeEntry()) && [5, 6, 0].includes(d.getDay());
+const lifeDue = (d = new Date()) => !calm() && state.life.log.length > 0 && !lifeFull(lifeEntry()) && [5, 6, 0].includes(d.getDay());
 function setLife(id, value) {
   const q = byId(LIFE_ASK, id); if (!q || !(value in q.options)) return;
   commit(() => {
@@ -1824,7 +1830,7 @@ function slipOf(it = debtGoal()) {
 }
 const slipMonth = (m, year) => new Date(`${m.slice(0, 7)}-01T00:00:00`).toLocaleDateString(undefined, { month: year ? 'short' : 'long', ...(year ? { year: 'numeric' } : {}) });
 function slipHTML() {
-  const s = slipOf(); if (!s) return '';
+  const s = calm() ? null : slipOf(); if (!s) return '';
   return `<section class="slip" role="status"><p><b>Your debt-free date moved from ${slipMonth(s.from, 1)} to ${slipMonth(s.to, 1)}.</b> No payment was logged for ${andList(s.missed.slice(-3).map((m) => slipMonth(m)))}. ${s.ok ? `${fmtMoney(s.more)} more a month from now on gets the old date back.` : 'If you paid, log it and the date comes back.'}</p>
     <div class="slip-acts">${s.ok ? `<button class="btn btn-sm btn-primary" data-action="slip-catch" data-extra="${s.need}">Pay ${fmtMoney(s.more)} more a month</button>` : ''}<button class="btn btn-sm" data-action="slip-paid">I did pay</button><button class="btn btn-sm btn-ghost" data-action="slip-keep">Keep ${slipMonth(s.to, 1)}</button></div></section>`;
 }
@@ -1914,7 +1920,7 @@ function planHTML(it) {
       <ol class="bm-steps">${steps.map((s, i) => `<li class="${s.done ? 'done' : ''}"><i>${s.done ? I.check : i + 1}</i><span>${s.t}</span><small>${s.w}</small></li>`).join('')}</ol>
       ${goal ? slipHTML() : ''}
       ${goal && !next && owe > 0 ? '<p>This month is paid. The next payment shows here when the new month starts.</p>' : ''}
-      <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}${ui.view === 'life' ? '' : '<button class="btn" data-action="plan-close">Back to today</button>'}${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
+      <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}${ui.view === 'life' ? '' : '<button class="btn" data-action="plan-close">Back to today</button>'}${goal && !remindSent('due-') ? `<button class="btn btn-ghost" data-action="remind">${I.bell}Remind me</button>` : ''}${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
       ${goal ? '<p class="bms-note">You make the payments at your bank. Outworth never moves money.</p>' : ''}</div></article></section>`;
 }
 function setUpMove(id) {
@@ -2000,8 +2006,8 @@ function renderFocus() {
   const committed = sortItems(act.filter((it) => it.stage === 'committed'));
   const focus = s.focusIds.map(item).filter(Boolean).filter(isActive);
   const focusSet = new Set(focus.map((i) => i.id));
-  const stale = sortItems(act.filter(isStale));
-  const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
+  const stale = calm() ? [] : sortItems(act.filter(isStale));
+  const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45 && !(calm() && daysUntil(it.targetDate) < 0)).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
   const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it);
 
   if (!state.items.length && !moneyReady() && !lifeNow().pick) return emptyState('Start with one question', 'Answer it and this page shows your first move.', 'start');
@@ -2010,6 +2016,8 @@ function renderFocus() {
     return `<section><div class="section-head"><h3>Results</h3><span class="hint">${plural(hits.length, 'match', 'matches')} for "${esc(ui.query)}"</span></div>
       <div class="rows">${hits.length ? hits.map((it) => rowHTML(it, { side: `<span>${domainOf(it).name} · ${stageOf(it).name}</span>` })).join('') : '<div class="row-empty">Nothing matches. Try fewer words.</div>'}</div></section>`;
   }
+
+  if (ui.back && !ui.back.done) return `<div class="focus-page">${backHTML()}</div>`;
 
   const northStar = ui.editingNorthStar
     ? `<textarea id="northstar-input" rows="2" placeholder="In three years, I want to be…">${esc(s.northStar)}</textarea><div class="edit-hint">Enter to save · Esc to cancel</div>`
@@ -2030,7 +2038,8 @@ function renderFocus() {
     momentum.length ? section('Recent momentum', '', `<div class="momentum">${momentum.map(({ a, it }) => `<div class="momentum-item" style="--c:${domainOf(it).color}"><time>${relTime(a.ts)}</time><span class="dot"></span><span>${esc(activityText(a, it))}</span></div>`).join('')}</div>`) : '',
   ].join('');
 
-  return samplesNotice() + `<div id="backup-notice">${backupNoticeHTML()}</div><div class="focus-page">
+  return samplesNotice() + `<div id="backup-notice">${backupNoticeHTML()}</div>${remindNoticeHTML()}<div class="focus-page">
+    ${backHTML()}
     ${quoteHTML()}
     ${queue.length && !(ui.planOf && item(ui.planOf)) ? `${oneThingHTML(one, queue)}${pair ? pairHTML(pair) : ''}${slipHTML()}` : slipHTML()}
     ${moves}
@@ -2707,7 +2716,7 @@ function gapHTML(f) {
   const rows = list.map(({ it, p, level, adds, next, effect, counts }) => {
     const late = it.targetDate && p.end === null, off = p.end === null;
     return row(it, `${proofDots(level)}${proofSet(it)[level].name}.${off ? '' : next ? ` Next: ${next.toLowerCase()}.` : ' Fully proved.'}`,
-      `${off ? `<b class="overdue">${late ? 'Past its date' : 'Someday'}</b><br>${late ? 'set a new one' : 'not counted'}` : `${effect ? `<b>${effect.text}</b>` : ''}<br>${fmtMoney(counts)} of ${fmtMoney(adds)} counts`}`);
+      `${off ? `<b class="overdue">${late ? (calm() ? 'Needs a date' : 'Past its date') : 'Someday'}</b><br>${late ? 'set a new one' : 'not counted'}` : `${effect ? `<b>${effect.text}</b>` : ''}<br>${fmtMoney(counts)} of ${fmtMoney(adds)} counts`}`);
   }).join('') + blank.map((it) => row(it, 'Say what it could earn a month and it starts to count.', '<b>Add a number</b>')).join('');
   return `<section>${head}<div class="rows">${rows}${debt}</div>
     <p class="inline-note">Each effect is what the next proof level would do. A projection from your own estimates, not a promise. Streams are assumed to build evenly up to their date.</p></section>`;
@@ -3006,7 +3015,7 @@ const loggedOn = (e) => (e.at ? dayISO(new Date(e.at)) : e.date);
 const payStreams = () => { const n = (it) => (Number(it.earnsNow) > 0 ? 2 : 0) + (money().log.some((e) => e.stream === it.id) ? 1 : 0); return streamItems().sort((a, b) => n(b) - n(a) || (Number(b.earnsNow) || 0) - (Number(a.earnsNow) || 0)); };
 // Focus asks once a week at most: not after you log, answer in the review, or say there was nothing.
 function payDue() {
-  if (!moneyReady()) return [];
+  if (!moneyReady() || calm()) return [];
   const list = payStreams().filter((it) => Number(it.earnsNow) > 0 || ['building', 'committed'].includes(it.stage) || money().log.some((e) => e.stream === it.id));
   const last = money().log.reduce((d, e) => (loggedOn(e) > d ? loggedOn(e) : d), money().askedAt || '');
   return last && daysUntil(last) > -7 ? [] : list;
@@ -3807,6 +3816,7 @@ function paletteCommands() {
   return [
     { group: 'Actions', icon: I.plus, t: 'New goal', sub: 'N', run: () => createItem() },
     { group: 'Actions', icon: I.review, t: 'Start weekly review', sub: 'R', run: openReview },
+    { group: 'Actions', icon: I.bell, t: 'Put a reminder on my calendar', run: openRemind },
     { group: 'Actions', icon: I.theme, t: `Switch to ${state.settings.theme === 'dark' ? 'light' : 'dark'} theme`, sub: 'T', run: toggleTheme },
     { group: 'Actions', icon: I.data, t: 'Export backup (JSON)', sub: 'Ctrl+S', run: exportJSON },
     { group: 'Actions', icon: I.data, t: 'Backups and earlier days', run: openData },
@@ -3903,6 +3913,192 @@ function openHelp() {
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
     <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Run the quick start again</button>, or <a class="link-btn" href="./?home">see the welcome page</a>.</p></div>`);
 }
+/* ---------- Reminders: copies for your own calendar. Pure part first. ---------- */
+const WEEK_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'], WEEK_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const PAY_EVERY = [['two', 'Every two weeks'], ['week', 'Every week'], ['twice', 'Twice a month'], ['month', 'Once a month']];
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+const dateOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (iso, n) => { const d = dateOf(iso); return dayISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+// Three days ahead. A plain day from 1 to 28, so it comes round every month: payments due on the 1st to the 3rd remind you on the 28th.
+const headsUp = (due) => (due > 3 ? due - 3 : 28);
+// A rule for day 29, 30 or 31 would skip the short months, so those become the last day of the month.
+const monthRule = (day) => (day > 28 ? 'FREQ=MONTHLY;BYDAY=SU,MO,TU,WE,TH,FR,SA;BYSETPOS=-1' : `FREQ=MONTHLY;BYMONTHDAY=${day}`);
+// The first day from `from` on that a monthly rule lands on.
+function firstMonthly(day, from) {
+  const f = dateOf(from);
+  for (let i = 0; ; i++) { const last = new Date(f.getFullYear(), f.getMonth() + i + 1, 0), at = dayISO(day > 28 ? last : new Date(f.getFullYear(), f.getMonth() + i, day)); if (at >= from) return at; }
+}
+const dayWords = (day) => (day > 28 ? 'the last day' : `the ${ordinal(day)}`);
+// Everything that can go on a calendar, from the settings and the debts. No names and no amounts unless `names` is on.
+function remindEvents(cfg, debts, today, money) {
+  const out = [], tomorrow = addDays(today, 1);
+  if (isISO(cfg.payDate)) {
+    const base = { id: 'pay', kind: 'pay', title: 'Payday', note: 'Move the money first: payments, then savings.', time: '0900' };
+    if (cfg.payEvery === 'week' || cfg.payEvery === 'two') {
+      const step = cfg.payEvery === 'week' ? 7 : 14, gap = Math.round((dateOf(today) - dateOf(cfg.payDate)) / 86400000), at = gap > 0 ? addDays(cfg.payDate, Math.ceil(gap / step) * step) : cfg.payDate;
+      out.push({ ...base, parts: [{ date: at, rule: `FREQ=WEEKLY${step === 14 ? ';INTERVAL=2' : ''}` }], sig: `${step} ${Math.round(Date.UTC(...at.split('-').map((v, i) => v - (i === 1 ? 1 : 0))) / 86400000) % step}`, says: `${step === 7 ? 'Every' : 'Every other'} ${WEEK_NAMES[dateOf(at).getDay()]}` });
+    } else {
+      const from = cfg.payDate > today ? cfg.payDate : today, first = dateOf(cfg.payDate).getDate(), days = cfg.payEvery === 'twice' && cfg.payDay2 && Math.min(29, cfg.payDay2) !== Math.min(29, first) ? [first, cfg.payDay2] : [first];
+      out.push({ ...base, parts: days.map((d) => ({ date: firstMonthly(d, from), rule: monthRule(d) })), sig: days.map((d) => Math.min(29, d)).sort((a, b) => a - b).join(' '), says: `${andList(days.slice().sort((a, b) => a - b).map(dayWords)).replace(/^t/, 'T')} of each month` });
+    }
+  }
+  const due = {}; debts.forEach((d) => { if (Number(d.balance) > 0 && d.due) (due[d.due] ||= []).push(d); });
+  Object.keys(due).map(Number).sort((a, b) => a - b).forEach((n) => {
+    const list = due[n], day = headsUp(n), names = list.map((d) => d.name || byId(DEBT_TYPES, d.type)?.name || 'Debt');
+    out.push({ id: `due-${n}`, kind: 'due', day: n, title: cfg.names ? `Pay ${andList(names)} by the ${ordinal(n)}` : `${list.length > 1 ? `${list.length} payments` : 'Payment'} due on the ${ordinal(n)}`,
+      note: cfg.names ? list.map((d, i) => `${names[i]}: at least ${money(d)}`).join('\n') : 'Open Outworth to see how much to pay.', time: '0900', parts: [{ date: firstMonthly(day, tomorrow), rule: monthRule(day) }], says: `Reminds you on the ${ordinal(day)}`, names });
+  });
+  const w = cfg.reviewDay; out.push({ id: 'review', kind: 'review', title: 'Weekly review', note: 'Five minutes in Outworth.', time: '1800', parts: [{ date: addDays(today, (w - dateOf(today).getDay() + 7) % 7 || 7), rule: `FREQ=WEEKLY;BYDAY=${WEEK_CODES[w]}` }], says: `Every ${WEEK_NAMES[w]} at 6 pm` });
+  return out.map((e) => ({ ...e, sig: `${e.sig ?? e.parts.map((p) => p.rule).join(' ')}|${e.title}` }));
+}
+const icsEsc = (s) => String(s).replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
+// Calendar files allow 75 bytes a line. Cut between characters, never inside one.
+function icsFold(line) {
+  const enc = new TextEncoder(); let out = '', n = 0;
+  for (const c of line) { const b = enc.encode(c).length; if (n + b > 75) { out += '\r\n '; n = 1; } out += c; n += b; }
+  return out;
+}
+const addQuarter = (t) => `${t.slice(0, 2)}15`;
+function icsText(events, { stamp, seq, url = '' }) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Outworth//Reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  events.forEach((e) => e.parts.forEach((p, i) => { const day = p.date.replace(/-/g, '');
+    lines.push('BEGIN:VEVENT', `UID:outworth-${e.id}${i ? `-${i + 1}` : ''}@outworth.app`, `DTSTAMP:${stamp}`, `SEQUENCE:${seq}`, `DTSTART:${day}T${e.time}00`, `DTEND:${day}T${addQuarter(e.time)}00`, `RRULE:${p.rule}`, `SUMMARY:${icsEsc(e.title)}`, `DESCRIPTION:${icsEsc(e.note + (url ? `\n${url}` : ''))}`, 'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(e.title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'); }));
+  return [...lines, 'END:VCALENDAR'].map(icsFold).join('\r\n') + '\r\n';
+}
+// Google takes one event a link, so two paydays a month become one rule with two days.
+function googleLink(e, url = '') {
+  const first = e.parts.slice().sort((a, b) => (a.date < b.date ? -1 : 1))[0], day = first.date.replace(/-/g, '');
+  const rule = e.parts.length > 1 ? `FREQ=MONTHLY;BYMONTHDAY=${e.parts.map((p) => (/BYSETPOS/.test(p.rule) ? -1 : p.rule.split('=').pop())).join(',')}` : first.rule;
+  return `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: 'TEMPLATE', text: e.title, details: e.note + (url ? `\n${url}` : ''), dates: `${day}T${e.time}00/${day}T${addQuarter(e.time)}00`, recur: `RRULE:${rule}` })}`;
+}
+// What was handed to a calendar and no longer matches: `changed` needs adding again, `gone` only needs deleting.
+function remindState(events, sent) {
+  const changed = events.filter((e) => sent[e.id] && sent[e.id].sig !== e.sig).map((e) => e.id);
+  return { changed, gone: Object.keys(sent).filter((id) => !events.some((e) => e.id === id)) };
+}
+/* Reminders: what you see */
+function remindCfg() {
+  const r = isObj(state.settings.remind) ? state.settings.remind : {}, day = (v, lo, hi, or) => (Number.isInteger(v) && v >= lo && v <= hi ? v : or), sent = {};
+  if (isObj(r.sent)) Object.keys(r.sent).forEach((id) => { const s = r.sent[id]; if (/^(pay|review|due-\d{1,2})$/.test(id) && isObj(s) && isISO(s.at)) sent[id] = { sig: String(s.sig), title: String(s.title ?? '').slice(0, 200), at: s.at }; });
+  return { via: r.via === 'google' || r.via === 'file' ? r.via : /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? 'file' : 'google', names: r.names === true, offered: r.offered === true, payEvery: PAY_EVERY.some(([k]) => k === r.payEvery) ? r.payEvery : 'two', payDate: isISO(r.payDate) ? r.payDate : '', payDay2: day(r.payDay2, 1, 31, 0), reviewDay: day(r.reviewDay, 0, 6, 0), seq: day(r.seq, 0, 1e6, 0), sent };
+}
+const setRemind = (set) => { state.settings.remind = { ...remindCfg(), ...set }; };
+const remindSent = (id) => Object.keys(remindCfg().sent).some((k) => k.startsWith(id));
+const remindList = () => remindEvents(remindCfg(), money().debts, todayStr(), (d) => fmtPay(Math.min(debtMin(d), Number(d.balance))));
+const appLink = () => (/^https:/.test(location.protocol) ? location.origin + location.pathname : '');
+function openRemind() { ui.modal = 'remind'; renderRemind(); }
+function renderRemind() {
+  const c = remindCfg(), list = remindList(), st = remindState(list, c.sent), owed = money().debts.filter((d) => Number(d.balance) > 0), google = c.via === 'google', of = (k) => list.filter((e) => e.kind === k);
+  const add = (e, label = 'Add') => { const s = c.sent[e.id], cls = `btn btn-sm ${s && s.sig === e.sig ? 'btn-ghost' : 'btn-primary'}`, text = s ? 'Add again' : label, name = `aria-label="${text}: ${esc(e.title)}"`; return google ? `<a class="${cls}" data-remind="${e.id}" href="${esc(googleLink(e, appLink()))}" target="_blank" rel="noopener noreferrer" ${name}>${text}</a>` : `<button class="${cls}" data-action="remind-file" data-rid="${e.id}" ${name}>${text}</button>`; };
+  const note = (e) => (!c.sent[e.id] ? '' : st.changed.includes(e.id) ? `<small class="warn">Changed since you added it. Add it again, then delete the old one from your calendar.</small>` : `<small>${I.check}Sent to your calendar ${fmtDate(c.sent[e.id].at)}</small>`);
+  const row = (e) => `<div class="rm-row"><div><b>${esc(e.title)}</b><span>${e.says}${e.kind === 'due' && !c.names ? ` for ${esc(andList(e.names))}` : ''}.</span>${note(e)}</div>${add(e)}</div>`;
+  const days = (from, now, none) => `${none ? `<option value="">${none}</option>` : ''}${Array.from({ length: from }, (_, i) => `<option value="${i + 1}" ${now === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}`;
+  const dues = of('due');
+  openModal(`<div class="modal-head"><h2>Reminders</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
+    <div class="modal-body rm"><p class="lead">These go on your own calendar, so they reach you even when Outworth is closed.</p>
+      ${st.gone.length ? `<div class="rm-gone" role="status">${st.gone.map((id) => `<div><span>Delete <b>“${esc(c.sent[id].title)}”</b> from your calendar. It no longer applies.</span><button class="btn btn-sm" data-action="remind-gone" data-rid="${id}">I deleted it</button></div>`).join('')}</div>` : ''}
+      <div class="rm-via"><span id="rm-via">Your calendar</span><div class="seg-wide" role="group" aria-labelledby="rm-via">${[['google', 'Google'], ['file', 'Apple, Outlook, other']].map(([k, l]) => `<button data-action="remind-via" data-via="${k}" class="${c.via === k ? 'active' : ''}" aria-pressed="${c.via === k}">${l}</button>`).join('')}</div></div>
+      <section><h3>Weekly review</h3><div class="rm-set"><label class="mfield"><span>Day</span><select class="select" id="rm-review" data-rm="reviewDay">${WEEK_NAMES.map((n, i) => `<option value="${i}" ${c.reviewDay === i ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>${of('review').map(row).join('')}</section>
+      ${owed.length ? `<section><h3>Payments</h3><p class="inline-note">Pick the day each one is due. You get a reminder about three days before.</p><div class="rm-due">${owed.map((d) => `<label><span>${debtName(d)}</span><select class="select" id="rm-due-${d.id}" data-rm-due="${d.id}">${days(31, d.due, 'Due day')}</select></label>`).join('')}</div>${dues.map(row).join('')}
+        ${!google && dues.length > 1 ? `<button class="btn btn-sm rm-all" data-action="remind-file" data-rid="due">Add ${dues.length === 2 ? 'both' : `all ${dues.length}`} at once</button>` : ''}
+        ${dues.length ? `<label class="rm-names"><input type="checkbox" data-action="remind-names" id="rm-names" ${c.names ? 'checked' : ''}><span>Show names and minimum payments<small>Off keeps them out of your calendar, where other people or apps may see them.</small></span></label>` : ''}</section>` : ''}
+      <section><h3>Payday</h3><div class="rm-set"><label class="mfield"><span>How often</span><select class="select" id="rm-every" data-rm="payEvery">${PAY_EVERY.map(([k, l]) => `<option value="${k}" ${c.payEvery === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="mfield"><span>Next payday</span><input class="input" type="date" id="rm-date" data-rm="payDate" value="${c.payDate}"></label>${c.payEvery === 'twice' ? `<label class="mfield"><span>And on the</span><select class="select" id="rm-day2" data-rm="payDay2">${days(31, c.payDay2, 'Day')}</select></label>` : ''}</div>${c.payEvery === 'twice' && c.payDate && !c.payDay2 ? '' : of('pay').map(row).join('')}</section>
+      <p class="data-meta">${google ? 'Add opens Google Calendar with the reminder filled in. Press Save there. Google sees only what is in the reminder.' : 'Add saves a small calendar file. Open it and your calendar app offers to add it.'} Each one is a copy: Outworth cannot change or delete it later, but it tells you when one is out of date.</p></div>`);
+}
+const markSent = (list) => { const c = remindCfg(), sent = { ...c.sent }; list.forEach((e) => { sent[e.id] = { sig: e.sig, title: e.title, at: todayStr() }; }); setRemind({ sent, seq: c.seq + 1 }); save(true); render(); };
+function remindFile(id) {
+  const list = remindList().filter((e) => (id === 'due' ? e.kind === 'due' : e.id === id)); if (!list.length) return;
+  const text = icsText(list, { stamp: nowISO().replace(/[-:]|\.\d+/g, ''), seq: remindCfg().seq, url: appLink() }), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' })); a.download = 'outworth-reminder.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000);
+  markSent(list); renderRemind(); toast('Saved. Open the file to add it to your calendar.');
+}
+function remindGone(id) { const sent = { ...remindCfg().sent }; delete sent[id]; setRemind({ sent }); save(true); render(); renderRemind(); }
+document.addEventListener('click', (e) => { const a = e.target.closest?.('a[data-remind]'); if (a) setTimeout(() => { markSent(remindList().filter((x) => x.id === a.dataset.remind)); if (ui.modal === 'remind') renderRemind(); }, 0); });
+document.addEventListener('change', (e) => {
+  const t = e.target, k = t.dataset?.rm, due = t.dataset?.rmDue; if (!k && !due) return;
+  if (k === 'payDate' && t.value && t.value < '2000') return; // a year still being typed
+  if (due) { const d = byId(money().debts, due); if (!d) return; if (t.value) d.due = Number(t.value); else delete d.due; }
+  else setRemind({ [k]: ['reviewDay', 'payDay2'].includes(k) ? Number(t.value) : t.value });
+  save(); renderRemind(); renderView();
+});
+// Today says one line, only when something on your calendar is out of date.
+function remindNoticeHTML() {
+  if (calm()) return ''; const c = remindCfg(); if (!Object.keys(c.sent).length) return '';
+  const st = remindState(remindList(), c.sent), n = st.changed.length + st.gone.length;
+  return n ? `<div class="bk-notice" role="status"><span>${n === 1 ? 'A reminder on your calendar is' : `${n} reminders on your calendar are`} out of date.</span><button class="btn btn-sm" data-action="remind">Fix</button></div>` : '';
+}
+
+/* ---------- Welcome back: after two weeks away, up to three quick questions and a plan that is current again ---------- */
+// The last visit is kept beside the board, not in it, so opening the app never changes the board or a backup.
+const SEEN_KEY = 'outworth.seen', CALM_KEY = 'outworth.calm', AWAY_DAYS = 14;
+const peek = (k) => { try { const v = localStorage.getItem(k); return isISO(v) ? v : ''; } catch (e) { return ''; } };
+const poke = (k) => { try { localStorage.setItem(k, todayStr()); } catch (e) {} };
+// True when a welcome back has just begun. Until it is answered or skipped the last visit stays as it was, so a reload asks again.
+function checkAway() {
+  ui.calm = peek(CALM_KEY); const seen = peek(SEEN_KEY), days = seen ? -daysUntil(seen) : 0;
+  if (days < AWAY_DAYS) { if (ui.back && !ui.back.done && seen === todayStr()) ui.back = null; if (!ui.back) poke(SEEN_KEY); return false; }
+  if (ui.back || !state.settings.onboarded || !worthKeeping()) return false;
+  poke(CALM_KEY); ui.calm = todayStr(); const qs = backQuestions(days);
+  if (!qs.length) { poke(SEEN_KEY); return false; }
+  ui.back = { days, qs, at: 0, edit: false, done: false }; return true;
+}
+function endBack() { poke(SEEN_KEY); poke(CALM_KEY); ui.calm = todayStr(); ui.back = null; }
+// What is most likely to have changed, and matters most to the plan, first.
+function backQuestions(days) {
+  const out = [], m = money(), own = state.items.filter((it) => !it.sample && isActive(it) && it.title.trim()), num = (id, path, v, ask, field) => out.push({ kind: 'num', id, path, was: Number(v), ask, field });
+  if (moneyReady()) {
+    const d = planTop() || firstOwed(); if (d) num(d.id, `debt.${d.id}.balance`, d.balance, `Is your ${debtName(d)} balance still <b>${fmtMoney(d.balance)}</b>?`, 'What you owe on it now');
+    const pay = () => { if (Number(m.pay) > 0) num('pay', 'pay', m.pay, `Is your take-home pay still <b>${fmtMoney(m.pay)}</b> a month?`, 'Take-home pay a month now'); };
+    if (days >= 60) pay();
+    if (Number(m.cash) > 0) num('cash', 'cash', m.cash, `Do you still have about <b>${fmtMoney(m.cash)}</b> in savings?`, 'Savings you can reach now');
+    if (days < 60) out.later = pay;
+  }
+  const act = actionQueue().find((it) => it !== debtGoal() && !it.sample); if (act) out.push({ kind: 'act', id: act.id, ask: `Did you get to this? <b>${esc(act.nextAction)}</b>` });
+  const goal = own.find((it) => it !== act && !it.moneyStep && ['building', 'committed'].includes(it.stage)) || own.find((it) => it !== act && !it.moneyStep); if (goal) out.push({ kind: 'goal', id: goal.id, ask: `Do you still want this? <b>${esc(goal.title)}</b>` });
+  out.later?.();
+  return out.slice(0, 3);
+}
+const awayWords = (n) => (n < 60 ? `${Math.round(n / 7)} weeks` : n < 345 ? `${Math.round(n / 30)} months` : 'a long while');
+function backHTML() {
+  const b = ui.back; if (!b) return '';
+  if (b.done) {
+    const it = debtGoal(), f = moneyReady() ? facts() : null;
+    const line = it?.targetDate && costlyNow().length ? `${cardsOnly() ? 'Cards' : 'Costly debt'} paid off by <b>${slipMonth(it.targetDate, 1)}</b> on your plan.` : f && f.left > 0 ? `You have about <b>${fmtMoney(f.left)}</b> left each month.` : 'Here is your next move.';
+    return `<section class="back-done" role="status"><span class="back-ok">${I.check}</span><p><b>You are up to date.</b> ${line}${moneyReady() ? ' <button class="link-btn" data-action="money-numbers">Update other numbers</button>' : ''}</p>${remindSent('review') ? '' : `<button class="btn btn-sm" data-action="remind">${I.bell}Remind me weekly</button>`}<button class="icon-btn" data-action="back-close" aria-label="Close">${I.x}</button></section>`;
+  }
+  const q = b.qs[b.at], [yes, no] = { num: ['Yes, still right', 'It changed'], act: ['Yes, done', 'Not yet'], goal: ['Yes, keep it', 'Set it aside'] }[q.kind];
+  return `<section class="bms back" aria-label="Welcome back"><article class="bm bm-lead"><div class="bm-in"><div class="back-top"><h2>Welcome back.</h2><span>${b.at + 1} of ${b.qs.length}</span></div>
+    ${b.at ? '' : `<p class="back-lead">It has been ${awayWords(b.days)}. ${b.qs.length > 1 ? `${['', '', 'Two', 'Three'][b.qs.length]} quick questions` : 'One quick question'} and your plan is current again.</p>`}
+    <p class="back-ask" id="back-ask" tabindex="-1">${q.ask}</p>
+    ${b.edit ? `<div class="back-edit"><label class="mfield"><span>${q.field}</span><input class="input" id="back-in" inputmode="decimal" autocomplete="off" placeholder="${plainNum(q.was)}" aria-describedby="back-err"></label><button class="btn btn-primary" data-action="back-save">Save</button><button class="btn btn-ghost" data-action="back-keep">Cancel</button></div><p class="lg-err" id="back-err" role="alert"></p>`
+      : `<div class="bm-acts"><button class="btn btn-primary" data-action="back-yes">${yes}</button><button class="btn" data-action="${q.kind === 'num' ? 'back-change' : 'back-no'}">${no}</button></div>`}
+    <button class="link-btn back-skip" data-action="back-skip">Skip and open Today</button></div>${mascot('bm-max', '', b.at ? 0 : 1)}</article></section>`;
+}
+function backAnswer(how) {
+  const b = ui.back, q = b?.qs[b.at]; if (!q) return;
+  let then = null; const it = q.kind === 'num' ? null : item(q.id);
+  if (q.kind === 'num') {
+    let v = q.was;
+    if (how === 'save') { v = parseAmount($('#back-in').value); if (v === null || v === '') { $('#back-err').textContent = `Enter an amount, like ${plainNum(q.was)}. Zero is fine.`; return $('#back-in').focus(); } }
+    commit(() => {
+      if (how === 'save') setMoney(q.path, String(v));
+      snapshotMoney();
+      if (q.path.startsWith('debt.')) {
+        if (how === 'save') debtChanged(q.id);
+        // The balance was just confirmed, so the plan counts from here. Months that passed are not held against anyone.
+        const g = debtGoal(); if (g && costlyNow().length && autoOf(g).includes('targetDate')) { g.plan = { date: forecast(g), m: thisMonth(), sig: planSig(g) }; syncDebtGoal(); }
+      }
+    }, { immediate: true, render: false });
+  } else if (it && q.kind === 'act') { if (how === 'yes') then = () => completeNext(it); }
+  else if (it) commit(() => { if (how === 'yes') touch(it); else setField(it, 'stage', 'parked'); }, { immediate: true, render: false });
+  b.edit = false; b.at++;
+  if (b.at >= b.qs.length) { b.done = true; b.at = 0; poke(SEEN_KEY); poke(CALM_KEY); ui.calm = todayStr(); }
+  then?.(); render(); if (b.done) { $('#view').scrollTop = 0; $('.back-done')?.setAttribute('tabindex', '-1'); $('.back-done')?.focus({ preventScroll: true }); } else $('#back-ask')?.focus({ preventScroll: true });
+}
+document.addEventListener('input', (e) => { if (e.target.id === 'back-in') $('#back-err').textContent = ''; });
+document.addEventListener('keydown', (e) => { if (e.target.id !== 'back-in') return; if (e.key === 'Enter') { e.preventDefault(); backAnswer('save'); } else if (e.key === 'Escape') { e.stopPropagation(); ui.back.edit = false; renderView(); $('[data-action="back-yes"]')?.focus(); } }, true);
+
 /* ---------- Backups: a restore point a day in this browser, and copies in a folder you choose ---------- */
 const BACKUP_DB = 'horizon.backups.v1', KEEP_DAYS = 14, KEEP_BEFORE = 4;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -4066,6 +4262,7 @@ let keepAsked = false;
 function askToKeep() { if (keepAsked || !worthKeeping()) return; keepAsked = true; try { navigator.storage?.persisted?.().then((on) => on || navigator.storage.persist?.()).catch(() => {}); } catch (e) {} }
 // Focus says something only when copies have stopped for three days, failed, or were never set up.
 function backupNoticeHTML() {
+  if (calm()) return '';
   if (!bak.ready || !worthKeeping() || !state.settings.onboarded || bak.found) return '';
   const old = !bak.at || Date.now() - bak.at > 3 * DAY, snooze = state.settings.backupSnooze, quiet = isISO(snooze) && daysUntil(snooze) > 0;
   const line = (text, act, label, later) => `<div class="bk-notice" role="status"><span>${text}</span><button class="btn btn-sm" data-action="${act}">${label}</button>${later ? '<button class="btn btn-sm btn-ghost" data-action="bak-later">Later</button>' : ''}</div>`;
@@ -4091,7 +4288,7 @@ function openData() {
   let size = 0; try { size = (localStorage.getItem(STORAGE_KEY) || '').length; } catch (e) {}
   openModal(`<div class="modal-head"><h2>Data &amp; backups</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body">
-      <p class="lead">Everything lives in this browser's local storage on this device. Nothing is sent anywhere unless you press Ask Claude or refresh live prices. Browser storage can be cleared by a cleanup tool or a profile reset, so keep copies in a folder too.</p>
+      <p class="lead">Everything lives in this browser's local storage on this device. Nothing is sent anywhere unless you press Ask Claude, refresh live prices or add a reminder to Google Calendar. Browser storage can be cleared by a cleanup tool or a profile reset, so keep copies in a folder too.</p>
       <div id="backups">${backupsHTML()}</div>
       <div class="data-grid">
         <button class="data-card" data-action="export"><b>Export backup</b><span>Download a JSON file of every item, review, note and money number. Keep it somewhere private.</span></button>
@@ -4316,7 +4513,9 @@ function finishReview() {
   }, { immediate: true });
   closeModal(); switchView('focus');
   if (bak.folder === 'paused') resumeFolder(true); else if (!canPickFolder() && state.settings.backupOnReview) setTimeout(exportJSON, 600);
-  toast('Review saved. Your week is set.', { mascot: true, ...(drawable() ? { action: 'Draw a move', onAction: gotoMoves } : {}) });
+  // Offered once, after the first review. After that it is in the More menu.
+  const offer = !remindSent('review') && !remindCfg().offered; if (offer) commit(() => { setRemind({ offered: true }); });
+  toast('Review saved. Your week is set.', { mascot: true, ...(offer ? { action: 'Remind me weekly', onAction: openRemind } : drawable() ? { action: 'Draw a move', onAction: gotoMoves } : {}) });
 }
 
 /* ---------- Data in and out ---------- */
@@ -4915,6 +5114,18 @@ document.addEventListener('click', (e) => {
       case 'theme': return toggleTheme();
       case 'data': return openData();
       case 'help': return openHelp();
+      case 'remind': return openRemind();
+      case 'remind-via': setRemind({ via: actEl.dataset.via === 'google' ? 'google' : 'file' }); save(); return renderRemind();
+      case 'remind-names': setRemind({ names: !remindCfg().names }); save(); return renderRemind();
+      case 'remind-file': return remindFile(actEl.dataset.rid);
+      case 'remind-gone': return remindGone(actEl.dataset.rid);
+      case 'back-yes': return backAnswer('yes');
+      case 'back-no': return backAnswer('no');
+      case 'back-change': ui.back.edit = true; renderView(); return $('#back-in')?.focus();
+      case 'back-keep': ui.back.edit = false; renderView(); return $('[data-action="back-yes"]')?.focus();
+      case 'back-save': return backAnswer('save');
+      case 'back-skip': endBack(); return render();
+      case 'back-close': ui.back = null; return render();
       case 'welcome': return openWelcome();
       case 'profile': return openProfile();
       case 'resume': return openResume();
@@ -5296,6 +5507,7 @@ document.addEventListener('toggle', (e) => { if (e.target.id === 'focus-more') u
 
 /* ---------- Init ---------- */
 window.addEventListener('beforeunload', () => { if (saveState === 'pending') save(true); });
+checkAway();
 render();
 const startedFresh = !!(state.firstRun || state.rescued);
 const rescued = state.rescued; delete state.rescued;
