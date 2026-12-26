@@ -1352,3 +1352,12 @@ section.lg-note, div.lg-note { display: flex; align-items: center; justify-conte
   .toast-root { bottom: 84px; }
   .topbar kbd, .topbar-grow { display: none; } .topbar-title { flex: 1 1 auto; } .topbar .search { flex: 1 1 150px; width: auto; }
 }
+/* Windows and the page itself take focus for the keyboard; the ring belongs on controls. */
+.modal:focus, .view:focus { outline: none; }
+/* The second action on Today: the same card, quieter. */
+.one-pair { margin-top: 12px; padding: 14px 22px; } .one-pair .one-action { font-size: 18px; margin: 5px 0 10px; }
+.one-why { color: var(--text-2); font-size: 13.5px; line-height: 1.5; max-width: 62ch; margin: -4px 0 14px; }
+.money-plan { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: 14px; line-height: 1.5; max-width: 68ch; }
+/* Why a date moved, and what to do about it. */
+.slip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px 16px; border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 10px; font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
+.slip p { flex: 1 1 280px; min-width: 0; } .slip b { color: var(--text); } .slip-acts { display: flex; gap: 8px; flex-wrap: wrap; }

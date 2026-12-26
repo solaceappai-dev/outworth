@@ -451,7 +451,69 @@ function load() {
   return fresh;
 }
 
+/* ---------- Two tabs, pure part: three versions in, one out, so neither tab's work is lost ---------- */
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const inOrder = (k, v) => (isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, v[x]])) : v);
+const sameAs = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b) || (!!a && !!b && typeof a === 'object' && JSON.stringify(a, inOrder) === JSON.stringify(b, inOrder));
+// What tells one entry of a list from another. Two that look alike are numbered, so both are kept.
+function listKeys(list) {
+  const seen = {}, keys = list.map((x) => { const k = !isObj(x) ? `v${JSON.stringify(x)}` : x.id ? `i${x.id}` : x.ts ? `t${x.ts}|${x.itemId}|${x.type}|${x.text}` : x.week ? `w${x.week}` : x.date ? `d${x.date}` : x.at ? `a${x.at}|${x.title}` : x.url ? `u${x.url}` : null; if (k === null) return null; seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? `${k}#${seen[k]}` : k; });
+  return keys.includes(null) ? null : keys;
+}
+// These make sense only as a whole, so they are never mixed.
+const WHOLE = ['card', 'ai', 'skips', 'pays', 'plan', 'metric'];
+// base is what both tabs started from. A change on one side wins; on both sides, this tab's does. Removing loses to editing.
+function mergeSaved(base, mine, theirs, name = '') {
+  if (sameAs(mine, base) || sameAs(mine, theirs)) return theirs;
+  if (sameAs(theirs, base) || WHOLE.includes(name)) return mine;
+  if (isObj(mine) && isObj(theirs)) {
+    const b = isObj(base) ? base : {}, out = {};
+    new Set([...Object.keys(theirs), ...Object.keys(mine)]).forEach((k) => { const v = mergeSaved(b[k], mine[k], theirs[k], k); if (v !== undefined) out[k] = v; });
+    return out;
+  }
+  if (Array.isArray(mine) && Array.isArray(theirs)) {
+    const b = Array.isArray(base) ? base : [], kb = listKeys(b), km = listKeys(mine), kt = listKeys(theirs); if (!kb || !km || !kt) return mine;
+    const from = (keys, list) => new Map(keys.map((k, i) => [k, list[i]])), B = from(kb, b), M = from(km, mine), T = from(kt, theirs), order = km.slice();
+    // An entry only the other tab has goes after the one it follows there.
+    kt.forEach((k, i) => { if (!M.has(k)) order.splice(i ? order.indexOf(kt[i - 1]) + 1 : 0, 0, k); });
+    const out = order.map((k) => (M.has(k) && T.has(k) ? mergeSaved(B.get(k), M.get(k), T.get(k)) : M.has(k) ? (B.has(k) && sameAs(B.get(k), M.get(k)) ? undefined : M.get(k)) : B.has(k) && sameAs(B.get(k), T.get(k)) ? undefined : T.get(k))).filter((v) => v !== undefined);
+    const by = (k, dir) => out.sort((x, y) => (x[k] < y[k] ? -dir : x[k] > y[k] ? dir : 0)), first = out[0];
+    return !isObj(first) || first.id ? out : first.ts ? by('ts', -1) : first.week ? by('week', -1) : first.date ? by('date', 1) : first.at ? by('at', -1) : out;
+  }
+  return mine;
+}
+// Writes the result into the objects already in use, so an open panel or an Undo still points at the right thing.
+function graft(old, next) {
+  if (isObj(old) && isObj(next)) { Object.keys(old).forEach((k) => { if (!(k in next)) delete old[k]; }); Object.keys(next).forEach((k) => { old[k] = graft(old[k], next[k]); }); return old; }
+  if (Array.isArray(old) && Array.isArray(next)) { const ko = listKeys(old), kn = listKeys(next), at = ko && kn ? new Map(ko.map((k, i) => [k, old[i]])) : null, list = next.map((x, i) => (at?.has(kn[i]) ? graft(at.get(kn[i]), x) : x)); old.length = 0; list.forEach((x) => old.push(x)); return old; }
+  return next;
+}
+/* ---------- End of two tabs, pure part ---------- */
+
 let state = load();
+const savedText = () => { const { firstRun, rescued, ...copy } = state; return JSON.stringify(copy); };
+const onDisk = () => { try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; } };
+const markOf = (s) => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 31) ^ c; } return `${s.length}.${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`; };
+// disk: the text last read or written here. base: this board at that moment. seen: those moments, newest last.
+// line: the versions this one was built on. It is saved with the board, so a tab can tell when another saved without having seen its work.
+const synced = { disk: null, base: '', seen: [], line: [] };
+function inStep(disk, base, line) { synced.disk = disk; synced.base = base; const m = disk ? markOf(disk) : ''; synced.line = [...(line || []), m].filter(Boolean).slice(-20); synced.seen = [...synced.seen, { m, base }].slice(-8); }
+const lineOf = (raw) => (Array.isArray(raw?.line) ? raw.line.filter((x) => typeof x === 'string') : []);
+{ const disk = onDisk(); let line = []; try { line = lineOf(JSON.parse(disk)); } catch (e) { /* starts fresh */ } inStep(disk, savedText(), line); }
+// Takes in what another tab saved since. True when the board changed. It saves only when the other tab had missed something from here,
+// and that save has seen both, so two tabs cannot set each other off.
+function catchUp() {
+  const disk = onDisk(); if (!disk || disk === synced.disk) return false;
+  let theirs, line = []; try { const raw = JSON.parse(disk); line = lineOf(raw); theirs = Array.isArray(raw.items) && migrate(raw); } catch (e) { theirs = null; }
+  if (!theirs) return false;
+  // Both sides are compared with the last version they shared, which is not always the newest one here.
+  const shared = synced.seen.filter((s) => line.includes(s.m)).pop(), missed = !!shared && shared.base !== synced.base && !line.includes(markOf(synced.disk || ''));
+  const mine = savedText(), clean = (text) => JSON.parse(JSON.stringify(migrate(JSON.parse(text)))), next = migrate(mergeSaved(clean(missed ? shared.base : synced.base), clean(mine), JSON.parse(JSON.stringify(theirs))));
+  next.settings.focusIds = next.settings.focusIds.slice(0, 3);
+  inStep(disk, JSON.stringify(theirs), line); graft(state, next);
+  if (missed && saveState !== 'pending') setTimeout(() => save(), 0);
+  return savedText() !== mine;
+}
 
 /* ---------- Cover images: downscaled JPEGs kept in IndexedDB, apart from the board ---------- */
 const COVER_DB = 'horizon.covers.v1';
@@ -485,7 +547,7 @@ async function loadCovers() {
   if (!coverDb) return;
   const keys = (await coverTx('readonly', (st) => st.getAllKeys())) || [];
   const vals = (await coverTx('readonly', (st) => st.getAll())) || [];
-  keys.forEach((k, i) => { if (typeof vals[i] === 'string') covers.set(k, vals[i]); });
+  covers.clear(); keys.forEach((k, i) => { if (typeof vals[i] === 'string') covers.set(k, vals[i]); });
 }
 async function setCover(id, dataUrl) {
   covers.set(id, dataUrl);
@@ -535,9 +597,10 @@ function save(immediate = false) {
   clearTimeout(saveTimer);
   const write = () => {
     try {
-      const copy = { ...state }; delete copy.firstRun;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
+      const took = catchUp(), text = savedText();
+      if (text !== synced.base || onDisk() === null) { const line = synced.line, out = `${text.slice(0, -1)},"line":${JSON.stringify(line)}}`; localStorage.setItem(STORAGE_KEY, out); inStep(out, text, line); }
       saveState = 'saved'; backupSoon();
+      if (took) showCaughtUp();
     } catch (e) {
       saveState = 'error';
       toast('Could not save to browser storage. Export a backup now.', { sticky: true });
@@ -546,6 +609,25 @@ function save(immediate = false) {
   };
   if (immediate) write(); else saveTimer = setTimeout(write, 250);
 }
+// Another tab changed the board: show it, but never redraw under someone who is typing.
+let catchUpDue = false, pressing = false;
+// A redraw between press and release would swallow the click, so it waits until the finger is up.
+const letGo = () => { if (!pressing) return; pressing = false; setTimeout(() => { if (catchUpDue) showCaughtUp(); }, 50); };
+document.addEventListener('pointerdown', () => { pressing = true; }, true);
+['pointerup', 'pointercancel'].forEach((k) => document.addEventListener(k, letGo, true));
+window.addEventListener('blur', letGo);
+const notNow = () => pressing || !!dragId || typingNow();
+const typingNow = () => !!document.activeElement?.closest?.('#app')?.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+function showCaughtUp() {
+  if (notNow()) { catchUpDue = true; return; }
+  catchUpDue = false; const at = $('#view')?.scrollTop; loadCovers().catch(() => {}).finally(() => { if (notNow()) { catchUpDue = true; return; } render(); if ($('#view')) $('#view').scrollTop = at; });
+}
+const lookAgain = () => { if (catchUp()) showCaughtUp(); };
+window.addEventListener('storage', (e) => { if (e.key === STORAGE_KEY && e.newValue) lookAgain(); });
+['focus', 'pageshow'].forEach((k) => window.addEventListener(k, lookAgain));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { lookAgain(); dayTurn(); } });
+// A moment later, so the click that ended the typing still lands on what was there.
+document.addEventListener('focusout', () => setTimeout(() => { if (catchUpDue) showCaughtUp(); }, 500));
 function saveLabel() { return saveState === 'saved' ? 'Saved locally' : saveState === 'pending' ? 'Saving…' : 'Not saved'; }
 
 const ui = {
@@ -672,7 +754,7 @@ const navBtn = (v, on) => `
           ${v.icon}<span class="nav-label">${v.name}</span>
           ${v.id === 'life' && lifeDue() ? '<span class="nav-dot" title="Three taps for this week"></span>' : `<span class="nav-kbd">${v.key}</span>`}
         </button>`;
-function closeMore() { ui.railMore = false; const el = $('#rail-more'); if (el) { el.hidden = true; $('[data-action="rail-more"]').setAttribute('aria-expanded', 'false'); } }
+function closeMore() { ui.railMore = false; const el = $('#rail-more'); if (el) { if (el.contains(document.activeElement)) $('[data-action="rail-more"]').focus({ preventScroll: true }); el.hidden = true; $('[data-action="rail-more"]').setAttribute('aria-expanded', 'false'); } }
 
 function renderTopbar() {
   const v = pageOf();
@@ -1663,6 +1745,15 @@ function renderLife() {
 /* ---------- Best moves: the app suggests, you say yes. Pure part first. ---------- */
 const niceUnit = (pay) => [5000, 2500, 2000, 1000, 500, 250, 200, 100, 50].find((n) => n <= pay * 0.0525) || 50;
 const slideFor = (left) => { const step = left < 100 ? 5 : left < 1000 ? 10 : 50, max = Math.floor(left / step) * step; return { step, max, start: Math.max(step, Math.min(max, Math.floor((left * 0.25) / (step * 2)) * step * 2)) }; };
+// The one plan for what is left each month, used by every page. Costly debt first, a first month of safety alongside, the rest is yours.
+// What the user has set (extra toward debt, savings a month) is always kept as it is.
+function splitLeft(f, set = {}) {
+  const left = Math.max(0, Math.round(f.left)), typed = (v) => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)), start = left >= 5 ? slideFor(left).start : 0, extra = Math.max(0, Number(set.extra) || 0);
+  const debt = f.debt > 0 && extra ? extra : f.costlyDebt > 0 ? start : 0, rest = Math.max(0, left - debt);
+  const goal = !f.steps.starter.done ? 'starter' : f.costlyDebt > 0 || f.steps.buffer.done ? '' : 'buffer', want = typed(set.save) ? Math.max(0, Number(set.save)) : start;
+  const save = goal ? Math.round(Math.min(want, rest, f.steps[goal].short)) : 0;
+  return { left, debt, save, goal, free: Math.max(0, rest - save) };
+}
 // Paying off the costly debts alone: what an extra amount saves against today's minimums, and what goes where this month.
 function clearPlan(costly, extra, method) {
   const plan = payoff(costly, extra, method), base = payoff(costly, 0, method, false);
@@ -1698,20 +1789,56 @@ function goalPays(it) {
 }
 const goalNext = (it) => { const p = goalPays(it); return p.list.find((x) => !p.done.includes(x.id) && Number(byId(money().debts, x.id)?.balance) > 0) || null; };
 const payText1 = (p) => { const d = byId(money().debts, p.id), all = p.amount >= Number(d.balance) - 0.005; return all ? `Pay off ${debtName(d)} with ${fmtExact(p.amount)}` : `Pay ${fmtPay(p.amount)} to ${debtName(d)}`; };
-const monthsOut = (n) => { const d = new Date(); return dayISO(new Date(d.getFullYear(), d.getMonth() + n + 1, 0)); };
-function syncDebtGoal() {
-  const it = debtGoal(); if (!it || !costlyNow().length || !autoOf(it).includes('targetDate')) return;
-  const p = clearPlan(costlyNow(), goalExtra(it), money().method); it.targetDate = p.never ? '' : monthsOut(p.months);
+// Why this amount: the minimum the lender asks for plus the extra, and where the rest of the left over goes.
+function payWhy(p) {
+  const d = byId(money().debts, p.id), min = Math.min(debtMin(d), Number(d.balance)), more = Math.round(p.amount - Math.ceil(min - 0.005)), s = planSplit(), rest = [s.save ? `${fmtMoney(s.save)} to savings` : '', s.free ? `${fmtMoney(s.free)} for you to keep` : ''].filter(Boolean);
+  const text = [more >= 1 && p.amount < Number(d.balance) - 0.005 ? `The ${fmtPay(min)} minimum plus ${fmtMoney(more)} extra.` : '', s.debt && s.debt <= s.left && rest.length ? `The other ${fmtMoney(s.left - s.debt)} left over: ${andList(rest)}.` : '', s.debt ? planWhy(s) : ''].filter(Boolean).join(' ');
+  return text ? `<p class="one-why">${text}</p>` : '';
 }
+const monthsOut = (n) => { const d = new Date(); return dayISO(new Date(d.getFullYear(), d.getMonth() + n + 1, 0)); };
+const planSig = (it) => JSON.stringify([costlyNow().map((d) => [d.id, Number(d.balance), Number(d.rate), Math.round(debtMin(d))]), Math.round(goalExtra(it)), money().method]);
+const forecast = (it) => { const p = clearPlan(costlyNow(), goalExtra(it), money().method); return p.never ? '' : monthsOut(p.months); };
+const monthAfter = (m) => { const [y, n] = m.split('-').map(Number); return dayISO(new Date(y, n, 1)).slice(0, 7); };
+// Months since the date was set that ended without a payment logged. The month we are in still has time.
+function missedMonths(plan, paid, now) { const out = []; for (let m = plan.m; m < now && out.length < 24; m = monthAfter(m)) if (!paid.includes(m)) out.push(m); return out; }
+// The goal keeps the date it was given (plan). A change to the numbers sets a new one; a month without a payment does not, so it can be explained.
+function syncDebtGoal(paid = false) {
+  const it = debtGoal(); if (!it || !costlyNow().length || !autoOf(it).includes('targetDate')) return;
+  const to = forecast(it), sig = planSig(it), now = thisMonth();
+  if (!it.plan) {
+    // A goal from before dates were kept: start from the date it shows, no further back than last month.
+    const last = dayISO(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)).slice(0, 7), made = String(it.createdAt || '').slice(0, 7);
+    it.plan = { date: it.targetDate || to, m: it.targetDate && made < now ? (made > last ? made : last) : now, sig }; it.paidIn = it.pays?.done?.length ? [it.pays.m] : [];
+  }
+  else if (!paid && it.plan.sig !== sig) it.plan = { date: to, m: now, sig };
+  else it.plan = { ...it.plan, sig };
+  it.targetDate = to; if (!slipOf(it)) it.plan = { ...it.plan, date: to };
+}
+function slipOf(it = debtGoal()) {
+  if (!it?.plan?.date || !costlyNow().length || !autoOf(it).includes('targetDate')) return null;
+  const to = forecast(it), missed = missedMonths(it.plan, it.paidIn || [], thisMonth()); if (!to || !missed.length || to <= it.plan.date) return null;
+  const [y, m] = it.plan.date.split('-').map(Number), d = new Date(), left = (y - d.getFullYear()) * 12 + (m - 1 - d.getMonth()), now = goalExtra(it), need = left >= 1 ? extraFor(costlyNow(), left, money().method) : 0, more = Math.max(0, need - now);
+  return { from: it.plan.date, to, missed, need, more, ok: left >= 1 && more >= 1 && need <= Math.max(0, facts().left) };
+}
+const slipMonth = (m, year) => new Date(`${m.slice(0, 7)}-01T00:00:00`).toLocaleDateString(undefined, { month: year ? 'short' : 'long', ...(year ? { year: 'numeric' } : {}) });
+function slipHTML() {
+  const s = slipOf(); if (!s) return '';
+  return `<section class="slip" role="status"><p><b>Your debt-free date moved from ${slipMonth(s.from, 1)} to ${slipMonth(s.to, 1)}.</b> No payment was logged for ${andList(s.missed.slice(-3).map((m) => slipMonth(m)))}. ${s.ok ? `${fmtMoney(s.more)} more a month from now on gets the old date back.` : 'If you paid, log it and the date comes back.'}</p>
+    <div class="slip-acts">${s.ok ? `<button class="btn btn-sm btn-primary" data-action="slip-catch" data-extra="${s.need}">Pay ${fmtMoney(s.more)} more a month</button>` : ''}<button class="btn btn-sm" data-action="slip-paid">I did pay</button><button class="btn btn-sm btn-ghost" data-action="slip-keep">Keep ${slipMonth(s.to, 1)}</button></div></section>`;
+}
+// Brings the date up to today when a new month has started. Only then is anything saved.
+function dayTurn() { const it = debtGoal(); if (!it) return; const was = JSON.stringify([it.targetDate, it.plan]); syncDebtGoal(); if (JSON.stringify([it.targetDate, it.plan]) !== was) { save(); if (!typingNow() && !ui.modal) render(); } }
 // Called with the debt as it was. Returns what undo needs.
 function goalPaid(id) {
   const it = debtGoal(); if (!it) return null;
-  const was = { pays: it.pays, extraAt: it.extraAt, budget: it.budget, extraDebt: money().extraDebt, targetDate: it.targetDate }, p = goalPays(it);
+  const was = { pays: it.pays, extraAt: it.extraAt, budget: it.budget, extraDebt: money().extraDebt, targetDate: it.targetDate, plan: it.plan, paidIn: it.paidIn }, p = goalPays(it), late = ui.debtPay?.late;
+  it.paidIn = [...new Set([...(it.paidIn || []), late || thisMonth()])].slice(-36);
   if (Number(money().extraDebt) !== Number(it.extraAt)) it.budget = costlyMins() + (Number(money().extraDebt) || 0);
-  it.pays = { ...p, done: [...new Set([...p.done, id])] };
+  // A payment for an earlier month leaves this month's still to make.
+  if (!late) it.pays = { ...p, done: [...new Set([...p.done, id])] };
   return { it, was };
 }
-function goalSettle(it) { money().extraDebt = it.extraAt = Math.max(0, Math.round(it.budget - costlyMins())); syncDebtGoal(); }
+function goalSettle(it) { money().extraDebt = it.extraAt = Math.max(0, Math.round(it.budget - costlyMins())); syncDebtGoal(true); }
 function goalUndo(g) { if (!g) return; const { extraDebt, ...rest } = g.was; Object.assign(g.it, rest); money().extraDebt = extraDebt; }
 
 function movesNow() {
@@ -1725,8 +1852,24 @@ function moveGains(m, x) {
   if (m.id === 'debt') { const p = clearPlan(costlyNow(), x, money().method); return [[p.saved === null ? 'Real progress' : fmtMoney(Math.round(p.saved)), p.saved === null ? 'minimums alone never clear it' : 'less interest than paying minimums'], [p.never ? 'Not yet' : monthLabel(p.months), facts().costly.every((d) => d.type === 'card') ? 'cards paid off' : 'paid off']]; }
   return [[monthLabel(Math.ceil(m.short / x)), 'you get there'], [fmtMoney(m.short), 'to go']];
 }
+const planSplit = (extra = money().extraDebt) => { const m = money(), at = ['starter', 'buffer'].map(stepItem).find((it) => it && isActive(it) && Number(it.saveAt) > 0); return splitLeft(facts(), { extra, save: m.saveEach !== '' ? m.saveEach : at?.saveAt }); };
+const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0] || '');
+const planTop = () => { const c = costlyNow(); return c.length ? clearPlan(c, 0, money().method).order[0] : null; };
+const planWhy = (s) => { const top = planTop(), rate = top && Number(top.rate) > 0 ? ` because it costs you ${plainNum(top.rate)}%` : ''; return s.debt && top ? `Debt comes first${rate}${s.save ? `, with a little saved so a surprise does not go back on ${top.type === 'card' ? 'a card' : 'credit'}` : ''}.` : s.save ? 'You have no costly debt, so your safety comes first.' : ''; };
+// The same sentence everywhere: where the left over goes, and why.
+function planSays(s = planSplit()) {
+  const f = facts(); if (s.left < 5 || (!s.debt && !s.save)) return '';
+  const top = planTop();
+  const parts = [s.debt ? `${fmtMoney(s.debt)} extra ${top ? `to ${debtName(top)}` : 'toward debt'}` : '', s.save ? `${fmtMoney(s.save)} to savings` : '', s.free ? `${fmtMoney(s.free)} for you to keep` : ''].filter(Boolean);
+  const why = planWhy(s);
+  return `Your plan for the ${fmtMoney(s.left)} left over: ${andList(parts)}. ${why}`.trim();
+}
 const gainsHTML = (m, x) => moveGains(m, x).map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('');
-const slideText = (m, x) => { const f = facts(), rest = f.left - x; return `${m.id === 'debt' ? 'Pay' : 'Save'} <b>${fmtMoney(x)}</b> ${m.id === 'debt' ? 'extra ' : ''}a month. That leaves ${fmtMoney(Math.max(0, rest))}.${m.id === 'debt' && !f.steps.starter.done && rest > 0 ? ' Use some of it to build one month of safety.' : ''}`; };
+const slideText = (m, x) => {
+  if (m.id !== 'debt') return `Save <b>${fmtMoney(x)}</b> a month. That leaves ${fmtMoney(Math.max(0, facts().left - x))}.`;
+  const s = planSplit(x), mins = Math.ceil(costlyMins() - 0.005), rest = Math.max(0, s.left - s.debt);
+  return `Pay <b>${fmtMoney(x)}</b> extra a month on top of your ${fmtMoney(mins)} minimum${costlyNow().length > 1 ? 's' : ''}, ${fmtMoney(mins + x)} in total. ${s.save ? `Of the ${fmtMoney(rest)} left, ${fmtMoney(s.save)} goes to savings${s.free ? ` and ${fmtMoney(s.free)} is yours to keep` : ''}.` : `That leaves ${fmtMoney(rest)}.`}`;
+};
 // Which of Max's clips suits the move: cards turning into coins, a rising chart, the first bill, a straight look; a coin toss for the rest.
 const cardsOnly = () => costlyNow().every((d) => d.type === 'card');
 const MOVE_CLIP = { debt: 7, raise: 3, stream: 6, left: 2 };
@@ -1754,7 +1897,7 @@ function bestMovesHTML(one) {
 function planSteps(it) {
   if (it === debtGoal()) {
     const p = goalPays(it), order = clearPlan(costlyNow(), goalExtra(it), money().method).order || [], next = order.find((d) => !p.list.some((x) => x.id === d.id)), name = (id) => debtName(byId(money().debts, id));
-    return [{ t: `Plan set at ${fmtPay(costlyMins() + goalExtra(it) || it.budget)} a month in total`, done: true, w: '' }, ...p.list.filter((x) => byId(money().debts, x.id)).map((x) => ({ t: p.done.includes(x.id) ? `${name(x.id)} payment made` : payText1(x), done: p.done.includes(x.id), w: 'This month' })),
+    return [{ t: `Plan set at ${fmtPay(costlyMins() + goalExtra(it) || it.budget)} a month in total${goalExtra(it) >= 1 ? `: ${fmtPay(costlyMins())} minimum${costlyNow().length > 1 ? 's' : ''} plus ${fmtMoney(goalExtra(it))} extra` : ''}`, done: true, w: '' }, ...p.list.filter((x) => byId(money().debts, x.id)).map((x) => ({ t: p.done.includes(x.id) ? `${name(x.id)} payment made` : payText1(x), done: p.done.includes(x.id), w: 'This month' })),
       ...(costlyNow().length > p.list.filter((x) => Number(byId(money().debts, x.id)?.balance) > 0).length ? [{ t: 'Pay the minimum on the others', w: 'This month' }] : []), ...(next ? [{ t: `Then ${debtName(next)}, and on down the list`, w: 'Later' }] : [])];
   }
   if (it.moneyStep || it.lifeStep) return it.milestones.map((m) => ({ t: esc(m.text), done: m.done, w: '' }));
@@ -1767,6 +1910,7 @@ function planHTML(it) {
     <article class="bm bm-plan"><div class="bm-in"><h3>${esc(it.title)}${it.targetDate ? ` by ${new Date(`${it.targetDate}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : ''}</h3>
       ${goal ? `<div class="bm-bar" role="img" aria-label="${Math.round(frac * 100)}% cleared"><i style="width:${Math.max(1, frac * 100).toFixed(1)}%"></i></div><p>${fmtMoney(owe)} to go${frac >= 0.01 ? `, ${Math.round(frac * 100)}% cleared` : ''}</p>` : ''}
       <ol class="bm-steps">${steps.map((s, i) => `<li class="${s.done ? 'done' : ''}"><i>${s.done ? I.check : i + 1}</i><span>${s.t}</span><small>${s.w}</small></li>`).join('')}</ol>
+      ${goal ? slipHTML() : ''}
       ${goal && !next && owe > 0 ? '<p>This month is paid. The next payment shows here when the new month starts.</p>' : ''}
       <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}${ui.view === 'life' ? '' : '<button class="btn" data-action="plan-close">Back to today</button>'}${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
       ${goal ? '<p class="bms-note">You make the payments at your bank. Outworth never moves money.</p>' : ''}</div></article></section>`;
@@ -1781,10 +1925,10 @@ function setUpMove(id) {
   commit(() => {
     if (id === 'debt') {
       const owe = facts().costlyDebt; mm.extraDebt = x;
-      it = start('income', m.title.split(',')[0], { moneyStep: 'debt', stage: 'building', horizon: 'now', impact: 5, effort: 1, why: byId(MONEY_STEPS, 'debt').why, nextAction: 'Make this month\'s payment', milestones: [], auto: ['targetDate'], budget: costlyMins() + x, extraAt: x, startOwed: owe, pays: null }); syncDebtGoal();
+      it = start('income', m.title.split(',')[0], { moneyStep: 'debt', stage: 'building', horizon: 'now', impact: 5, effort: 1, why: byId(MONEY_STEPS, 'debt').why, nextAction: 'Make this month\'s payment', milestones: [], auto: ['targetDate'], budget: costlyMins() + x, extraAt: x, startOwed: owe, pays: null, plan: null, paidIn: [], targetDate: '' }); syncDebtGoal();
     } else if (id === 'left' || id === 'starter' || id === 'buffer') {
       const st = byId(MONEY_STEPS, id), first = id === 'left' ? 'Cancel one thing you no longer use' : m.slide ? `Set up an automatic transfer of ${fmtMoney(x)} a month to savings` : 'Set up a small automatic transfer to savings', how = [first, ...st.how.slice(id === 'left' ? 1 : 2)];
-      it = start('income', st.title, { moneyStep: id, stage: 'building', horizon: 'now', impact: 5, effort: 1, why: st.why, nextAction: first, targetDate: m.slide ? monthsOut(Math.ceil(m.short / x)) : '', milestones: how.map((text) => ({ id: uid(), text, done: false })) });
+      it = start('income', st.title, { moneyStep: id, ...(m.slide ? { saveAt: x } : {}), stage: 'building', horizon: 'now', impact: 5, effort: 1, why: st.why, nextAction: first, targetDate: m.slide ? monthsOut(Math.ceil(m.short / x)) : '', milestones: how.map((text) => ({ id: uid(), text, done: false })) });
     } else if (id === 'rate') it = start('income', m.title, { moneyStep: 'rate', stage: 'building', horizon: 'now', impact: 3, effort: 1, nextAction: 'Call the card with the highest rate and ask for a lower one', milestones: ['Call the card with the highest rate and ask for a lower one', 'Call the others', 'Update the rates in your numbers'].map((text) => ({ id: uid(), text, done: false })) });
     else if (m.life) { it = start('life', m.title, { lifeStep: m.life, lifeIdea: m.idea, lifeWon: false, stage: 'building', horizon: 'now', impact: 4, effort: 1, nextAction: m.steps[0], milestones: m.steps.map((text) => ({ id: uid(), text, done: false })) }); }
     else if (m.item) { it = item(m.item); undo.before = JSON.stringify(it); const had = autoOf(it); it.auto = ['nextAction']; it.autoStep = 0; fillItem(it); it.auto = [...new Set([...had, 'nextAction'])]; if (it.stage !== 'building') { it.stage = 'building'; it.auto = it.auto.filter((k) => k !== 'stage'); } touch(it); }
@@ -1808,6 +1952,21 @@ function actionQueue() {
   const list = sortItems(activeItems().filter((it) => it.nextAction && !(it === debtGoal() && !goalNext(it))));
   return list.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it) - rank(b.it) || a.i - b.i).map((x) => x.it);
 }
+// Next to the first action: your own goal when that one is about money, the money action when it is about a goal.
+function pairFor(one, queue) {
+  if (!one) return null;
+  const skip = skippedToday(), rest = queue.filter((it) => it !== one && !skip.includes(it.id) && !!it.moneyStep !== !!one.moneyStep);
+  return rest.find((it) => it.domain !== 'life') || rest[0] || null;
+}
+function pairHTML(it) {
+  const pay = it === debtGoal();
+  return `<section class="one one-pair" data-id="${it.id}" style="--c:${domainOf(it).color}"><div class="eyebrow">${it.moneyStep ? 'And for your money' : 'And for your own goal'}</div>
+    <p class="one-action">${pay ? payText1(goalNext(it)) : esc(it.nextAction)}</p>
+    <div class="one-foot"><span class="one-for"><span class="dot"></span><span>For <b>${esc(it.title) || 'Untitled'}</b></span></span><span class="grow"></span>
+      <button class="btn" data-action="not-today">Not today</button>
+      ${it.moneyStep || it.lifeStep || autoOf(it).includes('nextAction') ? '<button class="btn" data-action="plan-open">See the plan</button>' : ''}
+      ${pay ? '<button class="btn" data-action="goal-pay">I made this payment</button>' : `<button class="btn" data-action="complete-next">${I.check}Done</button>`}</div></section>`;
+}
 function oneThingHTML(it, queue) {
   if (!it) {
     if (queue.length) return `<section class="one is-empty"><div class="eyebrow">Next action</div><p class="one-action">That is enough for today.</p>
@@ -1822,6 +1981,7 @@ function oneThingHTML(it, queue) {
   return `<section class="one has-max" data-id="${it.id}" style="--c:${domainOf(it).color}">${mascot('bm-max', '', state.settings.onboarded ? itemClip(it) : 0)}
     <div class="eyebrow">Next action<span class="one-date">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span></div>
     <p class="one-action">${it === debtGoal() ? payText1(goalNext(it)) : esc(it.nextAction)}</p>
+    ${it === debtGoal() ? payWhy(goalNext(it)) : ''}
     <div class="one-foot">
       <span class="one-for"><span class="dot"></span><span>For <b>${esc(it.title) || 'Untitled'}</b>${feeds ? `, which supports <b>${esc(feeds.title) || 'Untitled'}</b>` : ''}${due !== null ? ` · <span class="${due < 0 ? 'overdue' : due <= 14 ? 'due-soon' : ''}">${fmtDue(it.targetDate)}</span>` : ''}</span></span>
       <span class="grow"></span>
@@ -1855,10 +2015,10 @@ function renderFocus() {
 
   const queue = actionQueue();
   const skips = skippedToday();
-  const one = queue.find((it) => !skips.includes(it.id));
+  const one = queue.find((it) => !skips.includes(it.id)), pair = pairFor(one, queue);
   const section = (title, hint, body, extra = '') => `<section><div class="section-head"><h3>${title}</h3>${hint ? `<span class="hint">${hint}</span>` : ''}<span class="grow"></span>${extra}</div>${body}</section>`;
   const rows = (list, empty, opts) => `<div class="rows">${list.length ? list.map((it) => rowHTML(it, opts)).join('') : `<div class="row-empty">${empty}</div>`}</div>`;
-  const also = [...focus, ...inMotion.filter((it) => !focusSet.has(it.id))].filter((it) => it !== one);
+  const also = [...focus, ...inMotion.filter((it) => !focusSet.has(it.id))].filter((it) => it !== one && it !== pair);
   const moves = bestMovesHTML(queue.length > 0);
   const hasCover = covers.has(NORTHSTAR_COVER);
   const someday = act.filter((it) => !placeInTime(it)).length;
@@ -1870,7 +2030,7 @@ function renderFocus() {
 
   return samplesNotice() + `<div id="backup-notice">${backupNoticeHTML()}</div><div class="focus-page">
     ${quoteHTML()}
-    ${queue.length && !(ui.planOf && item(ui.planOf)) ? oneThingHTML(one, queue) : ''}
+    ${queue.length && !(ui.planOf && item(ui.planOf)) ? `${oneThingHTML(one, queue)}${pair ? pairHTML(pair) : ''}${slipHTML()}` : slipHTML()}
     ${moves}
     <div class="northstar ${hasCover ? 'has-cover' : ''}" data-cover-drop="${NORTHSTAR_COVER}">
       ${hasCover ? `<img class="northstar-bg" src="${covers.get(NORTHSTAR_COVER)}" alt=""><div class="northstar-shade"></div>` : ''}
@@ -1884,7 +2044,7 @@ function renderFocus() {
     <div class="focus">
       <div class="focus-main">
         ${queue.length || moves ? '' : oneThingHTML(one, queue)}
-        ${section(focus.length ? 'Also this week' : 'Also in motion', '', rows(also, focus.length || one ? 'Nothing else. One thing at a time.' : 'Pick up to three items in your weekly review and they will sit here.', {}), `<button class="btn btn-sm btn-ghost" data-action="review">${I.review}${s.lastReviewAt ? 'Review' : 'Start a review'}</button>`)}
+        ${section(focus.length ? 'Also this week' : 'Also in motion', '', rows(also, focus.length || one ? 'Nothing else this week.' : 'Pick up to three items in your weekly review and they will sit here.', {}), `<button class="btn btn-sm btn-ghost" data-action="review">${I.review}${s.lastReviewAt ? 'Review' : 'Start a review'}</button>`)}
         ${insightsHTML()}
         ${more ? `<details class="fold focus-more" id="focus-more" ${ui.focusMore ? 'open' : ''}><summary>More: committed, quiet and recent</summary><div class="focus-more-body">${more}</div></details>` : ''}
       </div>
@@ -2105,7 +2265,8 @@ function moneyFacts(m, streams) {
     cover: { done: essentials > 0 && earned >= essentials + mins, frac: part(earned, essentials + mins), short: Math.max(0, essentials + mins - earned) },
     dream: { done: goal > 0 && income >= goal, frac: part(income, goal), short: Math.max(0, goal - income) },
   };
-  const current = Object.keys(steps).find((k) => !steps[k].done) || null;
+  // Costly debt comes before the first month of savings, as in the plan for what is left over (splitLeft).
+  const first = Object.keys(steps).find((k) => !steps[k].done) || null, current = first === 'starter' && costlyDebt > 0 ? 'debt' : first;
   return { pay, earned, income, essentials, extras: N(m.extras), mins, left, debt, costly, costlyDebt, cash, buffer, goal, gap: Math.max(0, goal - income), steps, current };
 }
 
@@ -2269,7 +2430,7 @@ const MONEY_STEPS = [
   { id: 'starter', name: 'One month of safety', title: 'Save one month of essentials', why: 'A small cushion means a car repair stays a nuisance and does not become new debt.',
     how: ['Open a separate savings account so the money is out of sight', 'Set an automatic transfer for the day after payday, even a small one', 'Send any windfall there until one month of essentials is covered'] },
   { id: 'debt', name: 'Clear costly debt', title: 'Clear costly debt', why: 'High interest quietly takes money you already earned. Clearing it gives you that money back every month.',
-    how: ['Keep paying the minimum on everything so nothing falls behind', 'Send every spare amount to one debt until it is gone', 'Call each lender and ask for a lower rate or a hardship plan', 'When one clears, move its payment to the next'] },
+    how: ['Keep paying the minimum on everything so nothing falls behind', 'Send your planned extra to one debt until it is gone', 'Call each lender and ask for a lower rate or a hardship plan', 'When one clears, move its payment to the next'] },
   { id: 'buffer', name: 'A full safety buffer', title: 'Build a full safety buffer', why: 'With a few months covered you can turn down bad work, change jobs or give a venture a fair try.',
     how: ['Raise the automatic transfer by what you used to pay on debt', 'Keep it somewhere easy to reach', 'Refill it first whenever you use it'] },
   { id: 'stream', name: 'First income stream', title: 'Earn from a first income stream', why: 'The first payment from someone who is not your employer proves it can be done.',
@@ -2283,7 +2444,7 @@ const stepItem = (id) => state.items.find((it) => it.moneyStep === id && it.stag
 function stepStatus(f, id) {
   const s = f.steps[id];
   if (id === 'left') return f.left > 0 ? `${fmtMoney(f.left)} left over each month` : `${fmtMoney(s.short)} short each month`;
-  if (id === 'starter' || id === 'buffer') { if (s.done) return `${fmtMoney(f.cash)} saved`; const n = monthsToSave(s.short, f.left); return `${fmtMoney(s.short)} to go${n !== Infinity ? `, about ${inMonths(n)} if all ${fmtMoney(f.left)} left over goes here` : ''}`; }
+  if (id === 'starter' || id === 'buffer') { if (s.done) return `${fmtMoney(f.cash)} saved`; const save = planSplit().goal === id ? planSplit().save : 0, n = save ? monthsToSave(s.short, save) : Infinity; return `${fmtMoney(s.short)} to go${n !== Infinity ? `, about ${inMonths(n)} at ${fmtMoney(save)} a month` : ''}`; }
   if (id === 'debt') return s.done ? 'No costly debt' : `${fmtMoney(f.costlyDebt)} at ${Number(money().costlyRate) || 8}% or more`;
   if (id === 'stream') return s.done ? `${fmtMoney(f.earned)} a month` : 'Nothing earning yet';
   if (id === 'cover') return `${fmtMoney(f.earned)} of ${fmtMoney(f.essentials + f.mins)} a month`;
@@ -2527,6 +2688,7 @@ function moneyStepHTML(f) {
   return `<section class="one money-step"><div class="eyebrow">Your step now<span class="one-date">${n} of ${MONEY_STEPS.length}</span></div>
     <p class="one-action">${step.title}</p><p class="money-why">${step.why}</p>
     ${s.frac > 0 ? `<div class="cover thin"><i class="pay" style="width:${(s.frac * 100).toFixed(1)}%"></i></div>` : ''}
+    ${planSays() ? `<p class="money-plan">${planSays()}</p>` : ''}
     <ol class="money-how">${step.how.map((h) => `<li>${h}</li>`).join('')}</ol>
     <div class="one-foot"><span class="one-for">${stepStatus(f, step.id)}</span><span class="grow"></span>${step.id === 'left' || step.id === 'stream' ? `<button class="btn" data-action="money-tab" data-tab="ideas">See ideas</button>` : ''}${act}</div></section>`;
 }
@@ -2534,8 +2696,9 @@ function gapHTML(f) {
   const base = freedomNow(), list = moversOf(base), m = money();
   const head = `<div class="section-head"><h3>What moves your date</h3><span class="hint">biggest first</span></div>`;
   const blank = state.items.filter((it) => canPlan(it) && canEarn(it) && !Number(it.earnsGoal) && !Number(it.earnsNow)).slice(0, 2);
-  const room = Math.floor(Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0))), e = f.debt > 0 && room >= 1 ? effectOf({ extra: room }, base) : null;
-  const debt = e ? `<div class="row plain" data-action="show-debt" tabindex="0" role="button" style="--c:var(--accent)"><div class="row-body"><div class="row-title"><span class="dot"></span><span>Pay debt faster</span></div><div class="row-next">Put the ${fmtMoney(room)} you have left over toward debt each month.</div></div><div class="row-side"><b>${e.text}</b></div></div>` : '';
+  // Only what the plan says, and only until an extra is set.
+  const room = Number(m.extraDebt) ? 0 : planSplit().debt, e = room >= 1 ? effectOf({ extra: room }, base) : null;
+  const debt = e ? `<div class="row plain" data-action="show-debt" tabindex="0" role="button" style="--c:var(--accent)"><div class="row-body"><div class="row-title"><span class="dot"></span><span>Pay debt faster</span></div><div class="row-next">Put ${fmtMoney(room)} of the ${fmtMoney(f.left)} left over toward debt each month.</div></div><div class="row-side"><b>${e.text}</b></div></div>` : '';
   if (!list.length && !blank.length && !debt && f.goal && !f.gap && base.free === 0) return '';
   if (!list.length && !blank.length && !debt) return `<section>${head}<div class="rows"><div class="row-empty">Open a career move, stream or venture and fill in what it could earn. It will count here. <button class="link-btn" data-action="money-tab" data-tab="ideas">Browse ideas</button></div></div></section>`;
   const row = (it, body, side) => `<div class="row plain" data-id="${it.id}" style="--c:${domainOf(it).color}" tabindex="0" role="button"><div class="row-body"><div class="row-title"><span class="dot"></span><span>${esc(it.title) || 'Untitled'}</span></div><div class="row-next">${body}</div></div><div class="row-side">${side}</div></div>`;
@@ -2565,7 +2728,7 @@ function debtLiveHTML() {
     <table class="mtable dtable"><caption>What to pay this month</caption><thead><tr><th>${many ? 'In this order' : 'Debt'}</th><th>Pay</th><th>Of that, interest</th><th>Cleared by</th></tr></thead>
       <tbody>${order.map((d, i) => `<tr class="${many && !i && extra ? 'first' : ''}"><td>${debtName(d)} <small>${d.rate === '' ? 'no rate' : `${plainNum(d.rate)}%`}${minIsEstimate(d) ? ', estimated' : ''}</small></td><td><b>${fmtPay(info(d).first)}</b></td><td>${fmtMoney(Math.min(debtInterest(d), info(d).first))}</td><td>${monthLabel(info(d).cleared)}</td></tr>`).join('')}
       ${many ? `<tr class="total"><td>Total</td><td><b>${fmtPay(plan.debts.reduce((n, d) => n + d.first, 0))}</b></td><td>${fmtMoney(owed.reduce((n, d) => n + Math.min(debtInterest(d), info(d).first), 0))}</td><td>${monthLabel(plan.months)}</td></tr>` : ''}</tbody></table>
-    <p class="debt-text">${text}</p>
+    <p class="debt-text">${text}</p>${slipHTML()}
     ${debtChartHTML(plan, base)}
     ${compareHTML(c, many)}
     <p class="inline-note">${many ? 'When a debt clears, its whole payment moves to the next one. ' : ''}Assumes fixed rates and payments, no new borrowing and no early payoff fees. Check those with your lender.</p>`;
@@ -2584,12 +2747,12 @@ function debtAdviceHTML(c, owed, extra, f) {
     head = same ? `Start with ${debtName(top)}` : `Cheapest for you: ${method}`;
     body = `Pay the minimum on everything, then put ${extra ? `the extra ${fmtMoney(extra)}` : 'anything spare'} on <b>${debtName(top)}</b>${same ? '' : `, your ${top.rate === '' ? 'first' : `${plainNum(top.rate)}%`} debt,`} until it is gone. ${trade}`;
   }
-  const room = Math.floor(Math.max(0, f.left));
-  if (!extra && room >= 1) {
+  const room = extra ? 0 : planSplit().debt, says = planSays();
+  if (says) body += ` ${says}`;
+  if (room >= 1) {
     const with_ = payoff(owed, room, c.best), plain = payoff(owed, 0, c.best);
-    if (!with_.never && !plain.never) body += ` You have ${fmtMoney(room)} left over each month. Using all of it would save ${fmtMoney(plain.interest - with_.interest)} in interest and finish ${inMonths(plain.months - with_.months)} sooner.`;
+    if (!with_.never && !plain.never) body += ` That ${fmtMoney(room)} would save ${fmtMoney(plain.interest - with_.interest)} in interest and finish ${inMonths(plain.months - with_.months)} sooner.`;
   }
-  if (f.current === 'starter') body += ' Build your one month of savings first, so a surprise does not go back on a card.';
   const m = money(), sw = owed.length > 1 && !same && m.method !== c.best;
   return `<div class="advice"><div class="eyebrow">Suggested strategy</div><b>${head}</b><p>${body}</p>${sw ? `<button class="btn btn-sm" data-action="money-method" data-method="${c.best}">Switch to it</button>` : ''}</div>`;
 }
@@ -2629,7 +2792,7 @@ function debtPlanHTML(f) {
   if (!f.debt) return '';
   const m = money();
   return `<section class="panel"><div class="section-head"><h3>Debt payoff</h3><span class="grow"></span><button class="btn btn-sm" data-action="debt-pay">Log a payment</button></div>
-    <div class="debt-controls"><label>Extra each month ${moneyInput('extraDebt', m.extraDebt, 'Extra payment each month')}</label>${f.left > 0 ? `<button class="btn btn-sm btn-ghost" data-action="use-left">Use all ${fmtMoney(f.left)} left over</button>` : ''}
+    <div class="debt-controls"><label>Extra each month ${moneyInput('extraDebt', m.extraDebt, 'Extra payment each month')}</label>${!Number(m.extraDebt) && planSplit().debt ? `<button class="btn btn-sm btn-ghost" data-action="use-left">Use the plan, ${fmtMoney(planSplit().debt)} extra</button>` : ''}
       <span class="grow"></span><div class="segmented" role="group" aria-label="Which debt first"><button class="${m.method === 'rate' ? 'active' : ''}" data-action="money-method" data-method="rate" title="Least interest overall">Highest rate first</button><button class="${m.method === 'small' ? 'active' : ''}" data-action="money-method" data-method="small" title="Quickest first win">Smallest first</button></div></div>
     <div class="debt-controls"><label>Debt free in ${moneyInput('debtTarget', m.debtTarget, 'Months until debt free', '24')} months</label><span class="debt-target" id="debt-target">${debtTargetHTML()}</span></div>
     <div id="debt-live">${debtLiveHTML()}</div></section>`;
@@ -2743,7 +2906,7 @@ function worthChartHTML() {
   ui.worthChart = { all, W, L, R, series, y: Object.fromEntries(series.map(([k]) => [k, all.map((p) => (p[k] === null ? null : y(p[k])))])) };
   const when = m.chartYears === 1 ? 'a year' : `${m.chartYears} years`, last = pr?.rows[months], f = facts(), hit = (n) => (n > w.cash ? pr.rows.findIndex((r) => r.cash >= n) : -1), aim = Number(m.goalSavings) || 0;
   const each = m.saveEach === '' ? f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0) : Number(m.saveEach) || 0, goals = !pr ? [] : [[f.buffer, 'Full safety buffer'], [aim, 'Savings target']].map(([n, l]) => [hit(n), l]).filter(([i]) => i > 0).map(([i, l]) => `${l} around ${monthLabel(i)}.`);
-  const how = !pr ? '' : m.saveEach === '' ? (each >= 0 ? `Saving ${Number(m.extraDebt) && f.debt > 0 ? `the ${fmtMoney(each)} left each month after ${fmtMoney(m.extraDebt)} extra toward debt` : `all ${fmtMoney(each)} you have left each month`}${f.debt > 0 && !debtPlans().plan.never ? ', plus your debt payments once those are cleared' : ''}.` : `You spend ${fmtMoney(-each)} more than you bring in each month.`) : `Saving ${fmtMoney(each)} every month.${each > Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)) + 1 ? ` <span class="down">That is more than the ${fmtMoney(Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)))} you have left today.</span>` : ''}`;
+  const how = !pr ? '' : m.saveEach === '' ? (each >= 0 ? `If you saved ${Number(m.extraDebt) && f.debt > 0 ? `the ${fmtMoney(each)} left each month after ${fmtMoney(m.extraDebt)} extra toward debt` : `all ${fmtMoney(each)} you have left each month`}${f.debt > 0 && !debtPlans().plan.never ? ', plus your debt payments once those are cleared' : ''}.` : `You spend ${fmtMoney(-each)} more than you bring in each month.`) : `Saving ${fmtMoney(each)} every month.${each > Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)) + 1 ? ` <span class="down">That is more than the ${fmtMoney(Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)))} you have left today.</span>` : ''}`;
   const picks = [0, 1, 2, 3, 5, 10].filter((n) => n && n <= m.chartYears);
   return `${pr ? `<div class="wc-heads"><div><span><i class="cash"></i>Savings in ${when}</span><b>${fmtMoney(last.cash)}</b><small>${fmtMoney(w.cash)} today${pr.interest >= 1 ? `, ${fmtMoney(pr.interest)} of it from interest` : ''}</small></div><div><span><i class="net"></i>Net worth in ${when}</span><b>${signed(last.net)}</b><small>${signed(w.net)} today</small></div>
       <p>${how}${goals.length ? ` ${goals.join(' ')}` : ''}${pr.dry ? ` <span class="down">At this pace savings run out around ${monthLabel(pr.dry)}.</span>` : ''}</p></div>` : ''}
@@ -3487,7 +3650,7 @@ function renderInspector() {
 function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 
 /* ---------- Mutations ---------- */
-function commit(fn, opts = {}) { fn(); save(opts.immediate); if (opts.render !== false) render(); }
+function commit(fn, opts = {}) { fn(); askToKeep(); save(opts.immediate); if (opts.render !== false) render(); }
 function createItem(overrides = {}) {
   if (ui.filters.domain !== 'all' && ui.filters.domain !== 'life') overrides = { domain: ui.filters.domain, ...overrides };
   const it = blankItem({ auto: AUTO.filter((k) => !(k in overrides)), ...overrides });
@@ -3609,8 +3772,32 @@ function renderPalette() {
 }
 
 /* ---------- Modals ---------- */
-function openModal(html) { const root = $('#modal'); root.hidden = false; root.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`; }
-function closeModal() { const was = ui.modal; const root = $('#modal'); root.hidden = true; root.innerHTML = ''; ui.modal = null; ui.review = null; ui.resume = null; ui.gaps = null; if (was === 'profile') render(); setTimeout(playMoments, 400); }
+// While a window is open the page behind it cannot be reached, and Tab stays inside. Closing goes back to where you were.
+let modalFrom = null;
+const sameSpot = (el, root) => (!el ? null : el.id ? root.querySelector(`#${CSS.escape(el.id)}`) : el.dataset?.action ? [...root.querySelectorAll(`[data-action="${CSS.escape(el.dataset.action)}"]`)].find((x) => sameAs({ ...x.dataset }, { ...el.dataset })) : null);
+const modalStep = (root) => `${$('h2', root)?.textContent}|${$('.step-of', root)?.textContent}`;
+function openModal(html) {
+  const root = $('#modal'), opening = root.hidden, at = document.activeElement, was = opening ? '' : modalStep(root), inside = !opening && root.contains(at) && at;
+  if (opening) modalFrom = at === document.body ? null : at;
+  root.hidden = false; root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">${html}</div>`;
+  const box = $('.modal', root), h = $('h2', box); if (h) h.id = 'modal-title';
+  $$('.icon-btn[data-action="close-modal"]', box).forEach((b) => b.setAttribute('aria-label', 'Close'));
+  $('#app').inert = true;
+  // A redraw of the same step keeps its place. A new window or step starts at the top, where its name is read out.
+  const spot = inside && modalStep(root) === was ? sameSpot(inside, root) : null; (spot || box).focus({ preventScroll: true });
+}
+function leaveModal() {
+  $('#app').inert = false; const from = modalFrom; modalFrom = null;
+  setTimeout(() => { const a = document.activeElement; if ((a && a !== document.body) || ui.modal || ui.palette) return; const back = from?.isConnected && from.offsetParent ? from : sameSpot(from, $('#app')), el = back?.offsetParent ? back : $('#view'); el?.focus({ preventScroll: true }); }, 0);
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || momentOpen) return;
+  const root = [$('#palette'), $('#modal')].find((r) => r && !r.hidden), box = root?.firstElementChild; if (!box) return;
+  const list = $$('a[href], button, input, select, textarea, summary, [tabindex]', box).filter((x) => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length), a = document.activeElement, first = list[0], last = list[list.length - 1];
+  if (!first) { e.preventDefault(); return; }
+  if (!box.contains(a) || (e.shiftKey ? a === first || a === box : a === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+}, true);
+function closeModal() { const was = ui.modal; const root = $('#modal'); root.hidden = true; root.innerHTML = ''; leaveModal(); ui.modal = null; ui.review = null; ui.resume = null; ui.gaps = null; if (was === 'profile') render(); setTimeout(playMoments, 400); }
 
 function openHelp() {
   ui.modal = 'help';
@@ -3717,7 +3904,7 @@ async function unlinkFolder() { bak.handle = null; bak.folder = 'none'; bak.foun
 async function stopFolder() { if (bak.busy) await bak.busy; await unlinkFolder(); refreshBackups(); toast('Folder backups are off. The files already there stay.'); }
 // Puts a saved board in place of this one. Keys and the live-price choice stay as they are on this device.
 async function applyBoard(raw, keepImages) {
-  const parsed = migrate(raw), key = state.settings.ai.key, mine = state.money.market;
+  catchUp(); const parsed = migrate(raw), key = state.settings.ai.key, mine = state.money.market;
   state = parsed; state.money.market.on = mine.on; state.money.market.key = mine.key || state.money.market.key; ui.selectedId = null; ui.logDraft = ui.quick = ui.wi = null; delete state.firstRun;
   if (!state.settings.ai.key) state.settings.ai.key = key;
   const incoming = raw.covers && typeof raw.covers === 'object' ? Object.entries(raw.covers).filter(([, v]) => typeof v === 'string' && v.startsWith('data:image/')) : [];
@@ -3726,7 +3913,7 @@ async function applyBoard(raw, keepImages) {
 }
 // Keeps the board as it is, asks, and only then replaces it. Saying no removes the copy again.
 async function replaceBoard(raw, kind, ask, keepImages) {
-  let kept = null; try { kept = await keepPoint(kind); } catch (e) {}
+  catchUp(); let kept = null; try { kept = await keepPoint(kind); } catch (e) {}
   if (!confirm(`${ask} ${kept ? 'Your board as it is now is kept as a restore point first.' : worthKeeping() ? 'Your board as it is now could not be kept, so export a backup first if you are unsure.' : ''}`.trim())) { if (kept) await dropPoint(kept); return null; }
   return applyBoard(raw, keepImages);
 }
@@ -3755,7 +3942,7 @@ function backupsHTML() {
   const name = bak.handle ? `<b>${esc(bak.handle.name)}</b>` : '', when = bak.at ? `Last copy ${pointDay(bak.at).toLowerCase()}, ${pointTime(bak.at)}.` : 'No copy yet.';
   const box = (tone, text, btns) => `<div class="bk-box ${tone}"><p>${text}</p><div class="bk-btns">${btns}</div></div>`, btn = (a, l, main) => `<button class="btn ${main ? 'btn-primary' : ''}" data-action="${a}">${l}</button>`, off = btn('bak-off', 'Stop');
   const rows = (list) => `<ul class="bk-list">${list.map((p) => `<li><span>${pointName(p)}</span><small>${[POINT_KINDS[p.kind], plural(p.items, 'item')].filter(Boolean).join(', ')}</small><button class="btn btn-sm" data-action="bak-restore" data-point="${esc(p.id)}" aria-label="Restore ${esc(pointName(p))}">Restore</button></li>`).join('')}</ul>`;
-  const folder = !canPickFolder() ? box('', 'This browser cannot save to a folder by itself. Chrome and Edge can. Here, a copy can be downloaded each time you finish a weekly review.', `<button class="btn" data-action="bak-review" aria-pressed="${!!state.settings.backupOnReview}">${state.settings.backupOnReview ? 'Downloading after each review' : 'Download after each review'}</button>`)
+  const folder = !canPickFolder() ? box('', `This browser cannot save copies by itself. Save one now and then, to your files or cloud drive. ${copyAt() ? `Last copy ${pointDay(copyAt()).toLowerCase()}, ${pointTime(copyAt())}.` : 'No copy yet.'} The file includes your money numbers and is not encrypted.`, `${btn('bak-copy', 'Save a copy', true)}<button class="btn" data-action="bak-review" aria-pressed="${!!state.settings.backupOnReview}">${state.settings.backupOnReview ? 'Downloading after each review' : 'Download after each review'}</button>`)
     : !bak.db ? box('warn', 'This browser is not letting the page remember a folder, so use Export backup below.', '')
     : bak.found ? box('warn', `${name} already holds a backup from <b>${esc(foundDay(bak.found))}</b> with ${plural(bak.found.raw.items.length, 'item')}. Restore it, or keep the board you have now and back that up here? Keeping this board replaces the file for today's weekday and this month.`, btn('bak-restore-found', 'Restore it') + btn('bak-keep-mine', 'Keep this board') + off)
     : bak.folder === 'on' ? box('good', `Saving to ${name} by itself, shortly after you change something. ${when}`, btn('bak-now', 'Back up now') + off)
@@ -3765,14 +3952,34 @@ function backupsHTML() {
   return `<section class="bk"><h3>Automatic copies</h3>${folder}</section><section class="bk"><h3>Go back to an earlier day</h3>${bak.points.length ? `${rows(bak.points.slice(0, 5))}${bak.points.length > 5 ? `<details class="fold"><summary>${plural(bak.points.length - 5, 'earlier one')}</summary>${rows(bak.points.slice(5))}</details>` : ''}<p class="inline-note">Kept in this browser: one for each of the last ${KEEP_DAYS} days you used the board. They cannot help if the browser's data is cleared; the folder can. Cover images are not part of the daily ones. <button class="link-btn" data-action="bak-clear">Delete these</button></p>` : `<p class="inline-note">${bak.db ? 'The first one is made once the board has something of yours on it.' : 'This browser is not letting the page keep restore points.'}</p>`}</section>`;
 }
 const foundDay = (f) => { const t = Date.parse(f.raw.exportedAt); return Number.isFinite(t) ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'an unknown day'; };
+// Phones and browsers that cannot save to a folder: a copy is one tap, through the share sheet where there is one.
+// When it was made is kept apart from the board, so opening an old backup does not bring an old date back.
+const COPY_KEY = 'outworth.copy.at', COPY_DAYS = 30;
+const copyAt = () => { try { return Number(localStorage.getItem(COPY_KEY)) || 0; } catch (e) { return 0; } };
+function markCopy() { try { localStorage.setItem(COPY_KEY, String(Date.now())); } catch (e) {} refreshBackups(); }
+const changedAt = () => Math.max(0, ...[money().updatedAt, state.reviews[0]?.at, state.activity[0]?.ts, ...state.items.map((it) => (it.sample ? '' : it.updatedAt))].map((t) => Date.parse(t) || 0));
+async function saveCopy() {
+  let file = null; try { file = new File([backupText(true, 2)], `outworth-board-${todayStr()}.json`, { type: 'application/json' }); if (!navigator.canShare?.({ files: [file] })) file = null; } catch (e) { file = null; }
+  if (!file) return exportJSON();
+  try { await navigator.share({ files: [file], title: 'Outworth backup' }); markCopy(); toast('Copy saved. Keep it somewhere private.'); }
+  catch (e) { if (e?.name !== 'AbortError') exportJSON(); }
+}
+// Asks the browser not to clear this board by itself. It is a request, not a promise, so nothing on screen relies on it.
+let keepAsked = false;
+function askToKeep() { if (keepAsked || !worthKeeping()) return; keepAsked = true; try { navigator.storage?.persisted?.().then((on) => on || navigator.storage.persist?.()).catch(() => {}); } catch (e) {} }
 // Focus says something only when copies have stopped for three days, failed, or were never set up.
 function backupNoticeHTML() {
-  if (!bak.ready || !bak.db || !canPickFolder() || !worthKeeping() || !state.settings.onboarded || bak.found) return '';
+  if (!bak.ready || !worthKeeping() || !state.settings.onboarded || bak.found) return '';
   const old = !bak.at || Date.now() - bak.at > 3 * DAY, snooze = state.settings.backupSnooze, quiet = isISO(snooze) && daysUntil(snooze) > 0;
   const line = (text, act, label, later) => `<div class="bk-notice" role="status"><span>${text}</span><button class="btn btn-sm" data-action="${act}">${label}</button>${later ? '<button class="btn btn-sm btn-ghost" data-action="bak-later">Later</button>' : ''}</div>`;
+  if (!canPickFolder()) {
+    const at = copyAt(); if (quiet || (at && (Date.now() - at < COPY_DAYS * DAY || changedAt() < at))) return '';
+    return line(at ? `Your last copy is from ${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}. Save a fresh one.` : 'Your board is saved only on this device. Save a copy in case you lose it.', 'bak-copy', 'Save a copy', true);
+  }
+  if (!bak.db) return '';
   if (bak.folder === 'error') return line(`Backups to "${esc(bak.handle.name)}" are not working.`, 'data', 'Fix');
   if (bak.folder === 'paused' && old) return line(`Backups to "${esc(bak.handle.name)}" are paused.`, 'bak-resume', 'Resume');
-  if (bak.folder === 'none' && !quiet && state.items.filter((it) => !it.sample).length >= 3) return line('Your board is saved only in this browser.', 'data', 'Set up backups', true);
+  if (bak.folder === 'none' && !quiet && (moneyReady() || state.items.filter((it) => !it.sample).length >= 3)) return line('Your board is saved only in this browser.', 'data', 'Set up backups', true);
   return '';
 }
 function refreshBackups() {
@@ -3940,7 +4147,7 @@ function exportJSON() {
   const blob = new Blob([backupText(true, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `outworth-board-${todayStr()}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast('Backup downloaded.');
+  markCopy(); toast('Backup downloaded.');
 }
 async function importJSON(file) {
   try {
@@ -3954,7 +4161,7 @@ async function resetAll() {
   if (!confirm(`Clear every item, review, money number and setting? ${kept ? 'The board as it is now stays as a restore point in this browser until you delete it.' : 'This cannot be undone.'}${bak.handle ? ' Files in your backup folder stay too, and copying to it stops until you choose a folder again.' : ''}`)) { if (kept) await dropPoint(kept); return refreshBackups(); }
   if (bak.busy) await bak.busy;
   await unlinkFolder();
-  const theme = state.settings.theme;
+  catchUp(); const theme = state.settings.theme;
   state = defaultState(); state.settings.theme = theme; ui.selectedId = null; ui.logDraft = ui.quick = ui.wi = null; ui.filters = { stage: 'all', horizon: 'all', domain: 'all' };
   await clearCovers();
   commit(() => {}, { immediate: true }); closeModal(); toast('Board reset.');
@@ -4299,7 +4506,7 @@ function moveDeck() {
     add('cancel', 'money', 'Cancel one thing you no longer use', 'Look through last month\'s statement. Whatever you stop paying is yours again every month.', { now: pay('left') || pay('starter') || pay('debt') });
     add('top-costs', 'money', 'List your five biggest costs last month', 'Seeing them side by side usually shows one that could be smaller.', { go: 'numbers', now: pay('left') });
     add('ask-bill', 'money', 'Ask one company for a lower bill', 'Phone, internet or insurance. One call, and the worst answer is no.', { now: pay('left') || pay('starter') });
-    if (pay('starter') || pay('buffer')) add(`auto-${at}`, 'money', 'Set up an automatic transfer to savings', `Pick an amount you will not miss. You have ${short(at)} to go for ${at === 'starter' ? 'one month of safety' : 'your full safety buffer'}.`, { now: true });
+    if (pay('starter') || pay('buffer')) add(`auto-${at}`, 'money', 'Set up an automatic transfer to savings', `${planSplit().save ? `Your plan puts ${fmtMoney(planSplit().save)} a month there.` : 'Pick an amount you will not miss.'} You have ${short(at)} to go for ${at === 'starter' ? 'one month of safety' : 'your full safety buffer'}.`, { now: true });
     const owed = money().debts.filter((d) => Number(d.balance) > 0), card = owed.filter((d) => d.type === 'card' && Number(d.rate) > 0).sort((a, b) => b.rate - a.rate)[0];
     if (card) add(`rate-${card.id}`, 'money', `Ask for a lower rate on ${cut(card.name.trim() || 'your credit card', 40)}`, `It charges ${Number(card.rate)}% now. One call, and the worst answer is no.`, { go: 'numbers', now: pay('debt') });
     if (owed.length) add('autopay', 'money', 'Check that every debt pays its minimum by itself', 'Automatic payments mean no late fees and one less thing to remember.', { now: pay('debt') });
@@ -4582,7 +4789,7 @@ document.addEventListener('click', (e) => {
       case 'money-start': { const m = money(); const miss = m.pay === '' ? 'pay' : !Number(m.essentials) ? 'essentials' : ''; if (miss) { toast(miss === 'pay' ? 'Add your take-home pay. Zero is fine.' : 'Add what your essentials cost a month.'); $(`#view [data-money="${miss}"]`)?.focus(); return; } ui.moneyTab = 'plan'; commit(() => { m.started = true; snapshotMoney(); }, { immediate: true }); $('#view').scrollTop = 0; return; }
       case 'money-method': return commit(() => { money().method = actEl.dataset.method; });
       case 'use-target': return commit(() => { money().extraDebt = Number(actEl.dataset.extra) || 0; });
-      case 'use-left': return commit(() => { money().extraDebt = Math.max(0, Math.floor(facts().left)); });
+      case 'use-left': return commit(() => { money().extraDebt = planSplit().debt; });
       case 'goto-worth': ui.moneyTab = 'worth'; return switchView('money');
       case 'move-draw': return drawMove();
       case 'move-swap': return drawMove(true);
@@ -4639,6 +4846,7 @@ document.addEventListener('click', (e) => {
       case 'bak-restore-found': return void restoreFound();
       case 'bak-keep-mine': bak.found = null; return void setMeta('folder', bak.handle).then(backupNow).then((ok) => { refreshBackups(); if (ok) toast(`Backing up to "${bak.handle.name}".`); });
       case 'bak-clear': return void clearPoints();
+      case 'bak-copy': return saveCopy();
       case 'bak-later': commit(() => { state.settings.backupSnooze = dayISO(new Date(Date.now() + 30 * DAY)); }, { immediate: true }); return;
       case 'bak-review': commit(() => { state.settings.backupOnReview = !state.settings.backupOnReview; }, { immediate: true, render: false }); return refreshBackups();
       case 'export': return exportJSON();
@@ -4659,6 +4867,9 @@ document.addEventListener('click', (e) => {
       case 'move-ideas': ui.moneyTab = 'ideas'; return switchView('money');
       case 'money-numbers': ui.moneyTab = 'numbers'; return switchView('money');
       case 'goal-pay': return goalPay();
+      case 'slip-catch': return commit(() => { const it = debtGoal(), x = Number(actEl.dataset.extra) || 0; money().extraDebt = it.extraAt = x; it.budget = costlyMins() + x; syncDebtGoal(); });
+      case 'slip-keep': return commit(() => { const it = debtGoal(); it.plan = { date: forecast(it), m: thisMonth(), sig: planSig(it) }; syncDebtGoal(); });
+      case 'slip-paid': { const it = debtGoal(), s = slipOf(it), n = clearPlan(costlyNow(), goalExtra(it), money().method).pays[0]; if (!s || !n) return; ui.planUndo = null; openDebtPay(n.id, n.amount, true); ui.debtPay.late = s.missed[0]; return; }
       case 'plan-open': ui.planOf = actEl.closest('[data-id]').dataset.id; ui.planUndo = null; return render();
       case 'plan-close': ui.planOf = ui.planUndo = null; return render();
       case 'plan-undo': return undoMove();
@@ -4814,7 +5025,7 @@ document.addEventListener('keydown', (e) => {
     commit(() => { sel.resources.push({ label, url }); touch(sel); }); $('#add-resource')?.focus(); return;
   }
   if (t.classList.contains('title-input') && e.key === 'Enter') { e.preventDefault(); t.blur(); const it = item(ui.selectedId); if (it) fillSoon(it, 0); return; }
-  if (ui.modal && ui.review && e.key === 'Enter' && !typing && t.dataset?.action !== 'life-set') { const btn = $('[data-action="review-next"], [data-action="review-finish"]'); if (btn) btn.click(); return; }
+  if (ui.modal && ui.review && e.key === 'Enter' && !typing && !t.closest?.('button, a, summary')) { const btn = $('[data-action="review-next"], [data-action="review-finish"]'); if (btn) btn.click(); return; }
   if (typing || ui.modal) return;
 
   if ((e.key === 'Enter' || e.key === ' ') && t.matches?.('.pb-hit')) { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
@@ -4905,6 +5116,7 @@ const startedFresh = !!(state.firstRun || state.rescued);
 const rescued = state.rescued; delete state.rescued;
 if (state.firstRun) { if (rescued !== 'blocked') save(true); delete state.firstRun; }
 if (rescued) setTimeout(() => toast(rescued === 'kept' ? 'Your saved board could not be opened. A copy is kept safe in this browser. Open Data & backups to go back to an earlier day.' : 'Your saved board could not be opened. Close this tab without making changes, so nothing is saved over it.', { sticky: true }), 600);
+dayTurn();
 loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'ready' : 'unavailable'; if (covers.size) render(); }).finally(startBackups);
 if (!state.settings.onboarded) openWelcome(0);
 setTimeout(playMoments, 1100);
