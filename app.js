@@ -177,7 +177,7 @@ function cleanMarket(raw) {
 }
 function defaultMoney() {
   return { started: false, currency: 'USD', pay: '', salary: '', essentials: '', extras: '', cash: '', debts: [], goalMonthly: '', goalSavings: '', dream: {}, proof: {}, assets: [], market: cleanMarket(),
-    extraDebt: '', debtTarget: '', method: 'rate', saveEach: '', saveRate: '', taxRate: '', log: [], askedAt: '', chartYears: 3, costlyRate: 8, bufferMonths: 3, prices: {}, history: [], updatedAt: null, shareAI: false };
+    extraDebt: '', debtTarget: '', method: 'rate', saveEach: '', saveRate: '', taxRate: '', log: [], askedAt: '', chartYears: 3, costlyRate: 8, bufferMonths: 3, prices: {}, history: [], updatedAt: null, shareAI: false, checking: '', checkingAt: '', bills: [] };
 }
 // Payments, costs and unpaid hours, one row each. A row that cannot be read is dropped, never guessed.
 function cleanLog(raw) {
@@ -197,6 +197,10 @@ function cleanMoney(raw) {
   m.assets = m.assets.map(cleanAsset); m.market = cleanMarket(m.market);
   if (!/^[A-Z]{3}$/.test(m.currency)) m.currency = 'USD';
   if (![1, 3, 5, 10].includes(m.chartYears)) m.chartYears = 3;
+  // Checking is kept apart from savings: it is this pay's money, with the day it was typed. Bills with a day are part of the essentials.
+  m.debts.forEach((d) => { ['paidFor', 'still'].forEach((k) => { if (!isISO(d[k])) delete d[k]; }); });
+  m.checking = typeof m.checking === 'number' && Number.isFinite(m.checking) ? m.checking : ''; if (!isISO(m.checkingAt)) m.checkingAt = '';
+  m.bills = (Array.isArray(m.bills) ? m.bills : []).filter((b) => b && typeof b === 'object').map((b) => ({ id: /^[\w-]+$/.test(b.id || '') ? b.id : uid(), name: String(b.name ?? '').slice(0, 80), amount: b.amount !== '' && b.amount !== null && Number(b.amount) >= 0 ? Number(b.amount) : '', day: Number.isInteger(b.day) && b.day >= 1 && b.day <= 31 ? b.day : '', paidFor: isISO(b.paidFor) ? b.paidFor : '' }));
   m.log = cleanLog(m.log); if (!isISO(m.askedAt)) m.askedAt = '';
   return m;
 }
@@ -635,7 +639,7 @@ document.addEventListener('focusout', () => setTimeout(() => { if (catchUpDue) s
 function saveLabel() { return saveState === 'saved' ? 'Saved locally' : saveState === 'pending' ? 'Saving…' : 'Not saved'; }
 
 const ui = {
-  view: 'focus', moneyTab: 'plan', logStream: '', logMonth: '', logDraft: null, quick: null, wi: null, selectedId: null, query: '', groupBy: 'domain',
+  view: 'focus', moneyTab: 'now', logStream: '', logMonth: '', logDraft: null, quick: null, wi: null, selectedId: null, query: '', groupBy: 'domain',
   filters: { stage: 'all', horizon: 'all', domain: 'all' },
   planView: 'board', railMore: false,
   palette: null, modal: null, review: null, fold: {}, planOf: '', planUndo: null, moveX: {},
@@ -780,7 +784,8 @@ function renderTopbar() {
     ${ui.view === 'board' && (many || ui.groupBy !== 'domain') ? `<div class="segmented" role="group" aria-label="Group by">
         <button class="${ui.groupBy === 'domain' ? 'active' : ''}" data-action="group" data-group="domain">By domain</button>
         <button class="${ui.groupBy === 'stage' ? 'active' : ''}" data-action="group" data-group="stage">By stage</button></div>` : ''}
-    ${ui.view === 'money' && moneyReady() ? `<div class="segmented" role="group" aria-label="Money">${[['plan', 'Plan'], ['numbers', 'Numbers'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth'], ['ideas', 'Ideas']].map(([k, l]) => `<button class="${ui.moneyTab === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}">${l}</button>`).join('')}</div>` : ''}
+    ${ui.view === 'money' && moneyReady() ? `<div class="segmented money-tabs" role="group" aria-label="Money">${[['now', 'Now', ui.moneyTab === 'now'], ['numbers', 'My numbers', ui.moneyTab === 'numbers'], ['grow', 'Grow', inGrow()]].map(([k, l, on]) => `<button class="${on ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${on}">${l}</button>`).join('')}</div>
+      <div class="segmented money-tabs money-sub" role="group" aria-label="Grow" ${inGrow() ? '' : 'hidden'}>${GROW_TABS.map(([k, l]) => `<button class="${ui.moneyTab === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${ui.moneyTab === k}">${l}</button>`).join('')}</div>` : ''}
     ${showFilters ? `<div class="filter-chips">
         ${ui.view === 'roadmap' || ui.groupBy === 'stage' ? chip('domain', f.domain, areas(), 'All domains') : ''}
         ${ui.groupBy === 'domain' && ui.view === 'board' ? chip('stage', f.stage, STAGES, 'All stages') : ''}
@@ -1792,15 +1797,15 @@ const costlyMins = () => costlyNow().reduce((n, d) => n + debtMin(d), 0);
 const goalExtra = (it) => Math.max(0, Number(money().extraDebt) !== Number(it.extraAt) ? Number(money().extraDebt) || 0 : it.budget - costlyMins());
 const thisMonth = () => todayStr().slice(0, 7);
 function goalPays(it) {
-  if (it.pays?.m === thisMonth() && it.pays.done.length) return it.pays;
+  if (it.pays?.m === thisMonth() && (it.pays.done.length || it.pays.part?.length)) return it.pays;
   return { m: thisMonth(), list: costlyNow().length ? clearPlan(costlyNow(), goalExtra(it), money().method).pays : [], done: [] };
 }
 const goalNext = (it) => { const p = goalPays(it); return p.list.find((x) => !p.done.includes(x.id) && Number(byId(money().debts, x.id)?.balance) > 0) || null; };
 const payText1 = (p) => { const d = byId(money().debts, p.id), all = p.amount >= Number(d.balance) - 0.005; return all ? `Pay off ${debtName(d)} with ${fmtExact(p.amount)}` : `Pay ${fmtPay(p.amount)} to ${debtName(d)}`; };
 // Why this amount: the minimum the lender asks for plus the extra, and where the rest of the left over goes.
 function payWhy(p) {
-  const d = byId(money().debts, p.id), min = Math.min(debtMin(d), Number(d.balance)), more = Math.round(p.amount - Math.ceil(min - 0.005)), s = planSplit(), rest = [s.save ? `${fmtMoney(s.save)} to savings` : '', s.free ? `${fmtMoney(s.free)} for you to keep` : ''].filter(Boolean);
-  const text = [more >= 1 && p.amount < Number(d.balance) - 0.005 ? `The ${fmtPay(min)} minimum plus ${fmtMoney(more)} extra.` : '', s.debt && s.debt <= s.left && rest.length ? s.save && s.free ? `The other ${fmtMoney(s.left - s.debt)} left over: ${andList(rest)}.` : `The other ${fmtMoney(s.left - s.debt)} left over ${s.save ? 'goes to savings' : 'is yours to keep'}.` : '', s.debt ? planWhy(s) : ''].filter(Boolean).join(' ');
+  const d = byId(money().debts, p.id), part = debtGoal()?.pays?.m === thisMonth() && debtGoal().pays.part?.includes(p.id), min = part ? 0 : Math.min(debtMin(d), Number(d.balance)), more = Math.round(p.amount - Math.ceil(min - 0.005)), s = planSplit(), rest = [s.save ? `${fmtMoney(s.save)} to savings` : '', s.free ? `${fmtMoney(s.free)} for you to keep` : ''].filter(Boolean);
+  const text = [part ? 'The minimum is paid. This is the extra.' : more >= 1 && p.amount < Number(d.balance) - 0.005 ? `The ${fmtPay(min)} minimum plus ${fmtMoney(more)} extra.` : '', s.debt && s.debt <= s.left && rest.length ? s.save && s.free ? `The other ${fmtMoney(s.left - s.debt)} left over: ${andList(rest)}.` : `The other ${fmtMoney(s.left - s.debt)} left over ${s.save ? 'goes to savings' : 'is yours to keep'}.` : '', s.debt ? planWhy(s) : ''].filter(Boolean).join(' ');
   return text ? `<p class="one-why">${text}</p>` : '';
 }
 const monthsOut = (n) => { const d = new Date(); return dayISO(new Date(d.getFullYear(), d.getMonth() + n + 1, 0)); };
@@ -1836,14 +1841,16 @@ function slipHTML() {
 }
 // Brings the date up to today when a new month has started. Only then is anything saved.
 function dayTurn() { const it = debtGoal(); if (!it) return; const was = JSON.stringify([it.targetDate, it.plan]); syncDebtGoal(); if (JSON.stringify([it.targetDate, it.plan]) !== was) { save(); if (!typingNow() && !ui.modal) render(); } }
-// Called with the debt as it was. Returns what undo needs.
-function goalPaid(id) {
+// Called with the debt as it was. Returns what undo needs. `part` is a minimum paid ahead of the plan's extra: the rest stays to do.
+function goalPaid(id, part = 0) {
   const it = debtGoal(); if (!it) return null;
   const was = { pays: it.pays, extraAt: it.extraAt, budget: it.budget, extraDebt: money().extraDebt, targetDate: it.targetDate, plan: it.plan, paidIn: it.paidIn }, p = goalPays(it), late = ui.debtPay?.late;
   it.paidIn = [...new Set([...(it.paidIn || []), late || thisMonth()])].slice(-36);
   if (Number(money().extraDebt) !== Number(it.extraAt)) it.budget = costlyMins() + (Number(money().extraDebt) || 0);
   // A payment for an earlier month leaves this month's still to make.
-  if (!late) it.pays = { ...p, done: [...new Set([...p.done, id])] };
+  const todo = part ? p.list.find((x) => x.id === id && !p.done.includes(id) && x.amount > part + 0.5) : null;
+  if (todo && !late) it.pays = { ...p, list: p.list.map((x) => (x === todo ? { ...x, amount: x.amount - part } : x)), part: [...new Set([...(p.part || []), id])] };
+  else if (!late) it.pays = { ...p, done: [...new Set([...p.done, id])] };
   return { it, was };
 }
 function goalSettle(it) { money().extraDebt = it.extraAt = Math.max(0, Math.round(it.budget - costlyMins())); syncDebtGoal(true); }
@@ -2199,14 +2206,16 @@ function payoff(debts, extra = 0, method = 'rate', roll = true) {
   return { months, interest, series, paid, never: total() > 0.005, debts: list.map(({ id, first, cleared }) => ({ id, first, cleared })) };
 }
 // Savings and net worth, month by month, if today's numbers carry on. Prices stay where they are; nothing is assumed to grow but the interest you typed.
-// spare = income less living costs, before debt payments. each = a fixed amount saved a month, or null for all that is left.
-function project({ cash, other, spare, plan, each = null, rate = 0, months }) {
+// spare = income less living costs, before debt payments. each = a fixed amount saved a month, a rule (month, savings so far), or null for all that is left.
+// cars = the part of `other` that is vehicles: the average car loses about 42% in five years, close to a tenth a year.
+function project({ cash, other, spare, plan, each = null, rate = 0, months, cars = 0 }) {
+  const CAR_KEEPS = 0.9;
   const debtAt = (i) => (i < plan.series.length ? plan.series[i] : plan.series[plan.series.length - 1]) || 0, g = rate / 1200;
   let have = cash, put = 0, interest = 0, dry = 0; const out = [{ cash, debt: debtAt(0), net: other + cash - debtAt(0) }];
   for (let i = 1; i <= months; i++) {
-    const add = each === null ? spare - (plan.paid[i - 1] || 0) : each, earn = Math.max(0, have) * g;
+    const add = each === null ? spare - (plan.paid[i - 1] || 0) : typeof each === 'function' ? each(i, have) : each, earn = Math.max(0, have) * g;
     have += earn + add; put += add; interest += earn; if (have < -0.5 && !dry) dry = i;
-    out.push({ cash: Math.max(0, have), debt: debtAt(i), net: other + have - debtAt(i) });
+    out.push({ cash: Math.max(0, have), debt: debtAt(i), net: other - cars * (1 - CAR_KEEPS ** (i / 12)) + have - debtAt(i) });
   }
   return { rows: out, put, interest, dry };
 }
@@ -2353,7 +2362,7 @@ function moneyMarkers() {
   const f = facts(), m = money(), out = [];
   if (f.debt > 0) { const { plan } = debtPlans(); if (!plan.never) out.push({ id: 'debt', label: 'Debt free', months: plan.months }); }
   const target = Number(m.goalSavings) || 0;
-  if (target > f.cash) { const n = monthsToSave(target - f.cash, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)); if (n !== Infinity) out.push({ id: 'savings', label: 'Savings goal', months: n }); }
+  if (target > f.cash) { const n = projectNow(120).rows.findIndex((r) => r.cash >= target); if (n > 0) out.push({ id: 'savings', label: 'Savings goal', months: n }); }
   const fr = freedomNow();
   if (fr.free > 0 && fr.free !== Infinity) out.unshift({ id: 'free', label: 'Freedom', days: fr.free });
   if (fr.dream > 0 && fr.dream !== Infinity) out.splice(1, 0, { id: 'dream', label: 'Dream life', days: fr.dream });
@@ -2408,8 +2417,9 @@ const MONEY_TEXT = ['name', 'title'];
 const isRatePath = (path) => /(^|\.)(rate|costlyRate|bufferMonths|saveRate|taxRate)$/.test(path);
 function setMoney(path, raw) {
   const m = money(), [head, id, key] = path.split('.');
-  const target = head === 'debt' ? byId(m.debts, id) : head === 'stream' ? item(id) : head === 'dream' ? m.dream : head === 'proof' ? m.proof : m;
-  const field = head === 'debt' || head === 'stream' ? key : head === 'dream' || head === 'proof' ? id : head;
+  if (head === 'checking') { const n = parseBalance(raw); if (n === null) return false; m.checking = n; m.checkingAt = todayStr(); return true; }
+  const target = head === 'debt' ? byId(m.debts, id) : head === 'bill' ? byId(m.bills, id) : head === 'stream' ? item(id) : head === 'dream' ? m.dream : head === 'proof' ? m.proof : m;
+  const field = head === 'debt' || head === 'stream' || head === 'bill' ? key : head === 'dream' || head === 'proof' ? id : head;
   if (head === 'asset') {
     const a = byId(m.assets, id); if (!a) return true;
     if (key === 'name') { a.name = raw; return true; }
@@ -2657,7 +2667,7 @@ function moneyStatsHTML(f) {
   const net = f.cash - f.debt, w = money().assets.length ? worth() : null, look = '<button class="link-btn" data-action="goto-worth">';
   return `<section><div class="section-head"><h3>Right now</h3></div><div class="mstats">
     ${row(f.left < 0 ? 'Short each month' : 'Left over each month', fmtMoney(Math.abs(f.left)), 'after bills, extras and debt payments', f.left < 0 ? 'bad' : '')}
-    ${row('Savings', fmtMoney(f.cash), `${f.essentials ? `${(f.cash / f.essentials).toFixed(1)} months of essentials` : ''}${target ? `<br>${f.cash >= target ? 'Savings target reached' : `Target ${fmtMoney(target)}${mark ? `, ${mark.when} saving what is left after debt payments` : ''}`}` : ''}`)}
+    ${row('Savings', fmtMoney(f.cash), `${f.essentials ? `${(f.cash / f.essentials).toFixed(1)} months of essentials` : ''}${target ? `<br>${f.cash >= target ? 'Savings target reached' : `Target ${fmtMoney(target)}${mark ? `, ${mark.when} on your plan` : ''}`}` : ''}`)}
     ${row('Debt', fmtMoney(f.debt), f.debt ? `${fmtPay(f.mins)} a month in minimums` : 'nothing owed')}
     ${w ? row('Net worth', signed(w.net), `${look}See what is in it</button>${w.later ? `<br>${fmtMoney(w.later)} still vesting, not counted` : ''}${w.missing.length ? `<br>${plural(w.missing.length, 'item')} without a value` : ''}`) : row('Savings minus debt', signed(net), `${look}Add what you own</button> for your net worth`)}</div></section>`;
 }
@@ -2754,15 +2764,14 @@ function debtAdviceHTML(c, owed, extra, f) {
     body = 'With one debt the only lever is how much you add. Every extra amount goes straight to the balance.';
   } else {
     const trade = same ? 'Highest rate first and smallest first cost about the same on your numbers, so pick the one you will stick with.'
-      : `It costs ${fmtMoney(Math.abs(c.costOfSmall))} less than the other order.${c.winsSooner > 0 && c.best === 'rate' ? ` Smallest first would clear your first debt ${plural(c.winsSooner, 'month')} sooner, which some people find easier to keep up.` : ''}`;
+      : `It costs ${fmtMoney(Math.abs(Math.round(c.small.interest) - Math.round(c.rate.interest)))} less than the other order.${c.winsSooner > 0 && c.best === 'rate' ? ` Smallest first would clear your first debt ${plural(c.winsSooner, 'month')} sooner, which some people find easier to keep up.` : ''}`;
     head = same ? `Start with ${debtName(top)}` : `Cheapest for you: ${method}`;
     body = `Pay the minimum on everything, then put ${extra ? `the extra ${fmtMoney(extra)}` : 'anything spare'} on <b>${debtName(top)}</b>${same ? '' : `, your ${top.rate === '' ? 'first' : `${plainNum(top.rate)}%`} debt,`} until it is gone. ${trade}`;
   }
-  const room = extra ? 0 : planSplit().debt, says = planSays();
-  if (says) body += ` ${says}`;
+  const room = extra ? 0 : planSplit().debt;
   if (room >= 1) {
     const with_ = payoff(owed, room, c.best), plain = payoff(owed, 0, c.best);
-    if (!with_.never && !plain.never) body += ` That ${fmtMoney(room)} would save ${fmtMoney(plain.interest - with_.interest)} in interest and finish ${inMonths(plain.months - with_.months)} sooner.`;
+    if (!with_.never && !plain.never) body += ` The ${fmtMoney(room)} extra in your plan would save ${fmtMoney(plain.interest - with_.interest)} in interest and finish ${inMonths(plain.months - with_.months)} sooner.`;
   }
   const m = money(), sw = owed.length > 1 && !same && m.method !== c.best;
   return `<div class="advice"><div class="eyebrow">Suggested strategy</div><b>${head}</b><p>${body}</p>${sw ? `<button class="btn btn-sm" data-action="money-method" data-method="${c.best}">Switch to it</button>` : ''}</div>`;
@@ -2890,9 +2899,19 @@ function priceBarHTML() {
     <details class="fold" ${shares && !k.key ? 'open' : ''}><summary>Share prices and privacy</summary><label class="mfield"><span>Twelve Data key, for public shares and funds</span><input class="input mono" type="password" data-market-key value="${esc(k.key)}" placeholder="Paste your free key" autocomplete="off"><small>Free for personal use from <a href="https://twelvedata.com/register" target="_blank" rel="noopener noreferrer">twelvedata.com</a>, up to 8 prices a minute, US-listed shares and funds. Kept in this browser and left out of backups. Gold, silver and crypto need no key.</small></label><p class="inline-note">${what} Prices load only when you press Refresh.</p></details></section>`;
 }
 /* ---------- Money: net worth over time. Solid is recorded; dashed is today's pace carried on. ---------- */
+// With no amount typed, savings grow by what the plan sets aside, not by everything left over: its amount until the first month of bills
+// is safe, nothing more while costly debt is left, then the amount again. Payments a cleared debt frees up are saved from then on.
+// `over` is the money left each month before and after a what-if; what it adds is saved, what it takes comes out of the spare first.
+function planSaves(f, m, plan, over = null) {
+  const extra = f.debt > 0 ? Number(m.extraDebt) || 0 : 0, left = f.left - extra; if (left < 0) return null;
+  const at = ['starter', 'buffer'].map(stepItem).find((it) => it && isActive(it) && Number(it.saveAt) > 0), split = planSplit(m.extraDebt), room = Math.max(0, (over ? over.before : left) - (extra ? 0 : split.debt)), want = Math.min(room, Number(at?.saveAt) || (left >= 5 ? slideFor(Math.round(over ? over.before + extra : f.left)).start : 0));
+  const save = over ? Math.min(want, savedEach(want, over.before, over.after)) : want, more = over ? Math.max(0, over.after - over.before) : 0;
+  const costly = f.costly.map((d) => plan.debts.find((x) => x.id === d.id)?.cleared || Infinity), clear = costly.length ? Math.max(...costly) : 0, most = Math.max(0, ...plan.paid), full = f.steps.buffer.done && !costly.length;
+  return { save: full ? 0 : save, freed: f.debt > 0 && !plan.never, each: (i, have) => more + Math.max(0, most - (plan.paid[i - 1] || 0)) + (i <= clear ? Math.min(save, Math.max(0, f.essentials - have)) : full ? 0 : save) };
+}
 function projectNow(months) {
-  const m = money(), f = facts(), w = worth();
-  return project({ cash: w.cash, other: w.own - w.cash, spare: f.income - f.essentials - f.extras, plan: debtPlans().plan, each: m.saveEach === '' ? null : Number(m.saveEach) || 0, rate: Math.min(100, Number(m.saveRate) || 0), months });
+  const m = money(), f = facts(), w = worth(), plan = debtPlans().plan, rule = m.saveEach === '' ? planSaves(f, m, plan) : null;
+  return project({ cash: w.cash, other: w.own - w.cash, spare: f.income - f.essentials - f.extras, plan, cars: w.rows.filter((r) => r.a.type === 'car').reduce((n, r) => n + r.now, 0), each: m.saveEach === '' ? rule?.each || null : Number(m.saveEach) || 0, rate: Math.min(100, Number(m.saveRate) || 0), months });
 }
 // Round steps that always include zero.
 function niceTicks(lo, hi, n = 4) {
@@ -2917,7 +2936,8 @@ function worthChartHTML() {
   ui.worthChart = { all, W, L, R, series, y: Object.fromEntries(series.map(([k]) => [k, all.map((p) => (p[k] === null ? null : y(p[k])))])) };
   const when = m.chartYears === 1 ? 'a year' : `${m.chartYears} years`, last = pr?.rows[months], f = facts(), hit = (n) => (n > w.cash ? pr.rows.findIndex((r) => r.cash >= n) : -1), aim = Number(m.goalSavings) || 0;
   const each = m.saveEach === '' ? f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0) : Number(m.saveEach) || 0, goals = !pr ? [] : [[f.buffer, 'Full safety buffer'], [aim, 'Savings target']].map(([n, l]) => [hit(n), l]).filter(([i]) => i > 0).map(([i, l]) => `${l} around ${monthLabel(i)}.`);
-  const how = !pr ? '' : m.saveEach === '' ? (each >= 0 ? `If you saved ${Number(m.extraDebt) && f.debt > 0 ? `the ${fmtMoney(each)} left each month after ${fmtMoney(m.extraDebt)} extra toward debt` : `all ${fmtMoney(each)} you have left each month`}${f.debt > 0 && !debtPlans().plan.never ? ', plus your debt payments once those are cleared' : ''}.` : `You spend ${fmtMoney(-each)} more than you bring in each month.`) : `Saving ${fmtMoney(each)} every month.${each > Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)) + 1 ? ` <span class="down">That is more than the ${fmtMoney(Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)))} you have left today.</span>` : ''}`;
+  const rule = pr && m.saveEach === '' ? planSaves(f, m, debtPlans().plan) : null, freed = rule?.freed ? 'your debt payments once those are cleared' : '';
+  const how = !pr ? '' : m.saveEach === '' ? (each >= 0 && rule ? (rule.save >= 1 ? `Counts the ${fmtMoney(rule.save)} a month your plan saves${f.costlyDebt > 0 ? `${w.cash >= f.essentials ? ', from the day your costly debt is gone' : ', up to a month of bills until your costly debt is gone'}` : ''}${freed ? `, plus ${freed}` : ''}. Not everything left over.` : freed ? `Counts only ${freed}. Type an amount below to add more.` : 'Your plan sets no monthly saving now. Type an amount below to see what it would add.') : `You spend ${fmtMoney(-each)} more than you bring in each month.`) : `Saving ${fmtMoney(each)} every month.${each > Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)) + 1 ? ` <span class="down">That is more than the ${fmtMoney(Math.max(0, f.left - (f.debt > 0 ? Number(m.extraDebt) || 0 : 0)))} you have left today.</span>` : ''}`;
   const picks = [0, 1, 2, 3, 5, 10].filter((n) => n && n <= m.chartYears);
   return `${pr ? `<div class="wc-heads"><div><span><i class="cash"></i>Savings in ${when}</span><b>${fmtMoney(last.cash)}</b><small>${fmtMoney(w.cash)} today${pr.interest >= 1 ? `, ${fmtMoney(pr.interest)} of it from interest` : ''}</small></div><div><span><i class="net"></i>Net worth in ${when}</span><b>${signed(last.net)}</b><small>${signed(w.net)} today</small></div>
       <p>${how}${goals.length ? ` ${goals.join(' ')}` : ''}${pr.dry ? ` <span class="down">At this pace savings run out around ${monthLabel(pr.dry)}.</span>` : ''}</p></div>` : ''}
@@ -2935,8 +2955,8 @@ function worthPathHTML() {
   const m = money(), ready = moneyReady();
   return `<section class="wc-panel"><div class="section-head"><h3>Over time</h3><span class="grow"></span>${ready ? `<div class="segmented" role="group" aria-label="How far ahead">${[1, 3, 5, 10].map((n) => `<button data-action="chart-years" data-years="${n}" class="${n === m.chartYears ? 'active' : ''}" aria-pressed="${n === m.chartYears}">${n === 1 ? '1 year' : `${n} years`}</button>`).join('')}</div>` : ''}</div>
     <div id="worth-chart">${worthChartHTML()}</div>
-    ${ready ? `<div class="mgrid tight wc-try">${moneyField('saveEach', m.saveEach, 'Save each month', 'Leave empty to save everything left over.', 'All')}${moneyField('saveRate', m.saveRate, 'Interest your savings earn, % a year', 'Leave empty for none. Outworth never assumes a return.')}</div>
-    <p class="money-fine">This carries today's numbers forward. It is not a forecast: prices stay as they are now, and raises, new income, unvested shares and taxes are left out. Past jumps can be things you added to the list, not gains.</p>` : ''}</section>`;
+    ${ready ? `<div class="mgrid tight wc-try">${moneyField('saveEach', m.saveEach, 'Save each month', 'Leave empty to count only what your plan saves.', 'Plan')}${moneyField('saveRate', m.saveRate, 'Interest your savings earn, % a year', 'Leave empty for none. Outworth never assumes a return.')}</div>
+    <p class="money-fine">This carries today's numbers forward. It is not a promise: cars are taken to lose about a tenth of their value each year, other prices stay as they are now, and raises, new income, unvested shares and taxes are left out. Past jumps can be things you added to the list, not gains.</p>` : ''}</section>`;
 }
 const refreshWorthChart = () => { const el = $('#worth-chart'); if (el) el.innerHTML = worthChartHTML(); };
 function readWorthChart(box, i) {
@@ -3078,7 +3098,8 @@ function whatIfRun(c) {
   const plans = state.items.filter(canPlan).map(planOf).map((p) => (real.has(p.id) ? { ...p, now: real.get(p.id) } : p)); if (c.stream > 0) plans.push({ id: 'what-if', kind: 'stream', now: 0, goal: c.stream, level: c.level, end: 365 });
   const plan = payoff(m.debts, extra, m.method), x = freedom(f, plans, { weights: m.proof, debtDays: f.debt > 0 && !plan.never ? plan.months * 30.4 : Infinity }), w = worth();
   const left = f.left - (f.debt > 0 ? extra : 0), typed = m.saveEach === '' ? null : savedEach(Number(m.saveEach) || 0, wiMoved(c) ? whatIfRun(wiStart()).left : left, left);
-  const pr = project({ cash: w.cash, other: 0, spare: f.income - f.essentials - f.extras, plan, each: typed, rate: Math.min(100, Number(m.saveRate) || 0), months: 36 });
+  const rule = m.saveEach === '' ? planSaves(f, m, plan, { before: wiMoved(c) ? whatIfRun(wiStart()).left : left, after: left }) : null;
+  const pr = project({ cash: w.cash, other: 0, spare: f.income - f.essentials - f.extras, plan, each: rule ? rule.each : typed, rate: Math.min(100, Number(m.saveRate) || 0), months: 36 });
   return { free: x.free, reach: x.needAtEnd > 0 ? Math.min(1, x.streamsReach / x.needAtEnd) : 1, debt: f.debt > 0 ? (plan.never ? Infinity : plan.months) : 0, left, save: pr.rows[36].cash, dry: pr.dry, needs: f.essentials > 0 };
 }
 const wiMoved = (c) => c.raise > 0 || c.days < 5 || c.stream > 0 || c.cut > 0 || c.extra > 0;
@@ -3267,11 +3288,18 @@ function saveDebtPay() {
   const amount = parseAmount(ui.debtPay.amount), old = Number(d.balance), fail = (why) => { $('#debtpay-error').textContent = why; $('[data-debtpay]')?.focus(); };
   if (amount === null || !(amount > 0)) return fail('Enter what you paid, like 250.');
   if (amount > old + 0.004) return fail(`That is more than you owe. Enter ${fmtExact(old)} to clear it.`);
-  const track = payTrack(d, amount), before = { balance: d.balance, was: d.was, paidAt: d.paidAt || '' }, left = Math.max(0, Math.round((old - amount) * 100) / 100);
-  let goal = null; const back = ui.debtPay.back; ui.planUndo = null;
-  commit(() => { goal = goalPaid(d.id); d.balance = left; ui.debtPay = null; if (goal) goalSettle(goal.it); snapshotMoney(); debtChanged(d.id); }, { immediate: true });
+  const back = ui.debtPay.back; ui.debtPay.late ? logDebtPay(d, amount, { back, late: true }) : logDebtPay(d, amount, { back });
+}
+// at: the due date it was for, when known. Without one it counts for the due day close by, a week back to two weeks ahead, if it covers the minimum.
+function logDebtPay(d, amount, { back = false, at = '', late = false, extra = false, part = false, still = false } = {}) {
+  // One that was due last month settles that month and leaves this one's still to make.
+  if (at && at.slice(0, 7) < thisMonth()) ui.debtPay = { late: at.slice(0, 7) };
+  const old = Number(d.balance), today = todayStr(), mark = late ? '' : at && !extra ? at : amount < Math.min(debtMin(d), old) - 0.5 ? '' : d.due ? duesIn(d.due, addDays(today, -7), addDays(today, 15)).find((x) => !debtPaid(d, x)) || '' : today;
+  const track = payTrack(d, amount), before = { balance: d.balance, was: d.was, paidAt: d.paidAt || '', paidFor: d.paidFor || '' }, left = Math.max(0, Math.round((old - amount) * 100) / 100);
+  let goal = null, refill = () => {}; ui.planUndo = null;
+  commit(() => { goal = goalPaid(d.id, part ? amount : 0); if (mark && !extra) d.paidFor = mark; if (!late) refill = offChecking(amount, at, still); d.balance = left; ui.debtPay = null; if (goal) goalSettle(goal.it); snapshotMoney(); debtChanged(d.id); }, { immediate: true });
   if (back) switchView('focus');
-  const undo = () => toast(`Logged ${fmtExact(amount)} toward ${debtName(d) === esc(d.name) ? cut(d.name, 30) : debtName(d)}`, { action: 'Undo', onAction: () => commit(() => { Object.assign(d, before); goalUndo(goal); paidQueue.delete(d.id); snapshotMoney(); }, { immediate: true }) });
+  const undo = () => toast(`Logged ${fmtExact(amount)} toward ${debtName(d) === esc(d.name) ? cut(d.name, 30) : debtName(d)}`, { action: 'Undo', onAction: () => commit(() => { Object.assign(d, before); refill(); goalUndo(goal); paidQueue.delete(d.id); snapshotMoney(); }, { immediate: true }) });
   celebrate(left ? () => (d.balance === left ? payMoment(d, amount, old, false, track) : null) : null, undo);
 }
 function debtRowsHTML() {
@@ -3299,6 +3327,9 @@ function moneyNumbersHTML() {
       ${moneyField('essentials', m.essentials, 'Essentials', 'Rent, food, transport, bills.')}
       ${moneyField('extras', m.extras, 'Everything else', 'Eating out, subscriptions, fun.')}
       ${moneyField('cash', m.cash, 'Savings you can reach')}</div></section>
+    <section class="mlist"><div class="section-head"><h3>Bills with a day</h3><span class="grow"></span><button class="btn btn-sm" data-action="add-bill">${I.plus}Add a bill</button></div>
+      <p class="inline-note dlead">Optional: rent, phone, insurance. They are part of the essentials above, not on top. Now sets each one aside until its day.</p>
+      ${m.bills.map((b) => `<div class="brow"><input class="input" data-money="bill.${b.id}.name" value="${esc(b.name)}" placeholder="Name" aria-label="Bill name" maxlength="80">${moneyInput(`bill.${b.id}.amount`, b.amount, 'Amount a month', 'Amount')}<select class="select" data-bill-day="${b.id}" aria-label="Day of the month"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${b.day === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}</select><button class="icon-btn" data-action="remove-bill" data-bill="${b.id}" title="Remove">${I.x}</button></div>`).join('')}</section>
     <section class="mlist"><div class="section-head"><h3>Income streams</h3><span class="hint">on your board, per month. Open one to set its proof</span><span class="grow"></span><button class="btn btn-sm" data-action="add-stream">${I.plus}Add a stream</button></div>
       ${streams.length ? `<div class="mrow s head"><span>Name</span><span>Earns now</span><span>Could earn</span><span></span></div>${streams.map((it) => `<div class="mrow s"><input class="input" data-money="stream.${it.id}.title" value="${esc(it.title)}" placeholder="Name the stream" aria-label="Stream name">${moneyInput(`stream.${it.id}.earnsNow`, it.earnsNow, 'Earns now')}${moneyInput(`stream.${it.id}.earnsGoal`, it.earnsGoal, 'Could earn')}<button class="icon-btn" data-action="open" data-id="${it.id}" title="Open on the board">${I.arrow}</button></div>`).join('')}` : '<p class="inline-note">None yet. Add one here or pick from Ideas, and it joins your board.</p>'}</section>
     ${debtRowsHTML()}
@@ -3336,6 +3367,7 @@ function moneyIdeasHTML(f) {
 function renderMoney() {
   if (!moneyReady()) return ui.moneyTab === 'ideas' ? moneyIdeasHTML(facts()) : moneyStartHTML();
   const f = facts();
+  if (ui.moneyTab === 'now') return moneyNowHTML();
   if (ui.moneyTab === 'numbers') return moneyNumbersHTML();
   if (ui.moneyTab === 'income') return moneyIncomeHTML();
   if (ui.moneyTab === 'whatif') return whatIfHTML();
@@ -3833,6 +3865,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.sparkle, t: drawable() ? 'Draw this week\'s move' : 'See this week\'s move', run: gotoMoves },
     { group: 'Actions', icon: I.money, t: 'Log income or a cost', run: () => openLog() },
     { group: 'Actions', icon: I.money, t: 'Log a debt payment', run: () => openDebtPay() },
+    { group: 'Actions', icon: I.money, t: 'What is safe to spend', run: () => { ui.moneyTab = 'now'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'Try a what-if', run: () => { ui.moneyTab = 'whatif'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'See my monthly statement', run: () => { switchView('play'); $('#statement')?.scrollIntoView({ block: 'center' }); } },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the paid-off moment', run: () => showMoment(debtMoment([{ name: 'Example card', type: 'card', was: 1200, rate: 24, min: 90, term: '' }], true)) },
@@ -4020,7 +4053,7 @@ document.addEventListener('change', (e) => {
   if (k === 'payDate' && t.value && t.value < '2000') return; // a year still being typed
   if (due) { const d = byId(money().debts, due); if (!d) return; if (t.value) d.due = Number(t.value); else delete d.due; }
   else setRemind({ [k]: ['reviewDay', 'payDay2'].includes(k) ? Number(t.value) : t.value });
-  save(); renderRemind(); renderView();
+  save(); if (ui.modal === 'remind') { renderRemind(); renderView(); } else { ui.nowDays = true; render(); $(`#${t.id}`)?.focus(); }
 });
 // Today says one line, only when something on your calendar is out of date.
 function remindNoticeHTML() {
@@ -4028,6 +4061,213 @@ function remindNoticeHTML() {
   const st = remindState(remindList(), c.sent), n = st.changed.length + st.gone.length;
   return n ? `<div class="bk-notice" role="status"><span>${n === 1 ? 'A reminder on your calendar is' : `${n} reminders on your calendar are`} out of date.</span><button class="btn btn-sm" data-action="remind">Fix</button></div>` : '';
 }
+
+/* ---------- Money now: safe to spend until payday. Pure part first. ---------- */
+const PAYS_A_YEAR = { two: 26, week: 52, twice: 24, month: 12 }, BALANCE_DAYS = 7;
+const daysBetween = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 86400000);
+const wholeUp = (n) => Math.ceil((Number(n) || 0) - 0.005);
+// The first payday after `day`, or '' until enough is known. The date typed is the next one, so nothing comes before it.
+function payAfter(cfg, day) {
+  if (!isISO(cfg.payDate) || (cfg.payEvery === 'twice' && !cfg.payDay2)) return '';
+  if (cfg.payDate > day) return cfg.payDate;
+  if (cfg.payEvery === 'week' || cfg.payEvery === 'two') { const step = cfg.payEvery === 'week' ? 7 : 14; return addDays(cfg.payDate, (Math.floor(daysBetween(cfg.payDate, day) / step) + 1) * step); }
+  const first = dateOf(cfg.payDate).getDate(), from = addDays(day, 1);
+  return (cfg.payEvery === 'twice' ? [first, cfg.payDay2] : [first]).map((d) => firstMonthly(d, from)).sort()[0];
+}
+// Every time a monthly bill lands from `from` up to, not including, `to`. The 31st is the last day of a shorter month.
+function duesIn(day, from, to) {
+  const out = [], f = dateOf(from);
+  for (let i = 0; i < 40; i++) { const last = new Date(f.getFullYear(), f.getMonth() + i + 1, 0).getDate(), at = dayISO(new Date(f.getFullYear(), f.getMonth() + i, Math.min(day, last))); if (at >= to) break; if (at >= from) out.push(at); }
+  return out;
+}
+// What is left of the balance once everything due before payday is set aside. Amounts are rounded so the sum on screen adds up,
+// and always toward the safe side. c.bills and c.debts: { id, kind, name, amount, day, paid(at), still }. c.extra: the plan's extra, or null.
+function safeToSpend(c) {
+  const { today, asOf } = c, payday = payAfter(c.cfg, today);
+  if (!payday || c.checking === '' || !isISO(asOf)) return { state: 'setup', payday };
+  const age = daysBetween(asOf, today), landed = age > 0 && payAfter(c.cfg, asOf) <= today;
+  if (landed || age > BALANCE_DAYS || age < 0) return { state: 'old', payday, age, landed };
+  const outs = [], undated = [];
+  [...c.bills, ...c.debts].forEach((b) => {
+    const amount = wholeUp(b.amount); if (amount <= 0) return;
+    if (!b.day) { if (!b.paid('')) { undated.push(b); outs.push({ ...b, amount, at: '' }); } return; }
+    // One that was still to pay when the balance was typed is waiting today.
+    if (b.still && b.still < asOf && !b.paid(b.still)) outs.push({ ...b, amount, at: b.still, still: true });
+    duesIn(b.day, asOf, payday).filter((at) => !b.paid(at)).forEach((at) => outs.push({ ...b, amount, at, still: b.still === at }));
+  });
+  // Extra the plan sends to a debt this month has to come out of this pay when the next one lands in another month.
+  if (c.extra && payday.slice(0, 7) > today.slice(0, 7)) {
+    const mine = outs.find((o) => o.id === c.extra.id && o.kind === 'debt' && (!o.at || o.at.slice(0, 7) === today.slice(0, 7))), amount = wholeUp(c.extra.amount), [y, m] = today.split('-').map(Number);
+    if (amount > 0 && mine) { mine.extra = amount; mine.amount += amount; } else if (amount > 0) outs.push({ id: c.extra.id, kind: 'extra', name: c.extra.name, amount, at: dayISO(new Date(y, m, 0)) });
+  }
+  outs.forEach((o) => { o.gone = !!o.at && o.at < today && !o.still; o.on = !o.at || o.at < today ? today : o.at; });
+  outs.sort((a, b) => (a.at ? 0 : 1) - (b.at ? 0 : 1) || (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  const sum = (l) => l.reduce((n, o) => n + o.amount, 0), dated = c.bills.filter((b) => b.day).reduce((n, b) => n + (Number(b.amount) || 0), 0), daily = Math.max(0, c.essentials - dated) * 12 / 365, days = daysBetween(today, payday);
+  const now = Math.floor(c.checking - sum(outs.filter((o) => o.gone)) - daily * age + 0.005), left = outs.filter((o) => !o.gone), due = sum(left), food = wholeUp(daily * days), safe = now - due - food;
+  const series = []; let v = now;
+  for (let i = 0; i <= days; i++) { const day = addDays(today, i), e = left.filter((o) => o.on === day); v -= sum(e); series.push({ day, v: Math.round(v - (food * i) / days), e }); }
+  return { state: 'ok', payday, days, age, now, due, food, safe, daily, outs, left, undated, series, over: dated > c.essentials + 0.5 };
+}
+// One pay, split the way the plan splits a month. The parts always add up to the pay.
+function splitPay(f, plan, each, share) {
+  const living = Math.round((f.essentials + f.extras) * share), mins = wholeUp(f.mins * share), pay = Math.round(each); let rest = pay - living - mins;
+  if (rest < 0) return { pay, living, mins, short: -rest, extra: 0, save: 0, free: 0 };
+  const take = (n) => { const x = Math.min(rest, Math.round(n * share)); rest -= x; return x; };
+  return { pay, living, mins, short: 0, extra: take(plan.debt), save: take(plan.save), free: rest };
+}
+/* Money now: what you see */
+const GROW_TABS = [['plan', 'Plan'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth'], ['ideas', 'Ideas']];
+const inGrow = () => GROW_TABS.some(([k]) => k === ui.moneyTab);
+const dayText = (iso, o = { weekday: 'long', month: 'long', day: 'numeric' }) => dateOf(iso).toLocaleDateString(undefined, o), shortDay = (iso) => dayText(iso, { month: 'short', day: 'numeric' });
+const byDay = (iso) => { const n = daysBetween(todayStr(), iso); return n <= 0 ? 'today' : n === 1 ? 'by tomorrow' : n < 7 ? `by ${dayText(iso, { weekday: 'long' })}` : `by ${shortDay(iso)}`; };
+// A debt is paid for a due date when it was logged for it, or when this month's plan payment was already made.
+function debtPaid(d, at) {
+  const p = debtGoal()?.pays, m = (at || todayStr()).slice(0, 7); if (p?.m === m && p.done?.includes(d.id)) return true;
+  return at ? (d.paidFor || '') >= at : (d.paidFor || '').slice(0, 7) === m;
+}
+const billName = (b) => esc(b.name) || 'Bill';
+function nowFacts() {
+  const m = money(), it = debtGoal(), n = it && costlyNow().length ? goalNext(it) : null, nd = n && byId(m.debts, n.id);
+  return safeToSpend({ cfg: remindCfg(), today: todayStr(), checking: m.checking, asOf: m.checkingAt, essentials: Number(m.essentials) || 0,
+    bills: m.bills.filter((b) => Number(b.amount) > 0 && b.day).map((b) => ({ id: b.id, kind: 'bill', name: billName(b), amount: Number(b.amount), day: b.day, paid: (at) => (b.paidFor || '') >= at })),
+    debts: m.debts.filter((d) => Number(d.balance) > 0).map((d) => ({ id: d.id, kind: 'debt', name: debtName(d), amount: Math.min(debtMin(d), Number(d.balance)), day: d.due, still: d.still || '', paid: (at) => debtPaid(d, at) })),
+    extra: nd ? { id: nd.id, name: debtName(nd), amount: it.pays?.m === thisMonth() && it.pays.part?.includes(nd.id) ? n.amount : Math.max(0, n.amount - Math.min(debtMin(nd), Number(nd.balance))) } : null });
+}
+// A payment due in the last week that nobody has said anything about. Asked once.
+function nowAsk() {
+  if (calm()) return null; const today = todayStr();
+  for (const d of money().debts) { if (!(Number(d.balance) > 0) || !d.due) continue; const at = duesIn(d.due, addDays(today, -7), today).pop(); if (at && !debtPaid(d, at) && (d.still || '') < at) return { id: d.id, kind: 'debt', name: debtName(d), amount: wholeUp(Math.min(debtMin(d), Number(d.balance))), at }; }
+  return null;
+}
+const nowPlanMonths = () => { const it = debtGoal(); if (!costlyNow().length) return ''; const p = clearPlan(costlyNow(), it ? goalExtra(it) : Number(money().extraDebt) || 0, money().method); return p.never ? '' : it?.targetDate && autoOf(it).includes('targetDate') ? it.targetDate : monthsOut(p.months); };
+function nowHeadHTML(s) {
+  const m = money(), short = s.safe < 0, need = -s.safe, tail = s.left.filter((o) => o.kind === 'debt').pop(), plan = planSplit(), saves = plan.save && s.payday.slice(0, 7) > thisMonth() ? ` That is before the ${fmtMoney(plan.save)} your plan saves this month.` : '';
+  const text = short ? (Number(m.cash) >= need ? `Moving ${fmtMoney(need)} from savings would cover it.` : tail ? `Ask ${tail.name} about a later due date, or hold back on everyday spending until ${dayText(s.payday, { weekday: 'long' })}.` : `Hold back on everyday spending until ${dayText(s.payday, { weekday: 'long' })}.`)
+    : `${s.days > 1 && s.safe >= s.days ? `About ${fmtMoney(Math.floor(s.safe / s.days))} a day for ${s.days} days. ` : ''}Payday is ${dayText(s.payday)}.${saves}`;
+  return `<div class="eyebrow">${short ? 'Short before payday' : 'Safe to spend until payday'}</div><p class="nw-big">${count(Math.abs(s.safe), 'safe')}</p><p class="nw-day">${text} <button class="link-btn" data-action="now-edit">Change payday</button></p>`;
+}
+const nowNote = (s) => (s.age > 0 ? `Worked out from the balance you typed on ${dayText(money().checkingAt, { weekday: 'long' })}. Type today's if it differs.` : '');
+function nowTop(s) {
+  const n = plural(s.days, 'day');
+  return `<section class="nw-hero ${s.safe < 0 ? 'short' : ''}" id="nw-hero"><div class="nw-in"><div id="nw-head" tabindex="-1" aria-live="polite">${nowHeadHTML(s)}</div>
+    <div class="nw-sum"><label class="nw-edit"><span>In checking now</span><input class="input num" id="nw-checking" inputmode="decimal" autocomplete="off" data-money="checking" value="${esc(plainNum(s.now))}" aria-describedby="nw-note"></label><i aria-hidden="true">−</i><div><b id="nw-due">${fmtMoney(s.due)}</b>bills and payments</div><i aria-hidden="true">−</i><div><b id="nw-food">${fmtMoney(s.food)}</b>everyday essentials, ${n}</div></div>
+    <p class="nw-note" id="nw-note">${nowNote(s)}</p></div>${pageMax('money')}</section>`;
+}
+function nowNextHTML(s) {
+  const ask = nowAsk(), o = ask || s.left.find((x) => x.at), f = facts(), split = nowSplit(f), top = planTop(), k = (t) => `<div class="eyebrow">${t}</div>`;
+  const acts = (o, yes, extra) => `<div class="nw-acts"><button class="btn btn-primary" data-action="now-paid" data-kind="${o.kind}" data-id="${o.id}" data-at="${o.at}">${yes}</button>${extra}</div>`;
+  if (ask) return `${k('Quick question')}<h3>Did ${fmtMoney(ask.amount)} go to ${ask.name} on ${dayText(ask.at, { weekday: 'long' })}?</h3><p>One tap keeps the balance and your plan right.</p>${acts(ask, 'Yes, it did', `<button class="btn" data-action="now-still" data-id="${ask.id}" data-at="${ask.at}">Not yet</button>`)}`;
+  const later = split?.extra && top ? ` ${fmtMoney(split.extra)} extra goes to ${debtName(top)} on payday.` : '';
+  if (!o) return s.undated.length ? `${k('Do this next')}<h3>Add ${s.undated.length === 1 ? 'one due day' : `${s.undated.length} due days`}</h3><p>Then this page can tell you what to pay and when.</p><div class="nw-acts"><button class="btn btn-primary" data-action="now-days">Add ${s.undated.length === 1 ? 'the day' : 'the days'}</button></div>` : `${k('Do this next')}<h3>You are set until payday</h3><p>Nothing else is due before ${dayText(s.payday)}.${later}</p>`;
+  const have = s.series.filter((p) => p.day < o.on).pop()?.v ?? s.now, covered = have >= o.amount;
+  const why = o.extra ? `The ${fmtMoney(o.amount - o.extra)} minimum plus ${fmtMoney(o.extra)} extra from your plan.` : o.kind === 'extra' ? 'It is the extra your plan sends this month.' : o.kind === 'debt' ? 'It is the minimum.' : '';
+  return `${k('Do this next')}<h3>Pay ${fmtMoney(o.amount)} ${o.kind === 'bill' ? 'for' : 'to'} ${o.name} ${byDay(o.on)}</h3><p>${[why, covered ? (s.safe < 0 ? 'Checking can cover it, so pay it before anything else.' : 'It is already set aside.') : `Checking will not cover it yet.`].filter(Boolean).join(' ')}${o.extra || o.kind === 'extra' ? '' : later}</p>${acts(o, 'I paid it', o.kind === 'debt' ? '<button class="btn" data-action="remind">Remind me</button>' : '')}`;
+}
+const nowSplit = (f) => { const n = PAYS_A_YEAR[remindCfg().payEvery]; return f.pay > 0 ? splitPay(f, planSplit(), (f.pay * 12) / n, 12 / n) : null; };
+function nowSplitHTML(s) {
+  const f = facts(), p = nowSplit(f), top = planTop(), gone = nowPlanMonths(); if (!p) return '';
+  const list = [['Bills, food and fun', p.living, 'c1'], ['Minimum payments', p.mins, 'c2'], [`Extra to ${top ? debtName(top) : 'debt'}`, p.extra, 'c3'], ['Savings', p.save, 'c4'], ['Yours to keep', p.free, 'c5']].filter(([, v]) => v > 0);
+  return `<section class="panel nw-card"><div class="eyebrow">When about ${fmtMoney(p.pay)} lands on ${shortDay(s.payday)}</div>
+    ${p.short ? `<p class="money-warn">An even share of your month costs ${fmtMoney(p.short)} more than this pay brings in.</p>` : `<div class="nw-split" aria-hidden="true">${list.map(([, v, c]) => `<i class="${c}" style="flex:${v} 1 0"></i>`).join('')}</div>`}
+    <dl class="nw-leg">${list.map(([t, v, c]) => `<div><dt><i class="${c}"></i>${t}</dt><dd>${fmtMoney(v)}</dd></div>`).join('')}</dl>${gone && !p.short ? `<p class="nw-gone">On this plan your ${cardsOnly() ? 'cards are' : 'costly debt is'} gone by <b>${parseDay(gone).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</b>.</p>` : ''}</section>`;
+}
+function nowChartHTML(s) {
+  const W = Math.round(viewWidth(1240) - 46), small = W < 560, H = small ? 190 : 220, L = 52, R = 16, T = 14, B = 28, n = s.days, S = s.series, vals = [s.now, ...S.map((p) => p.v)], ticks = niceTicks(Math.min(...vals), Math.max(...vals), 3), lo = ticks[0], hi = ticks[ticks.length - 1];
+  const x = (i) => L + (i / n) * (W - L - R), y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B), sum = (e) => e.reduce((k, o) => k + o.amount, 0), xy = (i, v) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+  const path = `M${xy(0, s.now)}${S.map((p, i) => `L${xy(i, p.v + sum(p.e))}L${xy(i, p.v)}`).join('')}`, every = Math.max(1, Math.ceil(n / (small ? 3 : 6))), at = Array.from({ length: Math.floor(n / every) + 1 }, (_, i) => i * every).filter((i) => n - i >= every * 0.7);
+  ui.nowChart = { S, W, L, R, n, y: S.map((p) => y(p.v)), x: S.map((_, i) => x(i)), at: null };
+  return `<div class="nw-chart" tabindex="0" role="group" aria-label="Checking balance day by day. Use the left and right arrow keys to read each day."><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Checking goes from ${signed(s.now)} today to ${signed(s.safe)} on payday">${ticks.map((v) => `<line class="g ${v === 0 ? 'zero' : ''}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${compactMoney(v)}</text>`).join('')}
+    <path class="area" d="${path}L${x(n)} ${y(0)}L${x(0)} ${y(0)}Z"/><path class="ln" d="${path}"/>${S.map((p, i) => (p.e.length ? `<circle cx="${x(i)}" cy="${y(p.v)}" r="4.5"/>` : '')).join('')}<circle class="end" cx="${x(n)}" cy="${y(s.safe)}" r="6"/>
+    ${at.map((i) => `<text x="${x(i)}" y="${H - 7}" text-anchor="${i ? 'middle' : 'start'}">${i ? shortDay(S[i].day) : 'Today'}</text>`).join('')}<text x="${x(n)}" y="${H - 7}" text-anchor="end">${small ? shortDay(s.payday) : `Payday, ${shortDay(s.payday)}`}</text><g class="hair" hidden><line y1="${T}" y2="${H - B}"/><circle r="4.5"/></g></svg><div class="debt-tip" hidden aria-live="polite"></div></div>`;
+}
+function nowListHTML(s) {
+  const wd = (iso) => `${dayText(iso, { weekday: 'short' })} ${dateOf(iso).getDate()}`, pay = nowSplit(facts());
+  const row = (o) => `<li class="${o.gone ? 'gone' : ''}"><time>${o.at ? (o.still ? 'Now' : wd(o.at)) : 'No day'}</time><span>${o.name}<small>${o.gone ? 'should have gone out' : o.extra ? 'minimum plus extra' : { debt: 'minimum', extra: 'extra from your plan', bill: '' }[o.kind]}</small></span><b>${fmtMoney(o.amount)}</b><button class="btn btn-sm btn-ghost" data-action="now-paid" data-kind="${o.kind}" data-id="${o.id}" data-at="${o.at}" aria-label="${o.name}, ${fmtMoney(o.amount)}: paid">Paid</button></li>`;
+  return `<ul class="nw-list">${s.outs.map(row).join('')}${s.food ? `<li><time>${plural(s.days, 'day')}</time><span>Everyday essentials<small>${fmtMoney(s.daily)} a day, from your ${fmtMoney(money().essentials)} a month${money().bills.some((b) => b.day && Number(b.amount) > 0) ? ' less the bills with a date' : ''}</small></span><b>${fmtMoney(s.food)}</b></li>` : ''}<li class="in"><time>${wd(s.payday)}</time><span>Payday</span><b>${pay ? `+${fmtMoney(pay.pay)}` : ''}</b></li></ul>`;
+}
+function nowRestHTML(s) {
+  const owed = money().debts.filter((d) => Number(d.balance) > 0), bills = money().bills.length, n = s.undated.length, low = s.safe < 0 ? s.series.find((p) => p.v < 0) : null;
+  const days = n || ui.nowDays ? `<details class="nw-days ${n ? '' : 'ok'}" id="nw-days" ${ui.nowDays ? 'open' : ''}><summary>${n ? `<b>${n === 1 ? 'One payment has' : `${n} payments have`} no due day</b>, so ${n === 1 ? 'it counts' : 'they count'} in full. Add ${n === 1 ? 'it' : 'them'}` : 'Every payment has a due day'}</summary><div class="rm-due">${owed.map((d) => `<label><span>${debtName(d)}</span><select class="select" id="nw-due-${d.id}" data-rm-due="${d.id}">${`<option value="">Due day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${d.due === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}`}</select></label>`).join('')}</div></details>` : '';
+  return `<div class="nw-two"><section class="panel nw-card nw-next">${nowNextHTML(s)}</section>${nowSplitHTML(s)}</div>${days}
+    <section class="panel nw-card"><div class="section-head"><h3>From now to payday</h3><span class="grow"></span><button class="btn btn-sm" data-action="add-bill">${I.plus}Add a bill</button></div>
+      <p class="nw-low">${low ? `Checking runs out ${low.day === todayStr() ? 'today' : `around ${dayText(low.day)}`} unless something moves.` : `Lowest point: ${fmtMoney(s.safe)}, just before you are paid.`}${bills ? '' : ' Rent, phone or insurance due before then? Add them with a day and this gets sharper.'}${s.over ? ' Your bills with a day add up to more than the essentials under My numbers. Raise that number so the rest of your plan is right.' : ''}</p>
+      ${nowChartHTML(s)}<details class="fold" id="nw-bills" ${ui.nowList ? 'open' : ''}><summary>See each bill</summary>${nowListHTML(s)}</details></section>
+    <p class="money-fine">An estimate from what you typed, rounded to the safe side. Outworth cannot see your bank, so check your balance before a big purchase.</p>`;
+}
+// The next payday, and for twice a month the other day beside it.
+function payDraft(c) {
+  const date = payAfter(c, todayStr()), one = isISO(c.payDate) ? dateOf(c.payDate).getDate() : 0, on = date ? dateOf(date) : null, end = on ? new Date(on.getFullYear(), on.getMonth() + 1, 0).getDate() : 31;
+  return { every: c.payEvery, date, day2: c.payEvery === 'twice' && on && on.getDate() !== Math.min(one, end) ? one : c.payDay2 };
+}
+function nowSetupHTML(s) {
+  const c = remindCfg(), first = s.state === 'setup', d = ui.nowDraft ||= payDraft(c), checking = first || s.state === 'old' ? '' : plainNum(s.now);
+  if (s.state === 'old' && !ui.nowEdit) return `<section class="nw-hero"><div class="nw-in"><div class="eyebrow">Safe to spend</div><h2 class="nw-q">${s.landed ? 'You have been paid since. What is in checking now?' : 'What is in checking now?'}</h2><p class="nw-day">${s.landed ? 'One number starts the next stretch.' : 'The last balance is over a week old.'} Next payday: ${dayText(s.payday)}. <button class="link-btn" data-action="now-edit">Change payday</button></p>
+    <div class="nw-form"><label class="mfield"><span>In checking now</span><input class="input" id="nw-in" inputmode="decimal" autocomplete="off" aria-describedby="nw-err"></label><button class="btn btn-primary" data-action="now-save">Show me</button></div><p class="lg-err" id="nw-err" role="alert"></p></div>${pageMax('money')}</section>`;
+  return `<section class="nw-hero"><div class="nw-in"><div class="eyebrow">Safe to spend</div><h2 class="nw-q">${ui.nowEdit && !first ? 'When is payday?' : 'See what you can spend before payday'}</h2><p class="nw-day">${ui.nowEdit && !first ? 'Your reminders use this too.' : 'Type your balance and your next payday. Bills, minimum payments and food are set aside for you.'}</p>
+    <div class="nw-form"><label class="mfield"><span>In checking now</span><input class="input" id="nw-in" inputmode="decimal" autocomplete="off" value="${esc(checking)}" aria-describedby="nw-err"></label>
+      <label class="mfield"><span>You are paid</span><select class="select" id="nw-every">${PAY_EVERY.map(([k, l]) => `<option value="${k}" ${d.every === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="mfield"><span>Next payday</span><input class="input" type="date" id="nw-date" value="${d.date}" min="${addDays(todayStr(), 1)}"></label>
+      <label class="mfield" id="nw-day2-box" ${d.every === 'twice' ? '' : 'hidden'}><span>And on the</span><select class="select" id="nw-day2"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${d.day2 === i + 1 ? 'selected' : ''}>${i > 29 ? 'Last day' : ordinal(i + 1)}</option>`).join('')}</select></label>
+      <button class="btn btn-primary" data-action="now-save">${ui.nowEdit && !first ? 'Save' : 'Show me'}</button>${ui.nowEdit && !first ? '<button class="btn btn-ghost" data-action="now-cancel">Cancel</button>' : ''}</div>
+    <p class="lg-err" id="nw-err" role="alert"></p><p class="nw-note">This stays on your device. No account number and no bank login.</p></div>${pageMax('money')}</section>`;
+}
+function moneyNowHTML() {
+  const s = nowFacts(); if (s.state !== 'ok' || ui.nowEdit) return `<div class="nw">${nowSetupHTML(s)}</div>`;
+  return `<div class="nw">${nowTop(s)}<div id="nw-rest" class="nw">${nowRestHTML(s)}</div></div>`;
+}
+// Typing a balance updates everything around the field, never the field.
+function refreshNow() {
+  const s = nowFacts(), hero = $('#nw-hero'); if (!hero || s.state !== 'ok') return;
+  hero.classList.toggle('short', s.safe < 0); $('#nw-head').innerHTML = nowHeadHTML(s); $('#nw-due').textContent = fmtMoney(s.due); $('#nw-food').textContent = fmtMoney(s.food); $('#nw-note').innerHTML = nowNote(s); $('#nw-rest').innerHTML = nowRestHTML(s); countUp(hero);
+}
+// A balance can be below zero.
+const parseBalance = (raw) => { const t = String(raw ?? '').trim(), under = /^[-−(]/.test(t), n = parseAmount(t.replace(/^[-−(]+/, '')); return under && typeof n === 'number' ? -n : n; };
+function saveNow() {
+  const m = money(), fail = (why, at) => { $('#nw-err').textContent = why; $(at)?.focus(); }, n = parseBalance($('#nw-in').value), every = $('#nw-every')?.value;
+  if (n === '' || n === null) return fail('Type what is in checking, like 1,240. Zero is fine.', '#nw-in');
+  if (every) {
+    const date = $('#nw-date').value, day2 = Number($('#nw-day2').value) || 0;
+    if (!isISO(date) || date <= todayStr()) return fail('Pick your next payday, after today.', '#nw-date');
+    if (daysBetween(todayStr(), date) > 45) return fail('That is more than six weeks away. Pick the very next payday.', '#nw-date');
+    if (every === 'twice' && (!day2 || Math.min(29, day2) === Math.min(29, dateOf(date).getDate()))) return fail('Pick the other day of the month you are paid.', '#nw-day2');
+    const c = remindCfg(), was = payDraft(c);
+    if (every !== was.every || date !== was.date || (every === 'twice' && day2 !== was.day2)) setRemind({ payEvery: every, payDate: date, payDay2: every === 'twice' ? day2 : c.payDay2 });
+  }
+  ui.nowEdit = false; ui.nowDraft = null; commit(() => { m.checking = n; m.checkingAt = todayStr(); }, { immediate: true }); $('#view').scrollTop = 0; $('#nw-head')?.focus({ preventScroll: true });
+}
+// Takes a payment off checking, and returns how to put it back. One that went out before the balance was typed is already in it.
+function offChecking(amount, at = '', still = false) {
+  const m = money(), was = m.checking; if (was === '' || (!still && at && at < todayStr() && at < m.checkingAt)) return () => {};
+  const now = m.checking = Math.round((was - amount) * 100) / 100; return () => { if (m.checking === now) m.checking = was; };
+}
+function payNow(kind, id, at) {
+  const o = [nowAsk(), ...(nowFacts().outs || [])].find((x) => x && x.kind === kind && x.id === id && x.at === at); if (!o) return;
+  if (kind !== 'bill') { const d = byId(money().debts, id); ui.debtPay = null; return d && logDebtPay(d, Math.min(o.amount, Number(d.balance)), { at: o.at, extra: kind === 'extra', part: kind === 'debt' && !o.extra, still: o.still }); }
+  const b = byId(money().bills, id), was = b.paidFor || ''; let back;
+  commit(() => { b.paidFor = at; back = offChecking(o.amount, at); }, { immediate: true });
+  toast(`${b.name ? cut(b.name, 30) : 'Bill'} paid. ${fmtMoney(o.amount)} came off checking.`, { action: 'Undo', onAction: () => commit(() => { b.paidFor = was; back(); }, { immediate: true }) });
+}
+document.addEventListener('toggle', (e) => { if (e.target.id === 'nw-bills') ui.nowList = e.target.open; if (e.target.id === 'nw-days') ui.nowDays = e.target.open; }, true);
+document.addEventListener('change', (e) => {
+  const t = e.target; if (t.id === 'nw-every') { $('#nw-day2-box').hidden = t.value !== 'twice'; if (ui.nowDraft) ui.nowDraft.every = t.value; }
+  if (t.id === 'nw-date' && ui.nowDraft) ui.nowDraft.date = isISO(t.value) ? t.value : ''; if (t.id === 'nw-day2' && ui.nowDraft) ui.nowDraft.day2 = Number(t.value) || 0;
+  if (t.dataset?.billDay) { const b = byId(money().bills, t.dataset.billDay); if (b) { b.day = Number(t.value) || ''; b.paidFor = ''; save(); } }
+});
+function readNowChart(box, i) {
+  const c = ui.nowChart, p = c?.S[i]; if (!p) return; const svg = $('svg', box), g = $('.hair', svg), tip = $('.debt-tip', box), k = svg.getBoundingClientRect().width / c.W; c.at = i;
+  g.removeAttribute('hidden'); tip.hidden = false; $('line', g).setAttribute('x1', c.x[i]); $('line', g).setAttribute('x2', c.x[i]); $('circle', g).setAttribute('cx', c.x[i]); $('circle', g).setAttribute('cy', c.y[i]);
+  tip.innerHTML = `<b>${signed(p.v)}</b><span>${p.day === todayStr() ? 'Today' : dayText(p.day, { weekday: 'short', month: 'short', day: 'numeric' })}</span>${p.e.map((o) => `<span>${o.name} ${fmtMoney(o.amount)}</span>`).join('')}`; tip.style.left = `${clamp(c.x[i] * k, 80, c.W * k - 80)}px`;
+}
+document.addEventListener('pointermove', (e) => {
+  const box = e.target.closest?.('.nw-chart'), c = ui.nowChart;
+  if (!box || !c) { if (!document.activeElement?.closest?.('.nw-chart')) $$('.nw-chart .debt-tip:not([hidden]), .nw-chart .hair:not([hidden])').forEach((el) => el.setAttribute('hidden', '')); return; }
+  const r = $('svg', box).getBoundingClientRect(); readNowChart(box, clamp(Math.round(((((e.clientX - r.left) * c.W) / r.width - c.L) / (c.W - c.L - c.R)) * c.n), 0, c.n));
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'nw-in') { e.preventDefault(); return saveNow(); } if (e.key === 'Enter' && e.target.id === 'nw-checking') return e.target.blur();
+  const c = ui.nowChart; if (!c || !e.target.matches?.('.nw-chart') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault(); readNowChart(e.target, e.key === 'Home' ? 0 : e.key === 'End' ? c.n : clamp((c.at ?? (e.key === 'ArrowLeft' ? 1 : -1)) + (e.key === 'ArrowLeft' ? -1 : 1), 0, c.n));
+});
 
 /* ---------- Welcome back: after two weeks away, up to three quick questions and a plan that is current again ---------- */
 // The last visit is kept beside the board, not in it, so opening the app never changes the board or a backup.
@@ -4545,7 +4785,7 @@ async function resetAll() {
 
 /* ---------- Navigation helpers ---------- */
 // Leaving Ideas for Money before the numbers exist should land on the setup page.
-function goView(v) { if (v === 'plan') v = ui.planView; if (v === 'money' && !moneyReady()) ui.moneyTab = 'plan'; switchView(v); }
+function goView(v) { if (v === 'plan') v = ui.planView; if (v === 'money' && !moneyReady()) ui.moneyTab = 'now'; switchView(v); }
 function switchView(v) { ui.view = v; ui.railMore = false; if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); }
 function openItem(id) { ui.selectedId = id; render(); }
 function toggleTheme() { commit(() => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; }); }
@@ -5176,8 +5416,8 @@ document.addEventListener('click', (e) => {
       }
       case 'goto-money': ui.moneyTab = 'plan'; return switchView('money');
       case 'money-update': ui.moneyTab = 'numbers'; return switchView('money');
-      case 'money-tab': ui.moneyTab = actEl.dataset.tab; render(); $('#view').scrollTop = 0; return;
-      case 'money-start': { const m = money(); const miss = m.pay === '' ? 'pay' : !Number(m.essentials) ? 'essentials' : ''; if (miss) { toast(miss === 'pay' ? 'Add your take-home pay. Zero is fine.' : 'Add what your essentials cost a month.'); $(`#view [data-money="${miss}"]`)?.focus(); return; } ui.moneyTab = 'plan'; commit(() => { m.started = true; snapshotMoney(); }, { immediate: true }); $('#view').scrollTop = 0; return; }
+      case 'money-tab': if (inGrow()) ui.growTab = ui.moneyTab; ui.nowEdit = false; ui.nowDraft = null; ui.moneyTab = actEl.dataset.tab === 'grow' ? ui.growTab || 'plan' : actEl.dataset.tab; render(); $('#view').scrollTop = 0; return;
+      case 'money-start': { const m = money(); const miss = m.pay === '' ? 'pay' : !Number(m.essentials) ? 'essentials' : ''; if (miss) { toast(miss === 'pay' ? 'Add your take-home pay. Zero is fine.' : 'Add what your essentials cost a month.'); $(`#view [data-money="${miss}"]`)?.focus(); return; } ui.moneyTab = 'now'; commit(() => { m.started = true; snapshotMoney(); }, { immediate: true }); $('#view').scrollTop = 0; return; }
       case 'money-method': return commit(() => { money().method = actEl.dataset.method; });
       case 'use-target': return commit(() => { money().extraDebt = Number(actEl.dataset.extra) || 0; });
       case 'use-left': return commit(() => { money().extraDebt = planSplit().debt; });
@@ -5218,6 +5458,14 @@ document.addEventListener('click', (e) => {
       case 'debt-pay': return openDebtPay(actEl.dataset.debt);
       case 'debt-pay-save': return saveDebtPay();
       case 'debt-pay-cancel': ui.debtPay = null; return render();
+      case 'now-save': return saveNow();
+      case 'now-edit': ui.nowEdit = true; ui.nowDraft = null; render(); $('#nw-date')?.focus(); return;
+      case 'now-cancel': ui.nowEdit = false; ui.nowDraft = null; return render();
+      case 'now-days': ui.nowDays = true; render(); $('#nw-days select')?.focus(); return;
+      case 'now-paid': return payNow(actEl.dataset.kind, actEl.dataset.id, actEl.dataset.at);
+      case 'now-still': return commit(() => { const d = byId(money().debts, actEl.dataset.id); if (d) d.still = actEl.dataset.at; });
+      case 'add-bill': { const b = { id: uid(), name: '', amount: '', day: '', paidFor: '' }; ui.moneyTab = 'numbers'; commit(() => { money().bills.push(b); }); const n = $(`[data-money="bill.${b.id}.name"]`); n?.scrollIntoView({ block: 'center' }); n?.focus(); return; }
+      case 'remove-bill': { const list = money().bills, i = list.findIndex((b) => b.id === actEl.dataset.bill), b = list[i]; if (!b) return; commit(() => { list.splice(i, 1); }); toast(`Removed ${b.name ? `"${cut(b.name, 30)}"` : 'the bill'}`, { action: 'Undo', onAction: () => commit(() => { money().bills.splice(i, 0, b); }) }); return; }
       case 'add-debt': { const d = { id: uid(), name: '', type: 'card', balance: '', rate: '', min: '', term: '' }; commit(() => { money().debts.push(d); }); $(`[data-money="debt.${d.id}.name"]`)?.focus(); return; }
       case 'remove-debt': { const list = money().debts, i = list.findIndex((d) => d.id === actEl.dataset.debt), d = list[i]; if (!d) return; commit(() => { list.splice(i, 1); snapshotMoney(); }); toast(`Removed ${d.name ? `"${d.name}"` : 'the debt'}`, { action: 'Undo', onAction: () => commit(() => { money().debts.splice(i, 0, d); snapshotMoney(); }) }); return; }
       case 'add-stream': { const it = blankItem({ domain: 'income', stage: 'exploring', horizon: 'now' }); commit(() => { state.items.push(it); log('created', it); }); $(`[data-money="stream.${it.id}.title"]`)?.focus(); return; }
@@ -5346,6 +5594,7 @@ document.addEventListener('input', (e) => {
     if (!ok) return;
     save();
     // Update the figures around the field, never the field itself, so typing is not interrupted.
+    if (head === 'checking') { if (money().checking !== '') refreshNow(); return; }
     if (head === 'asset') return updateWorth();
     if (head === 'taxRate') return refreshLog();
     if (head === 'saveEach' || head === 'saveRate') return refreshWorthChart();
@@ -5367,6 +5616,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   const sel = item(ui.selectedId);
+  if (t.dataset.money === 'checking' && !t.hasAttribute('aria-invalid')) { t.value = plainNum(money().checking); return money().checking === '' ? render() : save(); }
   if (t.dataset.money) { if (!t.hasAttribute('aria-invalid')) { if (t.classList.contains('num')) t.value = /^asset\./.test(t.dataset.money) && !t.dataset.money.endsWith('.value') ? plainQty(parseQty(t.value)) : plainNum(parseAmount(t.value, isRatePath(t.dataset.money))); if (!t.dataset.money.startsWith('price.')) snapshotMoney(); if (/^debt\..+\.balance$/.test(t.dataset.money)) debtChanged(t.dataset.money.split('.')[1]); save(); const own = /^stream\.(.+)\.earns/.exec(t.dataset.money), it = own && item(own[1]); if (it && autoOf(it).length) { if (t.closest('#inspector')) setTimeout(() => commit(() => fillItem(it)), 200); else { fillItem(it); save(); } } } else toast('That does not look like an amount. Try something like 2,500.'); return; }
   if (t.dataset.assetSet) return commit(() => { const [id, k] = t.dataset.assetSet.split('.'), a = byId(money().assets, id); if (a) { a[k] = k === 'every' ? Number(t.value) : t.value; vestSeen(a); snapshotMoney(); } });
   if (t.dataset.debtType) return commit(() => { const d = byId(money().debts, t.dataset.debtType); if (d) { d.type = t.value; snapshotMoney(); } });
