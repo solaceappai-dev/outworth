@@ -203,8 +203,55 @@ function cleanMoney(raw) {
   m.checking = typeof m.checking === 'number' && Number.isFinite(m.checking) ? m.checking : ''; if (!isISO(m.checkingAt)) m.checkingAt = '';
   m.payDay = isISO(m.payDay?.date) && Array.isArray(m.payDay.ids) ? { date: m.payDay.date, ids: m.payDay.ids.map(String).slice(0, 60) } : null;
   m.bills = (Array.isArray(m.bills) ? m.bills : []).filter((b) => b && typeof b === 'object').map((b) => ({ id: /^[\w-]+$/.test(b.id || '') ? b.id : uid(), name: String(b.name ?? '').slice(0, 80), amount: b.amount !== '' && b.amount !== null && Number(b.amount) >= 0 ? Number(b.amount) : '', day: Number.isInteger(b.day) && b.day >= 1 && b.day <= 31 ? b.day : '', paidFor: isISO(b.paidFor) ? b.paidFor : '' }));
+  if (m.deal && typeof m.deal === 'object') m.deal = cleanDeal(m.deal); else delete m.deal;
+  if (radarPlace(m.radar?.county)) m.radar = { county: m.radar.county }; else delete m.radar;
   m.log = cleanLog(m.log); if (!isISO(m.askedAt)) m.askedAt = '';
   return m;
+}
+/* ---------- Deal check: would it pay you? Pure part first. ---------- */
+// Example numbers, only a place to start. down and rate are percent; costs are a percent of rent, or of the price a year.
+const DEAL0 = { kind: 'live', tenant: 'any', who: 'mgr', seller: 'no', price: 240000, downLive: 3.5, down: 25, units: 2, rent: 1400, voucher: 1350, housing: '', rate: 7, insure: 0.6, own: 2, empty: 8, fix: 10, man: 10, start: 6000, bprice: 350000, profit: 140000, bdown: 10, mgr: 70000, brate: 10.5 };
+const DEAL_PICKS = { kind: ['live', 'rent', 'biz'], tenant: ['any', 's8'], who: ['mgr', 'me'], seller: ['no', 'yes'] };
+// Lowest and highest that can be typed, then the slider's end and step.
+const DEAL_LIMITS = { price: [1000, 5e7, 900000, 5000], downLive: [0, 100, 50, 0.5], down: [0, 100, 50, 0.5], units: [1, 4, 4, 1], rent: [0, 1e5, 4000, 25], voucher: [0, 1e5, 4000, 25], housing: [0, 1e5, 4000, 50], rate: [0, 30, 15, 0.125], insure: [0, 5, 2, 0.05], own: [0, 15, 5, 0.25], empty: [0, 100, 30, 1], fix: [0, 100, 30, 1], man: [0, 50, 15, 1], start: [0, 5e6, 60000, 500], bprice: [1000, 5e7, 1000000, 10000], profit: [0, 5e7, 400000, 5000], bdown: [10, 100, 50, 1], mgr: [0, 5e6, 150000, 5000], brate: [0, 30, 15, 0.25] };
+const DEAL_CLOSING = 3, SBA_COVER = 1.25;
+// Anything saved that cannot be read falls back to the example.
+function cleanDeal(raw) {
+  const d = { ...DEAL0 }; if (!raw || typeof raw !== 'object') return d;
+  Object.keys(DEAL_PICKS).forEach((k) => { if (DEAL_PICKS[k].includes(raw[k])) d[k] = raw[k]; });
+  Object.keys(DEAL_LIMITS).forEach((k) => { const v = raw[k], n = Number(v); if (v !== '' && v !== null && typeof v !== 'object' && Number.isFinite(n)) d[k] = Math.min(DEAL_LIMITS[k][1], Math.max(DEAL_LIMITS[k][0], n)); });
+  d.units = Math.round(d.units); return d;
+}
+const loanPay = (amount, rate, months) => { const r = rate / 1200; return r ? (amount * r) / (1 - (1 + r) ** -months) : amount / months; };
+// One month of a rental, with every cost named. n: homes rented out. managed: someone is paid to run it.
+function rentalMonth(d, n, managed) {
+  const pct = d.kind === 'live' ? d.downLive : d.down, each = d.tenant === 's8' ? Math.min(d.rent, d.voucher) : d.rent, rent = each * n, owed = d.price * (1 - pct / 100);
+  const loan = loanPay(owed, d.rate, 360), insure = pct < 20 ? (owed * d.insure) / 1200 : 0, own = (d.price * d.own) / 1200, empty = (rent * d.empty) / 100, fix = (rent * d.fix) / 100, man = managed ? ((rent - empty) * d.man) / 100 : 0, fixed = loan + insure + own;
+  return { each, rent, loan, insure, own, empty, fix, man, fixed, left: rent - fixed - empty - fix - man, cash: (d.price * (pct + DEAL_CLOSING)) / 100 + d.start + 3 * fixed };
+}
+function dealRental(d) {
+  const live = d.kind === 'live', homes = live ? Math.max(2, d.units) : d.units, n = live ? homes - 1 : homes, m = rentalMonth(d, n, !live);
+  // even: the price at which nothing is left and nothing is owed. Every fixed cost grows in step with the price.
+  return { ...m, live, homes, n, bad: m.left * 12 - m.each * 3 - 5000, even: m.fixed > 0 ? ((m.left + m.fixed) * d.price) / m.fixed : 0, later: live ? rentalMonth(d, homes, true).left : 0 };
+}
+function dealBusiness(d) {
+  const loan = loanPay(d.bprice * (1 - d.bdown / 100), d.brate, 120) * 12, mgr = d.who === 'mgr' ? d.mgr : 0, left = d.profit - loan - mgr, wait = d.seller === 'yes' ? d.bprice * 0.05 : 0;
+  return { loan, mgr, left, bad: d.profit * 0.8 - loan - mgr, room: d.profit > 0 ? Math.max(0, Math.floor((left / d.profit) * 100)) : 0, wait, cash: (d.bprice * d.bdown) / 100 - wait, cover: loan > 0 ? (d.profit - mgr) / loan : Infinity };
+}
+/* ---------- End of deal check, pure part ---------- */
+/* ---------- Deal Radar: buildings worth aiming at. Pure part first. ---------- */
+const RADAR_IN = { ...DEAL0, kind: 'rent', tenant: 'any', insure: 0, own: 3, empty: 8, fix: 10, man: 10, start: 6000 }, RADAR_TERMS = { down: 10, rate: 7 };
+const RADAR_PLACES = [['hillsborough', 'Hillsborough', 'Tampa'], ['duval', 'Duval', 'Jacksonville'], ['st-johns', 'St. Johns', 'St. Augustine'], ['broward', 'Broward', 'Fort Lauderdale'], ['miami-dade', 'Miami-Dade', 'Miami'], ['palm-beach', 'Palm Beach', 'West Palm Beach']];
+const radarPlace = (id) => RADAR_PLACES.find(([k]) => k === id) || null;
+// The seller is paid monthly over 30 years. A bad year is three more empty months for one home and a $5,000 repair, as in Deal check.
+function radarSum(r, t = RADAR_TERMS) { const m = rentalMonth({ ...RADAR_IN, price: r.price, rent: r.rent, down: t.down, rate: t.rate }, r.units, true); return { ...m, bad: m.left * 12 - m.each * 3 - 5000 }; }
+// Months until someone could start: costly debt first, then saving, with one month of bills left untouched. Infinity when there is no pace.
+function radarWait(need, p) { if (p.clear === Infinity) return Infinity; const short = need + p.keep - p.cash, n = p.clear + (short <= 0 ? 0 : p.per > 0 ? Math.ceil(short / p.per) : Infinity); return n > 480 ? Infinity : n; }
+// Only a list that reads cleanly is ever shown.
+function cleanRadar(d) {
+  const num = (v, a, b) => Number.isFinite(v) && v >= a && v <= b; if (!d || !Array.isArray(d.rows) || !['checked', 'pay', 'hold', 'out', 'sales', 'roll', 'mult'].every((k) => num(d[k], 0, 1e7))) return null;
+  const rows = d.rows.filter((r) => Array.isArray(r) && /^[\w .-]{1,40}$/.test(r[0]) && /^\d{5}$/.test(r[1]) && num(r[2], 2, 4) && num(r[3], 1, 3) && num(r[4], 1000, 5e7) && num(r[5], 100, 1e5) && num(r[6], 0, 2100)).map(([pid, zip, units, bed, price, rent, built]) => ({ pid, zip, units, bed, price, rent, built }));
+  return { checked: d.checked, pay: d.pay, hold: d.hold, out: d.out, sales: d.sales, roll: d.roll, mult: d.mult, counts: Object.fromEntries(RADAR_PLACES.map(([k]) => [k, d.counts?.[k]]).filter(([, n]) => num(n, 0, 1e6))), rows };
 }
 /* ---------- Life: three taps a week. Pure part first. ---------- */
 // Six areas are asked about, three a week. Answers are 0 (poor), 1 or 2 (good). Money and progress are read from the app.
@@ -724,6 +771,7 @@ function renderView() {
   if (spots?.size && !matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.td-mv', el).forEach((m) => { const y = spots.get(m.dataset.key), n = m.getBoundingClientRect().top; if (y === undefined) m.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' }); else if (Math.abs(y - n) > 1) m.animate([{ transform: `translateY(${y - n}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
   if (fresh) el.scrollTop = 0;
   if (ui.view === 'play') playReady();
+  if ($('#rd-dots')) radarDots();
   countUp(el);
 }
 // Roll a figure from what was last shown to what it is now. The markup already holds the final value.
@@ -866,7 +914,7 @@ function renderBoard() {
       const groups = ACTIVE_STAGES.slice().reverse().map((s) => ({ s: byId(STAGES, s), items: open.filter((it) => it.stage === s) })).filter((g) => g.items.length);
       body = groups.map((g) => `<div class="group-label">${g.s.name}<span class="n num">${g.items.length}</span></div>${g.items.map((it) => cardHTML(it, { showStage: false })).join('')}`).join('');
       if (!open.length) body += `<div class="column-empty">${closed.length ? 'Nothing in play' : 'Nothing here yet'}</div>`;
-      if (closed.length) body += `<details class="fold"><summary>${plural(closed.filter((i) => i.stage === 'achieved').length, 'achieved')}, ${closed.filter((i) => i.stage === 'parked').length} parked</summary><div class="column-body">${closed.map((it) => cardHTML(it, { why: false })).join('')}</div></details>`;
+      if (closed.length) body += `<details class="fold"><summary>${closed.filter((i) => i.stage === 'achieved').length} achieved, ${closed.filter((i) => i.stage === 'parked').length} parked</summary><div class="column-body">${closed.map((it) => cardHTML(it, { why: false })).join('')}</div></details>`;
       const all = state.items.filter((it) => it.domain === col.id);
       const done = all.filter((it) => it.stage === 'achieved').length;
       const frac = all.length ? done / all.length : 0;
@@ -2049,7 +2097,7 @@ function todayMoveHTML(e, n, open) {
 }
 // Opens one move and closes the others, without redrawing the page.
 function openToday(key) {
-  const slot = ui.view === 'money' ? 'ownOpen' : 'todayOpen', was = ui[slot] ?? $('.td-mv.open')?.dataset.key, to = was === key ? '' : key; ui[slot] = to;
+  const slot = ui.view === 'money' ? (ui.moneyTab === 'starts' ? 'startOpen' : 'ownOpen') : 'todayOpen', was = ui[slot] ?? $('.td-mv.open')?.dataset.key, to = was === key ? '' : key; ui[slot] = to;
   const row = $(`.td-mv[data-key="${CSS.escape(key)}"]`), view = $('#view'), top0 = row?.getBoundingClientRect().top, t0 = performance.now(), hold = () => { if (!row.isConnected) return; const d = row.getBoundingClientRect().top - top0; if (Math.abs(d) > 0.5) view.scrollTop += d; if (performance.now() - t0 < 450) requestAnimationFrame(hold); };
   if (to && row) requestAnimationFrame(hold);
   $$('.td-mv').forEach((el) => {
@@ -2741,13 +2789,13 @@ const WAYS = [
     tests: [[1, 'You own shares, or a bonus tied to a result'], [1, 'Can grow without extra hours'], [1, 'Not capped by your hours'], [0, 'Often locked until it vests or the company sells']],
     risk: 'Private shares can end up worth nothing. Do not count on them until you could sell them.',
     how: ['Write down one result you already drive, with a number', 'Look up how your level is paid in stock and bonus at three companies', 'Ask your manager what stock or bonus could be tied to that result', 'If shares are offered, ask when they vest and what happens if you leave'] },
-  { id: 'own-buy', clip: 10, domain: 'venture', lock: 1, name: 'Buy a business that already makes money', sub: 'Learn how it works now, for free', title: 'Learn to buy a business that already makes money',
+  { id: 'own-buy', deal: 'biz', clip: 10, domain: 'venture', lock: 1, name: 'Buy a business that already makes money', sub: 'Learn how it works now, for free', title: 'Learn to buy a business that already makes money',
     ask: 'List three owners near you who may retire soon', big: 'Practice for owning a business', go: 'Set it up',
     what: 'Most people think you have to start a business. You can also <b>buy one that already has customers and profit</b>. Learning to judge one costs nothing.',
     tests: [[1, 'You own it'], [0, 'Runs without you only if someone manages it'], [1, 'Can grow faster than your hours'], [1, 'You can sell it']],
     risk: 'Buyers often borrow, and the lender will normally want your personal guarantee. If the business fails, you still owe the loan.',
     how: ['List three owners near you who may retire soon', 'Ask one how the business makes money, and what happens if they stop for a month', 'Compare price with yearly profit on five businesses for sale', 'Have an accountant check the profit is real before you offer anything'] },
-  { id: 'own-rent', clip: 2, domain: 'income', lock: 1, name: 'Own the thing others rent', sub: 'Equipment, storage, parking, a spare unit', title: 'Own something that others rent',
+  { id: 'own-rent', deal: 'rent', clip: 2, domain: 'income', lock: 1, name: 'Own the thing others rent', sub: 'Equipment, storage, parking, a spare unit', title: 'Own something that others rent',
     ask: 'List five things businesses near you rent again and again', big: 'Practice for owning something others rent', go: 'Set it up',
     what: 'Look for something people near you <b>rent again and again</b>. Own one, rent it out, and let what it earns help buy the second.',
     tests: [[1, 'You own it'], [1, 'Few hours if someone else handles it'], [0, 'Each step up needs another purchase'], [1, 'Can usually be sold again']],
@@ -2755,7 +2803,7 @@ const WAYS = [
     how: ['List five things businesses near you rent again and again', 'Price one: what it costs to buy, and what it rents for', 'Take off empty weeks, repairs and insurance', 'Find one customer before you buy'] },
 ];
 // Ideas that usually keep paying once they are built. Anything else counts as needing your hours until you say otherwise.
-const KEEPS = ['own-know', 'own-rent', 'template', 'software'], BUSY_HOURS = 10;
+const KEEPS = ['own-know', 'own-rent', 'start-space', 'start-live', 'template', 'software'], BUSY_HOURS = 10;
 // said: the person's own answer. hours: logged a month, when there is a log.
 const keepsPaying = ({ owned, ideaId }, hours = 0) => (owned === 'yes' ? true : owned === 'no' ? false : KEEPS.includes(ideaId) && hours < BUSY_HOURS);
 // streams: [{ amount, keeps }]. need: essentials plus debt minimums, the same line the Freedom Date uses.
@@ -2764,7 +2812,37 @@ function wayOut(streams, need) {
   return { own, hours, need, pct: need > 0 ? Math.floor((own / need) * 100 + 1e-9) : 0, share: (n) => (Math.max(need, own + hours) > 0 ? (n / Math.max(need, own + hours)) * 100 : 0) };
 }
 /* ---------- End of owning, pure part ---------- */
-const wayBy = (id) => byId(WAYS, id);
+// Ways in for someone without a pile of cash, cheapest first. The rules named here were read at the source on DEAL_CHECKED.
+const DEAL_CHECKED = '2026-12-26';
+const STARTS = [
+  { id: 'start-space', clip: 2, domain: 'income', name: 'Rent out space you already have', sub: 'A room, garage, driveway or storage', title: 'Rent out space I already have', need: 'Close to nothing',
+    what: 'No loan and nothing to buy. It is the cheapest way to find out <b>whether you like being a landlord</b>.',
+    tests: [[1, 'Starts with what you have'], [1, 'Teaches you to screen, price and collect'], [0, 'Small money'], [0, 'You share your space']],
+    risk: 'Get the owner\'s permission if the home is not yours. Check your insurance and local rules first.',
+    how: ['Pick one space you hardly use, and see what three like it rent for nearby', 'Get permission in writing if the home is not yours', 'Check your insurance and local rules', 'List it and screen the first person who asks'] },
+  { id: 'start-run', clip: 6, domain: 'venture', name: 'Run it first, then own part of it', sub: 'For an owner who wants to step back', title: 'Run a business for a share of it', need: 'Your time and a written deal',
+    what: 'Offer to run a small business for an owner near retirement. Part of your pay is <b>a share that grows each year you hit the target</b>.',
+    tests: [[1, 'You learn the business before you risk money'], [1, 'The owner gets someone they trust'], [0, 'It is a real job at first'], [1, 'Can lead to buying the rest']],
+    risk: 'A promise is not a share. Have a lawyer write down how much, when, and what happens if either of you leaves.',
+    how: ['List three owners near you who may want to step back', 'Ask one what they would need to see before handing over the day to day', 'Agree one yearly target and the share it earns you', 'Have a lawyer put it in writing before you start'] },
+  { id: 'start-live', clip: 10, domain: 'income', lock: 1, deal: 'live', name: 'Live in one home, rent out the rest', sub: 'A duplex, triplex or fourplex', title: 'Live in one home and rent out the rest', need: 'As little as 3.5% down, plus closing costs and savings',
+    what: 'In the US, loans for a home you live in can need little down. FHA allows <b>as little as 3.5%</b> on up to four homes. VA allows <b>nothing down</b> if you served and qualify.',
+    tests: [[1, 'Your tenants help pay the loan'], [1, 'You can rent your own home out later'], [0, 'You live next to your tenants'], [0, 'Repairs are yours']],
+    risk: 'You must really live there. Saying so when you will not is mortgage fraud. An empty home still has a full loan payment.',
+    how: ['Find three buildings with two to four homes, and run each through Deal check', 'Look up what similar homes really rent for', 'Ask a lender what you qualify for, and how long you must live there', 'Have an inspector look before you offer'] },
+  { id: 'start-team', clip: 3, domain: 'venture', lock: 1, name: 'Bring the work, partner with the money', sub: 'You find it and run it, they fund it', title: 'Find a money partner for a deal I run', need: 'Trust, and a lawyer',
+    what: 'Someone with savings but no time may fund a rental or business that you find, fix and manage, for <b>a share you both agree in writing</b>.',
+    tests: [[1, 'You can start with little cash'], [1, 'You learn on a real deal'], [0, 'You split the profit'], [0, 'A bad deal can end a friendship']],
+    risk: 'Taking money from people who only invest can fall under securities law. See a lawyer before you take a dollar.',
+    how: ['Write one page: what you would find, do and be paid', 'Show it to one person who knows the business and ask what is wrong with it', 'See a lawyer about how a partner can put money in', 'Agree who pays when something breaks'] },
+  { id: 'start-seller', clip: 9, domain: 'venture', lock: 1, deal: 'biz', wait: 1, name: 'Let the seller wait for part of the price', sub: 'For a business with a retiring owner', title: 'Buy a business with help from the seller', need: 'About 5% of the price, plus fees and savings',
+    what: 'With a US small business (SBA) loan you put in at least 10%. The seller can cover <b>up to half of that</b>, if they agree to be paid nothing until the loan is finished.',
+    tests: [[1, 'Halves the cash you need'], [1, 'The seller has a reason to help you succeed'], [0, 'Many sellers will say no'], [0, 'You owe both of them']],
+    risk: 'You guarantee the loan personally. If the business fails, you still owe it.',
+    how: ['Run three businesses for sale through Deal check', 'Ask one seller if they would wait for part of the price', 'Ask an SBA lender what they would need from you', 'Have an accountant check the profit is real before you offer'] },
+];
+const DEAL_CARD = { id: 'deal', clip: 10 };
+const wayBy = (id) => byId([...WAYS, ...STARTS, DEAL_CARD], id);
 const isWay = (it) => !!wayBy(it?.ideaId);
 const streamKeeps = (it) => { const s = it.owned || !KEEPS.includes(it.ideaId) ? null : statsOf(it); return keepsPaying(it, s ? s.hours / (s.over + 1) : 0); };
 const wayNow = (f = facts()) => wayOut(streamItems().map((it) => ({ amount: Number(it.earnsNow) || 0, keeps: streamKeeps(it) })), f.essentials + f.mins);
@@ -2805,20 +2883,206 @@ const wayMax = (n) => mascot('bm-max td-max', '', n);
 function wayRowHTML(w, n, open, f) {
   const lock = wayLock(w, f), on = ideaItem(w.id);
   return `<article class="td-mv ${open ? 'open' : ''}" data-key="${w.id}" data-clip="${w.clip}"><h3><button class="td-row" data-action="td-open" aria-expanded="${open}"><span class="td-n">${n}</span><span class="td-t"><strong>${w.name}</strong><small>${w.sub}</small></span><em ${on || lock ? 'class="ow-lock"' : ''}>${on ? 'On your board' : lock}</em></button></h3>
-    <div class="td-more"><div>${open ? wayMax(w.clip) : ''}<div class="td-in"><p>${w.what}</p><ul class="ow-tests">${w.tests.map(([y, t]) => `<li class="${y ? 'y' : ''}">${y ? I.check : '<svg viewBox="0 0 24 24"><path d="M7 12h10"/></svg>'}<span>${y ? '' : '<span class="sr-only">Not so good: </span>'}${t}</span></li>`).join('')}</ul>
+    <div class="td-more"><div>${open ? wayMax(w.clip) : ''}<div class="td-in"><p>${w.what}</p>${w.need ? `<p><b>What it takes:</b> ${w.need}.</p>` : ''}<ul class="ow-tests">${w.tests.map(([y, t]) => `<li class="${y ? 'y' : ''}">${y ? I.check : '<svg viewBox="0 0 24 24"><path d="M7 12h10"/></svg>'}<span>${y ? '' : '<span class="sr-only">Not so good: </span>'}${t}</span></li>`).join('')}</ul>
       <p class="ow-risk"><b>What can go wrong:</b> ${w.risk}</p><p><b>First step, free:</b> ${w.how[0]}.</p>${lock && !on ? `<p>${f.costlyDebt > 0 ? `Do not put money into this while your ${cardsOnly() ? 'cards are' : 'costly debt is'} open. Clearing ${cardsOnly() ? 'them' : 'it'} first is the surer return.` : 'Do not put money into this until something is left over each month.'}</p>` : ''}
-      <div class="td-acts">${on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}Open it</button>` : `<button class="btn btn-primary" data-action="add-way" data-way="${w.id}">${I.plus}Put it on my board</button>`}</div></div></div></div></article>`;
+      <div class="td-acts">${on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}Open it</button>` : `<button class="btn btn-primary" data-action="add-way" data-way="${w.id}">${I.plus}Put it on my board</button>`}${w.deal ? `<button class="btn btn-ghost" data-action="goto-deal" data-kind="${w.deal}" ${w.wait ? 'data-wait="1"' : ''}>Check a deal</button>` : ''}</div></div></div></div></article>`;
 }
 function moneyOwnHTML(f) {
   const w = wayNow(f), key = ui.ownOpen === undefined ? WAYS[0].id : ui.ownOpen;
   return `<div class="ow"><div class="money-top"><section class="ow-card ow-hero"><h2>Your way out</h2>${w.need > 0 ? wayMeterHTML(w, true) : '<p>Add what your essentials cost to see how much of them your own things pay for.</p><button class="btn btn-primary" data-action="money-numbers">Add my numbers</button>'}</section>${pageMax('money')}</div>
     <p class="ow-lead">Your salary and side work are the <b>fuel</b>. The way out is what you turn it into: <b>things you own that pay you</b>.</p>
     <section class="bms td-list ow-list" aria-label="Five ways to own"><div><h2 class="ow-h">Five ways to own</h2><p class="ow-sub">${WAYS.some((x) => wayLock(x, f)) ? 'The first three take time, not much money. The last two can wait, but the first step is free.' : 'The first three take time, not much money. The last two take money, so go slowly.'}</p></div>${WAYS.map((x, i) => wayRowHTML(x, i + 1, x.id === key, f)).join('')}</section>
+    <section class="ow-card ow-next"><div><h2>Deal Radar</h2><p>We check every small rental building in a Florida county and show the few worth aiming at, with the date you could be ready.</p></div><div class="td-acts"><button class="btn btn-primary" data-action="goto-radar">See my deals</button></div></section>
+    <section class="ow-card ow-next"><div><h2>Thinking of buying something?</h2><p>Run a rental, a Section 8 home or a business through the numbers before you get excited. No cash yet? Most people don't have it. There are ways in that need less.</p></div><div class="td-acts"><button class="btn" data-action="goto-deal">Check a deal</button><button class="btn" data-action="goto-starts">Ways in with little cash</button></div></section>
     ${wayAskHTML()}${waySortHTML()}
     <p><button class="link-btn" data-action="goto-ideas">I need cash this month instead</button></p>
     <p class="money-fine">Ways to think and sums to run, not investment, legal or tax advice. Any of these can lose time or money. Your Freedom Date on Plan still counts every stream, including the ones that need your hours.</p></div>`;
 }
 
+const dealNow = () => cleanDeal(money().deal);
+function openDeal(kind, wait) { if (ui.modal) closeModal(); if (DEAL_PICKS.kind.includes(kind)) { money().deal = { ...dealNow(), kind, ...(wait ? { seller: 'yes' } : {}) }; save(); } ui.moneyTab = 'deal'; switchView('money'); $('#view').scrollTop = 0; }
+function openStarts() { if (ui.modal) closeModal(); ui.moneyTab = 'starts'; switchView('money'); $('#view').scrollTop = 0; }
+const DEAL_CLIPS = { live: 2, rent: 3, biz: 10 };
+const dealMax = (kind) => (matchMedia('(prefers-reduced-motion: reduce)').matches ? '<span class="mascot page-max dl-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>' : `<span class="mascot page-max bm-max dl-max" data-max="deal-${kind}" aria-hidden="true"><video src="mascot-${DEAL_CLIPS[kind]}.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>`);
+const dealUnit = (k) => (['downLive', 'down', 'rate', 'insure', 'own', 'empty', 'fix', 'man', 'bdown', 'brate'].includes(k) ? '%' : k === 'units' ? '' : '$');
+const dealSays = (k, v) => (dealUnit(k) === '%' ? `${v}%` : k === 'units' ? plural(v, 'home') : fmtMoney(Number(v) || 0));
+function dealHint(k, d) { return k === 'downLive' || k === 'down' ? fmtMoney((d.price * d[k]) / 100) : k === 'bdown' ? fmtMoney((d.bprice * d.bdown) / 100) : ''; }
+function dealRow(k, label, hint = '') {
+  const d = dealNow(), [low, , top, step] = DEAL_LIMITS[k], lo = k === 'units' && d.kind === 'live' ? 2 : k === 'price' || k === 'bprice' ? step : low, v = k === 'units' ? Math.max(lo, d.units) : d[k], u = dealUnit(k);
+  return `<div class="dl-row"><label for="dl-${k}">${label}<small ${dealHint(k, d) ? `data-deal-hint="${k}"` : ''}>${dealHint(k, d) || hint}</small></label><span class="dl-num">${u === '$' && money().currency === 'USD' ? '<i>$</i>' : ''}<input class="input" id="dl-${k}" data-deal="${k}" inputmode="decimal" autocomplete="off" value="${esc(plainNum(v))}">${u === '%' ? '<i>%</i>' : ''}</span><input type="range" data-deal-slide="${k}" min="${lo}" max="${top}" step="${step}" value="${Number(v) || 0}" aria-label="${label}" aria-valuetext="${dealSays(k, v)}"></div>`;
+}
+const dealSeg = (k, label, list) => { const d = dealNow(); return `<div class="dl-seg"><p>${label}</p><div class="segmented" role="group" aria-label="${label}">${list.map(([v, l]) => `<button data-action="deal-set" data-k="${k}" data-v="${v}" class="${d[k] === v ? 'active' : ''}" aria-pressed="${d[k] === v}">${l}</button>`).join('')}</div></div>`; };
+// The answer: one number, one sentence, then every line behind it.
+function dealAnswer() {
+  const d = dealNow(), f = facts(), need = f.essentials + f.mins, line = (t, v, c = '') => `<div>${t}<b class="${c}">${v}</b></div>`, less = (n) => (n >= 0.5 ? `−${fmtMoney(n)}` : fmtMoney(0)), bills = (n) => (n > 0 && need > 0 ? `<p>That would pay for <b>${Math.floor((n / need) * 100)}% of your bills</b> from something you own.</p>` : '');
+  const saved = Number(money().cash) || 0, short = (n) => (moneyReady() && money().cash !== '' ? line('Still to save, after what you have', fmtMoney(Math.max(0, n - saved)), n > saved ? 'down' : 'up') : '');
+  if (d.kind === 'biz') {
+    const x = dealBusiness(d), who = x.mgr ? 'the loan and a manager' : 'the loan';
+    const say = x.left <= 0 ? `<b>This one does not work.</b> The profit cannot cover ${who}. Offer less, or walk away.` : d.who === 'me' ? '<b>You would be buying a job.</b> It pays, but it needs you there.' : x.bad < 0 ? `<b>It could free you, but it is tight.</b> If profit fell more than ${x.room}%, you would be paying in from your own pocket.` : `<b>It could free you, with room for a bad year.</b> Profit could fall ${x.room}% before you had to pay in.`;
+    return { n: x.left / 12, tone: x.left < 0 ? 'down' : '', label: 'a month left for you, before tax', say, sum: `${line('Yearly profit', fmtMoney(d.profit))}${line('Loan payments', less(x.loan))}${d.who === 'mgr' ? line('Manager', less(x.mgr)) : line('Your own hours', 'unpaid')}<div class="tot">Left in a year<b>${fmtMoney(x.left)}</b></div>${line('If profit falls by a fifth', fmtMoney(x.bad), x.bad < 0 ? 'down' : '')}${line('Your own cash, before fees', fmtMoney(x.cash))}${short(x.cash)}${x.wait ? line('Owed to the seller later, plus any interest', fmtMoney(x.wait)) : ''}${x.cover === Infinity ? '' : line('Profit covers the loan', `${(Math.floor(x.cover * 100) / 100).toFixed(2)} times`, x.cover < SBA_COVER ? 'down' : '')}`,
+      after: `${x.cover < SBA_COVER ? `<p>US small business (SBA) loans need at least ${SBA_COVER} times on a first purchase, so this one would likely be turned down.</p>` : ''}${d.who === 'mgr' ? bills(x.left / 12) : ''}<p class="ow-risk"><b>Before you sign anything:</b> you guarantee the loan yourself, so you still owe it if the business fails. Have an accountant check the profit is real and a lawyer read the contract.</p>` };
+  }
+  const x = dealRental(d), cost = -x.left, typed = d.housing !== '', diff = cost - (Number(d.housing) || 0); let say;
+  if (x.live) say = !typed ? '<b>Is that more or less than you pay now?</b> Type what you pay for housing to compare.' : Number(d.housing) === 0 ? (cost > 0 ? `<b>You pay nothing for housing now, so this adds ${fmtMoney(cost)} a month to your bills.</b> It only makes sense if you want to own the building, not to save money today.` : '<b>The rent covers everything.</b> Check the rent is real before you trust this.') : diff <= 0 ? `<b>That is ${fmtMoney(-diff)} a month less than you pay now,</b> and part of each loan payment goes toward owning the building.` : `<b>That is ${fmtMoney(diff)} a month more than you pay now.</b> You would be paying extra to own. Look for a lower price, or a building with more homes.`;
+  else say = x.left < 0 ? `<b>This one costs you money every month.</b> ${x.even > 0 ? `At this rent, the most you could pay and break even is about ${fmtMoney(x.even)}.` : 'No price works at this rent.'}` : x.bad < 0 ? `<b>It pays, but one bad year wipes it out.</b> Keep enough cash aside to cover ${fmtMoney(-x.bad)}.` : '<b>It pays, with room for a bad year.</b> Check the rent and repairs are real before you trust it.';
+  return { n: x.live ? Math.abs(cost) : x.left, tone: !x.live && x.left < 0 ? 'down' : '', label: !x.live ? 'a month left for you, before tax' : cost > 0 ? 'a month is what your own home would cost you' : 'a month left over while you live there', say,
+    sum: `${line(`Rent from ${plural(x.n, 'home')}`, fmtMoney(x.rent))}${line('Loan payment', less(x.loan))}${x.insure ? line('Loan insurance, for a small down payment', less(x.insure)) : ''}${line('Property tax and insurance', less(x.own))}${line('Empty months', less(x.empty))}${line('Repairs', less(x.fix))}${x.live ? line('Managing it', 'you do it') : line('Someone to manage it', less(x.man))}<div class="tot">${x.live ? (cost > 0 ? 'Your home costs you' : 'Left each month') : 'Left each month'}<b>${fmtMoney(x.live ? Math.abs(cost) : x.left)}</b></div>${line('A bad year: 3 more empty months and a $5,000 repair', `${fmtMoney(x.bad)} a year`, x.bad < 0 ? 'down' : '')}${line('Cash you need to start', fmtMoney(x.cash))}${short(x.cash)}`,
+    after: `<p class="dl-small">Cash to start is the down payment, ${DEAL_CLOSING}% for closing, first repairs and three months of payments set aside.</p>${x.live ? `<p><b>Later, if you move out and rent your home too:</b> ${x.later >= 0 ? `${fmtMoney(x.later)} a month left for you.` : `it would cost you ${fmtMoney(-x.later)} a month at these numbers.`} You must really live there first. Ask the lender for how long.</p>` : bills(x.left)}${d.tenant === 's8' ? `<p class="ow-risk"><b>Renting to a voucher holder:</b> the housing authority pays its part straight to you. The home must pass an inspection first, and payments stop if you ignore repairs. Empty months are not covered, and the first payment can take a while. Screen everyone the same way.${d.rent > d.voucher ? ` This uses ${fmtMoney(d.voucher)}, the lower of your rent and the local voucher amount, to be careful.` : ''}</p>` : ''}` };
+}
+const dealBigHTML = (a) => `<b class="${a.tone}">${fmtMoney(a.n)}</b><span>${a.label}</span>`;
+const dealOutHTML = (a) => `<div class="ow-big">${dealBigHTML(a)}</div><div class="dl-say">${a.say}</div><div class="dl-sum">${a.sum}</div>${a.after}`;
+function dealStage(f) { return f.costlyDebt > 0 ? `<b>Practice only for now.</b> Your ${cardsOnly() ? 'cards come' : 'costly debt comes'} first.` : moneyReady() && f.left <= 0 ? '<b>Practice only for now.</b> First get to money left over each month.' : '<b>Before any real offer,</b> talk to a lender, an accountant and a lawyer.'; }
+const ruleLink = (url, name) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`, cfr = (n) => ruleLink(`https://www.law.cornell.edu/cfr/text/24/982.${n}`, `24 CFR 982.${n}`), guide = (p, t = 'Fannie Mae') => ruleLink(`https://selling-guide.fanniemae.com/sel/${p}`, t);
+function dealRulesHTML() {
+  const list = (h, items) => `<h3>${h}</h3><ul>${items.map((t) => `<li>${t}</li>`).join('')}</ul>`;
+  return `<details class="dl-rules"><summary>The US rules behind this</summary><p>Read at the source on ${fmtDate(DEAL_CHECKED)}. Rules change, and lenders and housing authorities add their own.</p>
+    ${list('Section 8 (Housing Choice Vouchers)', [`The housing authority pays its part straight to the owner. The tenant usually pays about 30% of their adjusted income. ${ruleLink('https://www.hud.gov/helping-americans/housing-choice-vouchers-tenants', 'HUD')}`, `The voucher amount is normally set between 90% and 110% of the local Fair Market Rent. ${cfr(503)}`, `Your rent must be in line with similar homes that have no voucher. ${cfr(507)}`, `The home is inspected before the lease starts, then at least every two years, or three for small rural authorities. ${cfr(405)}`, `If you are told to fix something and do not, the authority's payments stop. ${cfr(404)}`, `You choose and screen the tenant. ${cfr(307)} You cannot take extra rent on the side. ${cfr(451)}`])}
+    ${list('Buying a home with rentals in it', [`FHA: as little as 3.5% down on 1 to 4 homes. ${ruleLink('https://www.hud.gov/helping-americans/loans', 'HUD')}`, `VA, if you served and qualify: no down payment, up to 4 homes, and you must live there. A funding fee may apply. ${ruleLink('https://www.va.gov/housing-assistance/home-loans/loan-types/purchase-loan/', 'VA')}`, `Fannie Mae loans: move in within 60 days and stay at least a year. ${guide('b2-1.1-01/occupancy-types')}`, `Lenders may count 75% of the rent when they decide what you can afford, with limits for new landlords. ${guide('b3-3.8-02/rental-income-subject-property')}`, `Saying you will live there when you will not is listed as mortgage fraud. ${guide('a3-4-03/preventing-detecting-and-reporting-mortgage-fraud')}`])}
+    ${list('Buying a business with an SBA loan', ['A first purchase needs at least 10% put in. It cannot be waived.', 'The seller can lend up to half of that, but only if they are paid nothing until the SBA loan is finished.', `Profit has to cover the loan payments at least ${SBA_COVER} times.`, 'Anyone owning 20% or more guarantees the whole loan personally. All owners must be US citizens or nationals living in the US.', 'You can hire a manager, but you must stay involved in the big decisions. These loans cannot be used to buy rentals.', `All from ${ruleLink('https://www.sba.gov/document/sop-50-10-lender-development-company-loan-programs', 'SBA rulebook 50 10 8.1')}.`])}
+    <p><b>Ask a lender about:</b> the credit score you need, the extra test for three and four home buildings, and the down payment on a rental you will not live in.</p></details>`;
+}
+const dealBack = '<p class="ow-back"><button class="link-btn" data-action="goto-own">Back to ways to own</button></p>';
+function moneyDealHTML(f) {
+  const d = dealNow(), biz = d.kind === 'biz', live = d.kind === 'live', a = dealAnswer();
+  const more = `<details class="dl-more" ${ui.dealMore ? 'open' : ''}><summary>What this assumes</summary>${biz ? dealRow('brate', 'Loan rate', 'over 10 years') : `${dealRow('rate', 'Loan rate', 'over 30 years')}${dealRow('insure', 'Loan insurance', 'a year, if you put under 20% down')}${dealRow('own', 'Property tax and insurance', 'of the price, a year')}${dealRow('empty', 'Time it sits empty', 'of the year')}${dealRow('fix', 'Repairs', 'of the rent')}${live ? '' : dealRow('man', 'Someone to manage it', 'of the rent')}${dealRow('start', 'Repairs before you start')}`}</details>`;
+  const rows = biz ? `${dealSeg('who', 'Who runs it', [['mgr', 'A manager'], ['me', 'Me']])}${dealRow('bprice', 'Asking price')}${dealRow('profit', 'Yearly profit', 'before the owner is paid')}${dealRow('bdown', 'Put in up front')}${dealSeg('seller', 'Where that comes from', [['no', 'All my own cash'], ['yes', 'Seller waits for part']])}${d.who === 'mgr' ? dealRow('mgr', 'Manager\'s yearly pay', 'with taxes') : ''}`
+    : `${dealSeg('tenant', 'Who rents it', [['any', 'Any tenant'], ['s8', 'Section 8 voucher']])}${dealRow('price', 'Asking price')}${dealRow(live ? 'downLive' : 'down', 'Down payment')}${dealRow('units', live ? 'Homes in the building' : 'Homes to rent out', live ? 'yours included' : '')}${dealRow('rent', 'Rent for each home', 'a month')}${d.tenant === 's8' ? dealRow('voucher', 'Local voucher amount', 'ask the housing authority') : ''}${live ? dealRow('housing', 'What you pay for housing now', 'a month, 0 if nothing') : ''}`;
+  return `<div class="ow dl">${dealBack}<p class="ow-lead"><b>${biz ? 'Would this business free you, or hire you?' : live ? 'What would your own home really cost you?' : 'Would this rental really pay you?'}</b> Start with the example, then type in a real listing.</p>
+    <div class="dl-pin" id="dl-pin" aria-hidden="true">${dealBigHTML(a)}</div>
+    <div class="dl-grid">${dealMax(d.kind)}<section class="ow-card dl-in" aria-label="The deal">${dealSeg('kind', 'What are you looking at', [['live', 'Live in one, rent the rest'], ['rent', 'Rental'], ['biz', 'Business']])}${rows}${more}</section>
+      <section class="ow-card dl-out" aria-label="What it comes to"><div id="dl-out">${dealOutHTML(a)}</div><p class="dl-stage">${dealStage(f)}</p><div class="td-acts"><button class="btn btn-primary" data-action="deal-save">${I.plus}Put it on my board</button><button class="btn btn-ghost" data-action="goto-starts">I don't have that kind of cash</button></div></section></div>
+    ${dealRulesHTML()}<p class="money-fine">Example numbers until you change them, and estimates after that. Real rent, repairs, rates and taxes will differ. Sums to run, not investment, legal or tax advice.</p></div>`;
+}
+function dealPaint() { const a = dealAnswer(), d = dealNow(), o = $('#dl-out'), p = $('#dl-pin'); if (o) o.innerHTML = dealOutHTML(a); if (p) p.innerHTML = dealBigHTML(a); $$('[data-deal-hint]').forEach((el) => { el.textContent = dealHint(el.dataset.dealHint, d); }); }
+function setDeal(k, v) { money().deal = { ...dealNow(), [k]: v }; save(); dealPaint(); }
+// Typing or sliding: each moves the other. Out of range is marked and never saved.
+function dealInput(t) {
+  const slide = !!t.dataset.dealSlide, k = t.dataset.deal || t.dataset.dealSlide, n = slide ? Number(t.value) : parseAmount(t.value, dealUnit(k) === '%'), [low, high] = DEAL_LIMITS[k], ok = (n === '' && k === 'housing') || (n !== '' && n !== null && n >= (k === 'units' && dealNow().kind === 'live' ? 2 : low) && n <= high && (k !== 'units' || Number.isInteger(n)));
+  const box = $(`#dl-${k}`), bar = $(`[data-deal-slide="${k}"]`); if (!slide) { if (ok) t.removeAttribute('aria-invalid'); else { t.setAttribute('aria-invalid', 'true'); return; } bar.value = Number(n) || 0; } else { box.value = plainNum(n); box.removeAttribute('aria-invalid'); }
+  bar.setAttribute('aria-valuetext', dealSays(k, n)); setDeal(k, n);
+}
+function dealSave() {
+  const d = dealNow(), f = facts(), a = dealAnswer(), lock = wayLock({ lock: 1 }, f), biz = d.kind === 'biz', live = d.kind === 'live';
+  const how = biz ? ['Ask for three years of tax returns and check the profit against them', 'Ask what happens to the business if the owner leaves for a month', 'Ask a lender what they would need from you', 'Have an accountant and a lawyer look before you offer'] : [d.tenant === 's8' ? 'Ask the local housing authority for its voucher amount and how long the first payment takes' : 'Check what three similar homes nearby really rent for', 'Ask the seller for two years of rent, tax and repair records', live ? 'Ask a lender what you qualify for, and how long you must live there' : 'Ask a lender for the down payment and rate on a rental', 'Have an inspector look before you offer'];
+  if (lock) how.splice(2, 0, lock === 'Once money is left over' ? 'Get to money left over each month first' : `Clear your ${cardsOnly() ? 'cards' : 'costly debt'} first`);
+  const title = `${biz ? 'Business' : live ? `${['', '', 'Duplex', 'Triplex', 'Fourplex'][Math.max(2, d.units)]} to live in` : d.units > 1 ? `Rental with ${d.units} homes` : 'Rental'} at ${fmtMoney(biz ? d.bprice : d.price)}`;
+  const it = blankItem({ domain: biz ? 'venture' : 'income', title, ideaId: 'deal', stage: 'exploring', horizon: 'next', impact: 4, effort: 4, why: `Deal check on ${fmtDate(todayStr())}: ${fmtMoney(a.n)} ${a.label}. An estimate from the numbers typed.`, nextAction: how[0], milestones: how.map((text) => ({ id: uid(), text, done: false })) });
+  commit(() => { state.items.unshift(it); log('created', it); }); $('[data-action="deal-save"]')?.focus({ preventScroll: true });
+  toast(`"${title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((x) => x.itemId !== it.id); }) });
+}
+function moneyStartsHTML(f) {
+  const key = ui.startOpen === undefined ? STARTS[0].id : ui.startOpen;
+  return `<div class="ow">${dealBack}<section class="bms td-list ow-list" aria-label="Ways in with little cash"><div><h2 class="ow-h">Ways in with little cash</h2><p class="ow-sub">Most people do not have a pile of money. These need less, cheapest first.</p></div>${STARTS.map((x, i) => wayRowHTML(x, i + 1, x.id === key, f)).join('')}</section>
+    <section class="ow-card"><h2>Walk away from these</h2><ul class="dl-no"><li><b>Saying you will live there when you will not.</b> That is fraud, even if someone tells you everyone does it.</li><li><b>Paid courses that promise deals with no money and no risk.</b> Someone always carries the risk.</li><li><b>Using credit cards for the down payment.</b> The card rate can cost more than the deal makes.</li><li><b>"Guaranteed" Section 8 rent.</b> The voucher helps with rent. It does not fill an empty home or pay for repairs.</li></ul></section>
+    ${dealRulesHTML()}<p class="money-fine">Ways to think, not investment, legal or tax advice. Any of these can lose time or money.</p></div>`;
+}
+/* ---------- Deal Radar: the list and one building ---------- */
+// The list is private: on the web it comes only to someone signed in, and on this device from a file that is never put online.
+const radar = { data: {}, busy: '', err: '', who: '', raf: 0 };
+const radarHome = () => { const id = money().radar?.county; return radarPlace(id) ? id : ''; };
+const radarScript = () => new Promise((ok, no) => { if (window.OUTWORTH_RADAR) return ok(); const s = document.createElement('script'); s.src = 'radar.js'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('none')); }; document.head.append(s); });
+async function radarLoad(id) {
+  if (!id || radar.data[id] || radar.busy === id) return; radar.busy = id; radar.err = ''; let err = '';
+  try {
+    let raw;
+    if (cloudOn()) { if (!session()) throw cloudErr('out'); const token = await inTurn(() => cloudToken()), r = await cloudCall(`/rest/v1/radar?county=eq.${id}&select=data`, { token }); raw = Array.isArray(r) ? r[0]?.data : null; }
+    else { await radarScript(); raw = window.OUTWORTH_RADAR?.[id]; }
+    const d = cleanRadar(raw); if (!d) throw new Error('none'); radar.data[id] = d;
+  } catch (e) { err = ['out', 'expired'].includes(e.code) ? 'out' : e.code === 0 ? 'offline' : 'none'; }
+  if (radar.busy !== id) return; radar.busy = ''; radar.err = err; radar.who = session()?.refresh || '';
+  if (ui.view === 'money' && ui.moneyTab === 'radar') { ui.radarPlay = true; render(); }
+}
+function openRadar() { if (ui.modal) closeModal(); ui.moneyTab = 'radar'; ui.radarPick = ''; ui.radarMore = 0; ui.radarPlay = true; radar.err = ''; switchView('money'); $('#view').scrollTop = 0; }
+// The same plan the rest of the app uses: what clears the debt now is what saves for this later.
+function radarPace(f = facts()) {
+  if (!moneyReady()) return null; const s = planSplit(), costly = f.costlyDebt > 0, plan = costly ? clearPlan(f.costly, s.debt, money().method) : null;
+  const per = f.left <= 0 ? 0 : costly ? s.debt + s.save + f.costly.reduce((n, d) => n + debtMin(d), 0) : s.save || slideFor(f.left).start;
+  return { clear: plan ? (plan.never ? Infinity : plan.months) : 0, keep: f.essentials, cash: f.cash, per };
+}
+const radarKind = (r) => ['', '', 'Duplex', 'Triplex', 'Fourplex'][r.units], radarName = (r) => `${radarKind(r)} in ${r.zip}`;
+const radarWhen = (n) => (n === null ? '' : n === Infinity ? 'No date yet' : n <= 0 ? 'Now' : monthLabel(n));
+const radarLine = (t, v, c = '') => `<div>${t}<b class="${c}">${v}</b></div>`;
+const radarBar = (need) => { const have = Math.max(0, facts().cash); return `<div class="ow-bar" role="img" aria-label="You have ${fmtMoney(have)} of ${fmtMoney(need)}"><i class="own" style="width:${Math.min(100, (have / need) * 100).toFixed(1)}%"></i></div>`; };
+const radarHow = (p) => (!p ? '' : `${p.clear ? `clears your ${cardsOnly() ? 'cards' : 'costly debt'} first, then ` : ''}saves ${fmtMoney(p.per)} a month and leaves one month of bills untouched`);
+const radarRecord = { hillsborough: (p) => `https://gis.hcpafl.org/propertysearch/#/parcel/basic/${p}`, duval: (p) => `https://paopropertysearch.coj.net/Basic/Detail.aspx?RE=${p}`, 'st-johns': (p) => `https://qpublic.schneidercorp.com/Application.aspx?AppID=960&LayerID=21179&PageTypeID=4&PageID=9059&KeyValue=${p}`, broward: (p) => `https://bcpa.net/RecInfo.asp?URL_Folio=${p}`, 'miami-dade': (p) => `https://apps.miamidadepa.gov/PropertySearch/#/?folio=${p}`, 'palm-beach': (p) => `https://pbcpao.gov/Property/Details?parcelId=${p}` };
+const radarPlacesHTML = (now, n = {}) => `<div class="rd-places" role="group" aria-label="County">${RADAR_PLACES.map(([k, name, c]) => `<button data-action="radar-place" data-id="${k}" aria-pressed="${k === now}"><b>${name}</b><small>${c}${n[k] === undefined ? '' : `, ${n[k].toLocaleString()} worth aiming at`}</small></button>`).join('')}</div>`;
+function moneyRadarHTML(f) {
+  const id = radarHome(), place = radarPlace(id), d = radar.data[id], pick = d && ui.radarPick ? d.rows.find((r) => r.pid === ui.radarPick) : null;
+  if (pick) return radarDealHTML(pick, d, place, f);
+  if (!id) return `<div class="ow">${dealBack}<section class="ow-card ow-hero rd-ask"><h2>Where should we look?</h2><p>Pick a county once. We check every small rental building in it and show you only the few that still pay after a bad year.</p>${radarPlacesHTML('')}</section></div>`;
+  if (!d) { if (radar.err === 'out' && (session()?.refresh || '') !== radar.who) radar.err = ''; // a new sign-in since
+    if (!radar.err) setTimeout(() => radarLoad(id));
+    const [h, t, b] = { out: ['Sign in to see your deals', 'The list is private, so it is only shown to people with an account. It is free.', '<button class="btn btn-primary" data-action="account">Sign in</button>'], offline: ['You are offline', 'The list needs a connection the first time you open it.', '<button class="btn btn-primary" data-action="radar-retry">Try again</button>'], none: ['No list here yet', `${place[1]} County is not ready on this copy of Outworth.`, '<button class="btn" data-action="radar-retry">Try again</button>'] }[radar.err] || ['', '', ''];
+    return `<div class="ow">${dealBack}<section class="ow-card ow-hero" aria-live="polite"><h2>${h || `Checking ${place[1]} County`}</h2><p>${t || 'One moment.'}</p>${b}</section>${radar.err ? radarPlacesHTML(id) : ''}</div>`; }
+  const p = radarPace(f), L = d.rows.map((r) => ({ r, x: radarSum(r) })).sort((a, b) => a.x.cash - b.x.cash), top = L[0], rest = L.slice(1, 7 + (ui.radarMore || 0) * 12), wait = (x) => (p ? radarWait(x.cash, p) : null);
+  const n = top ? wait(top.x) : null;
+  return `<div class="ow">${dealBack}<section class="rd-hero"><canvas id="rd-dots" role="img" aria-label="${d.checked.toLocaleString()} small buildings checked, ${d.out} left"></canvas><div class="rd-cap"><p class="rd-n"><b id="rd-num">${d.out.toLocaleString()}</b> <span id="rd-what">${RADAR_STAGES[3][0]}</span></p><p id="rd-sub">${RADAR_STAGES[3][1]}</p></div></section>
+    ${!top ? `<section class="ow-card"><h2>Nothing in ${place[1]} County passes right now</h2><p>Every small building there fails a bad year at today's prices. That is an answer too. Try another county.</p></section>` : `<section class="ow-card rd-top"><p class="rd-tags"><span>Your closest</span><span class="q">Not for sale yet</span></p><h2>${radarName(top.r)}</h2>
+      <div class="ow-big"><b>${p ? radarWhen(n) : fmtMoney(top.x.cash)}</b><span>${!p ? 'is about what it takes to start' : n === Infinity ? 'at your current pace' : n <= 0 ? 'you have the cash to start' : 'is when you could be ready for this one'}</span></div>${p ? radarBar(top.x.cash) : ''}
+      <p>${!p ? 'Add your numbers and we will show when you could be ready.' : `You have <b>${fmtMoney(f.cash)}</b>. It takes about <b>${fmtMoney(top.x.cash)}</b>. ${n === Infinity ? (f.left <= 0 ? 'First get to money left over each month.' : 'The date appears once your plan clears your debt and saves something each month.') : n > 0 ? `That date ${radarHow(p)}.` : 'That still leaves one month of bills untouched.'}`}</p>
+      <div class="dl-sum">${radarLine('Could leave you, a month', fmtMoney(top.x.left), 'up')}${radarLine('Left after a bad year', `${fmtMoney(top.x.bad)} for the year`)}</div>
+      <div class="td-acts"><button class="btn btn-primary" data-action="radar-open" data-id="${esc(top.r.pid)}">${p && n > 0 && n !== Infinity ? 'See if you can get there sooner' : 'Look closer'}</button>${p ? '' : '<button class="btn" data-action="money-numbers">Add my numbers</button>'}</div></section>
+    ${rest.length ? `<section class="rd-list" aria-label="More buildings">${rest.map(({ r, x }) => `<button data-action="radar-open" data-id="${esc(r.pid)}"><span><b>${radarName(r)}</b><small>${fmtMoney(x.cash)} to start, about ${fmtMoney(x.left)} a month left</small></span><em>${radarWhen(wait(x))}</em></button>`).join('')}</section>` : ''}${L.length > rest.length + 1 ? '<p><button class="link-btn" data-action="radar-more">Show more</button></p>' : ''}`}
+    <section class="ow-card"><p class="dl-stage">${dealStage(f)}</p><p>These owners have not said they want to sell. Prices and rents are estimates from public records.</p>${radarFineHTML(d)}</section>
+    <section><h2 class="ow-h">${place[1]} County</h2><p class="ow-sub">${d.checked.toLocaleString()} checked, ${d.out.toLocaleString()} left. Look somewhere else:</p>${radarPlacesHTML(id, d.counts)}</section>
+    <p class="money-fine">Sums to run, not investment, legal or tax advice. You could lose money on any of these.</p></div>`;
+}
+const RADAR_STAGES = [['small rental buildings', 'Every one in the county with 2 to 4 homes we could price'], ['still pay at real prices', 'After every cost and a bad year'], ['hold up if rent is 15% lower', 'Most are gone by now. That is the point'], ['worth aiming at', 'Likely rented out already, with no sale since 2024']];
+const radarFineHTML = (d) => `<details class="dl-more"><summary>How we got these numbers</summary><ul class="rd-fine"><li><b>Price:</b> the county's own value times ${d.mult}, because ${d.sales} real sales since 2025 went for about that much more. Never less than the cheaper real sales nearby. It is not an asking price.</li><li><b>Rent:</b> the lower government rent figure for that ZIP code, less 15%. Bedrooms are a guess from the size of the building.</li><li><b>Costs:</b> ${RADAR_IN.own}% of the price a year for tax and insurance, ${RADAR_IN.empty}% empty, ${RADAR_IN.fix}% repairs, ${RADAR_IN.man}% for a manager. Florida insurance can be much higher, so get a quote early.</li><li><b>Terms:</b> the seller takes 10% up front and 7% interest over 30 years. A real seller may want more.</li><li><b>Records:</b> the state's ${d.roll} property roll. It changes once a year, so some may have sold since.</li><li><b>Left out:</b> homes the owner lives in, estates, charities and public bodies. We never use age, family or money trouble to pick anyone.</li></ul></details>`;
+function radarDealHTML(r, d, place, f) {
+  const t = ui.radarTerms || RADAR_TERMS, out = (k, lo, hi, step, label) => `<div class="rd-in"><label for="rd-${k}">${label}<b id="rd-v-${k}">${radarSays(k, t[k], r)}</b></label><input type="range" id="rd-${k}" data-radar="${k}" min="${lo}" max="${hi}" step="${step}" value="${t[k]}" aria-valuetext="${radarSays(k, t[k], r)}"></div>`;
+  const row = (y, s) => `<li class="${y ? 'y' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${y ? 'M5 12.5l4.5 4.5L19 7.5' : 'M7 12h10'}"/></svg><span>${s}</span></li>`, link = radarRecord[radarHome()](encodeURIComponent(r.pid));
+  return `<div class="ow rd-one"><p class="ow-back"><button class="link-btn" data-action="radar-back">Back to your deals</button></p>
+    <div class="dl-grid">${dealMax('rent')}<section class="ow-card dl-in"><p class="rd-tags"><span class="q">Not for sale yet</span>${r.built > 1800 ? `<span class="q">Built in the ${r.built}s</span>` : ''}</p><h2>${radarName(r)}</h2><div id="rd-res" aria-live="polite">${radarResHTML(r, t, f)}</div>
+      <h3>What if the seller agreed to this?</h3>${out('down', 0, 25, 1, 'Up front')}${out('rate', 3, 10, 0.25, 'Interest')}<p class="dl-small">Less up front gets you there sooner but leaves less each month. Paid to the seller over 30 years, with no lump sum due.</p></section>
+      <div class="dl-out rd-side"><section class="ow-card"><h2>Where every dollar goes</h2><div class="dl-sum" id="rd-flow">${radarFlowHTML(r, t)}</div></section>
+        <section class="ow-card"><h2>Why it made the list</h2><ul class="ow-tests">${row(1, 'Still pays after a bad year, with rent cut 15%')}${row(1, 'The owner gets mail in another ZIP code, so it is likely rented out')}${row(1, 'No sale on record since the start of 2025')}${row(0, 'Unknown: whether they owe money on it. Ask first.')}${row(0, 'Unknown: whether they would sell, or wait for their money')}${row(0, 'Unknown: its condition and real rent')}</ul>
+          <p class="dl-stage">${dealStage(f)}</p><div class="td-acts"><button class="btn btn-primary" data-action="radar-save">${I.plus}Put it on my board</button><a class="btn" href="${link}" target="_blank" rel="noopener noreferrer">County record</a></div>
+          <details class="dl-more" id="rd-write"><summary>Write to the owner</summary><p>${f.costlyDebt > 0 ? `<b>Practice for now.</b> Send it once your ${cardsOnly() ? 'cards are' : 'costly debt is'} clear. ` : ''}The county record shows the address to write to. Send it by mail, take no for an answer, and never press anyone.</p><pre class="rd-letter">${esc(radarLetter())}</pre><button class="btn" data-action="radar-copy">Copy the letter</button><p class="ow-risk"><b>Before you sign anything:</b> have a lawyer write the deal and a title company check for loans on it. If the owner still has a mortgage, their lender may be able to demand full payment when it is sold.</p></details></section></div></div>
+    <section class="ow-card">${radarFineHTML(d)}</section><p class="money-fine">Sums to run, not investment, legal or tax advice. You could lose money on this.</p></div>`;
+}
+const radarSays = (k, v, r) => (k === 'down' ? `${v}%, ${fmtMoney((r.price * v) / 100)}` : `${v}%`);
+function radarResHTML(r, t, f) {
+  const x = radarSum(r, t), p = radarPace(f), n = p ? radarWait(x.cash, p) : null, was = p ? radarWait(radarSum(r).cash, p) : null, df = p && n !== Infinity && was !== Infinity ? was - n : 0, need = f.essentials + f.mins;
+  const say = x.left <= 0 ? '<b>These terms do not work.</b> It would cost you money every month.' : x.bad < 0 ? `<b>Too thin.</b> One bad year would cost you ${fmtMoney(-x.bad)}.` : df > 0 ? `<b>${plural(df, 'month')} sooner,</b> and it still survives a bad year.` : df < 0 ? `<b>${plural(-df, 'month')} later,</b> but it leaves you more each month.` : '<b>It survives a bad year.</b> Move the terms to see what changes.';
+  return `<div class="ow-big"><b>${p ? radarWhen(n) : fmtMoney(x.cash)}</b><span>${!p ? 'is about what it takes to start' : n === Infinity ? 'at your current pace' : n <= 0 ? 'you have the cash to start' : 'you could be ready'}</span></div>${p ? radarBar(x.cash) : ''}<div class="dl-say">${say}</div><div class="dl-sum">${radarLine('Cash to start', fmtMoney(x.cash))}${radarLine('Left for you, a month', fmtMoney(x.left), x.left < 0 ? 'down' : 'up')}${need > 0 ? radarLine('Of your bills, paid by something you own', `${Math.max(0, Math.floor((x.left / need) * 100))}%`) : ''}</div>`;
+}
+function radarFlowHTML(r, t) {
+  const x = radarSum(r, t), less = (n) => (n >= 0.5 ? `−${fmtMoney(n)}` : fmtMoney(0));
+  return `${radarLine(`Rent, ${r.units} homes with about ${r.bed} bed`, fmtMoney(x.rent))}${radarLine('Paid to the seller', less(x.loan))}${radarLine('Tax and insurance', less(x.own))}${radarLine('Empty months', less(x.empty))}${radarLine('Repairs', less(x.fix))}${radarLine('Someone to manage it', less(x.man))}<div class="tot">Left each month<b class="${x.left < 0 ? 'down' : ''}">${fmtMoney(x.left)}</b></div>${radarLine('In a bad year', `${fmtMoney(x.bad)} for the year`, x.bad < 0 ? 'down' : '')}${radarLine('Price we used, not an asking price', fmtMoney(r.price))}`;
+}
+const radarLetter = () => 'Hello,\n\nMy name is [your name] and I am looking to buy a small rental building in the area. I am interested in yours at [address], if you would ever consider selling.\n\nI would like to suggest something a little different. Instead of going through a bank, I would pay you a down payment and then a set amount every month, with interest. You would get a steady check without being the landlord.\n\nIf that is worth a short talk, please write or call. If not, thank you for reading, and I will not write again.\n\n[your name]\n[your phone or email]';
+const radarNow = () => radar.data[radarHome()]?.rows.find((r) => r.pid === ui.radarPick);
+function radarSlide(el) { const r = radarNow(), k = el.dataset.radar, v = Number(el.value); if (!r || !(k in RADAR_TERMS) || !Number.isFinite(v)) return; const t = ui.radarTerms = { ...(ui.radarTerms || RADAR_TERMS), [k]: v }, s = radarSays(k, v, r); el.setAttribute('aria-valuetext', s); $(`#rd-v-${k}`).textContent = s; $('#rd-res').innerHTML = radarResHTML(r, t, facts()); $('#rd-flow').innerHTML = radarFlowHTML(r, t); }
+function radarSave() {
+  const r = radarNow(), f = facts(); if (!r) return; const x = radarSum(r, ui.radarTerms || RADAR_TERMS), title = radarName(r), lock = wayLock({ lock: 1 }, f);
+  const how = ['Open the county record and drive past it', 'Check what three similar homes nearby really rent for', 'Get an insurance quote for the address', 'Write to the owner', 'Have a lawyer and a title company look before you sign']; if (lock) how.splice(3, 0, lock === 'Once money is left over' ? 'Get to money left over each month first' : `Clear your ${cardsOnly() ? 'cards' : 'costly debt'} first`);
+  const it = blankItem({ domain: 'income', title, ideaId: 'radar', stage: 'exploring', horizon: 'next', impact: 4, effort: 4, why: `Deal Radar on ${fmtDate(todayStr())}: about ${fmtMoney(x.cash)} to start, ${fmtMoney(x.left)} a month left. ${radarPlace(radarHome())[1]} County parcel ${r.pid}. An estimate, and not for sale yet.`, nextAction: how[0], milestones: how.map((text) => ({ id: uid(), text, done: false })) });
+  commit(() => { state.items.unshift(it); log('created', it); }); $('[data-action="radar-save"]')?.focus({ preventScroll: true });
+  toast(`"${title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((a) => a.itemId !== it.id); }) });
+}
+async function radarCopy() { try { await navigator.clipboard.writeText(radarLetter()); toast('Letter copied.'); } catch (e) { const s = getSelection(), g = document.createRange(); g.selectNodeContents($('.rd-letter')); s.removeAllRanges(); s.addRange(g); toast('Letter selected. Copy it from here.'); } }
+// One dot for each building checked. Each stage puts most of them out. Runs every time the page is opened.
+function radarDots() {
+  const c = $('#rd-dots'), d = radar.data[radarHome()]; cancelAnimationFrame(radar.raf); if (!c || !d) return;
+  const play = ui.radarPlay && !matchMedia('(prefers-reduced-motion: reduce)').matches; ui.radarPlay = false;
+  const w = c.clientWidth, h = c.clientHeight, k = Math.min(2, devicePixelRatio || 1), g = c.getContext('2d'); if (!w || !g) return; c.width = w * k; c.height = h * k; g.scale(k, k);
+  const css = getComputedStyle(c), on = css.getPropertyValue('--accent').trim(), off = css.getPropertyValue('--muted').trim(), step = Math.max(1, d.checked / 6000), left = [d.checked, d.pay, d.hold, d.out], keep = left.map((n, i) => (i ? n : Math.round(n / step)));
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, dots = Array.from({ length: keep[0] }, (_, n) => { const a = rnd() * 6.283, q = Math.sqrt(rnd()); return { n, x: w * (0.5 + Math.cos(a) * q * 0.48), y: h * (0.4 + Math.sin(a) * q * 0.37), j: rnd() }; });
+  const t0 = performance.now(), dur = [1100, 1100, 1000]; let last = -1;
+  const say = (i) => { if (i === last || !c.isConnected) return; last = i; $('#rd-num').textContent = left[i].toLocaleString(); $('#rd-what').textContent = RADAR_STAGES[i][0]; $('#rd-sub').textContent = RADAR_STAGES[i][1]; };
+  const frame = (t) => {
+    if (!c.isConnected) return; let e = play ? Math.max(0, t - t0) : 1e6, i = 0; while (i < 3 && e > dur[i]) { e -= dur[i]; i++; } say(i); g.clearRect(0, 0, w, h);
+    const now = keep[i], was = i ? keep[i - 1] : keep[0], p = Math.min(1, e / 420), big = now < 60 ? 5 : now < 250 ? 4 : now < 900 ? 3 : 1.8;
+    for (const o of dots) {
+      if (o.n >= was || (o.n >= now && p === 1)) { g.globalAlpha = 0.14; g.fillStyle = off; g.fillRect(o.x, o.y, 1.4, 1.4); continue; }
+      const dying = o.n >= now; g.fillStyle = on; g.globalAlpha = dying ? Math.max(0.1, 1 - p * (1 + o.j)) : 0.95;
+      if (dying || big < 2) g.fillRect(o.x, o.y, 1.8, 1.8); else { g.beginPath(); g.arc(o.x, o.y, (big / 1.6) * (i ? 0.5 + 0.5 * p : 1) + (play ? Math.sin(t / 420 + o.j * 9) * 0.4 : 0), 0, 7); g.fill(); }
+    }
+    if (play && t - t0 < 60000) radar.raf = requestAnimationFrame(frame);
+  };
+  if (play) say(0); radar.raf = requestAnimationFrame(frame);
+}
 /* ---------- Money: views ---------- */
 function moneyCoverHTML(f) {
   const max = Math.max(f.goal, f.income, f.essentials, 1), w = (n) => `${((n / max) * 100).toFixed(2)}%`;
@@ -3545,6 +3809,9 @@ function renderMoney() {
   if (ui.moneyTab === 'worth') return moneyWorthHTML();
   if (ui.moneyTab === 'ideas') return moneyIdeasHTML(f);
   if (ui.moneyTab === 'own') return moneyOwnHTML(f);
+  if (ui.moneyTab === 'deal') return moneyDealHTML(f);
+  if (ui.moneyTab === 'starts') return moneyStartsHTML(f);
+  if (ui.moneyTab === 'radar') return moneyRadarHTML(f);
   return `<div class="focus-page money-page"><div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
     <div class="focus"><div class="focus-main">${moneyStepHTML(f)}${gapHTML(f)}${debtPlanHTML(f)}</div>
     <div class="focus-side"><section><div class="section-head"><h3>The path</h3></div><ol class="mpath">${MONEY_STEPS.map((s) => `<li class="${f.steps[s.id].done ? 'done' : s.id === f.current ? 'now' : ''}"><span class="tick">${f.steps[s.id].done ? I.check : ''}</span><div><b>${s.name}</b><small>${stepStatus(f, s.id)}</small></div></li>`).join('')}</ol></section>${moneyStatsHTML(f)}${historyHTML(f)}</div></div>${moneyFine}</div>`;
@@ -4014,6 +4281,9 @@ function paletteCommands() {
     { group: 'Actions', icon: I.user, t: 'Fill in my profile from a resume', run: openResume },
     { group: 'Actions', icon: I.spark, t: 'See my skill gaps', run: openGaps },
     { group: 'Actions', icon: I.money, t: 'My way out and ways to own', run: openOwn },
+    { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
+    { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
+    { group: 'Actions', icon: I.money, t: 'Deal Radar: rentals worth aiming at', run: openRadar },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Today' : 'Hide the quotes on Today', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
     { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (gotoPath(), askClaude()) : openProfile()) },
@@ -4273,7 +4543,7 @@ function splitPay(f, plan, each, share) {
 /* Money now: what you see */
 // Ideas for quick cash sit behind Way out, one tap away.
 const GROW_TABS = [['own', 'Way out'], ['plan', 'Plan'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth']];
-const growTab = () => (ui.moneyTab === 'ideas' ? 'own' : ui.moneyTab), inGrow = () => GROW_TABS.some(([k]) => k === growTab());
+const growTab = () => (['ideas', 'deal', 'starts', 'radar'].includes(ui.moneyTab) ? 'own' : ui.moneyTab), inGrow = () => GROW_TABS.some(([k]) => k === growTab());
 const dayText = (iso, o = { weekday: 'long', month: 'long', day: 'numeric' }) => dateOf(iso).toLocaleDateString(undefined, o), shortDay = (iso) => dayText(iso, { month: 'short', day: 'numeric' });
 const byDay = (iso) => { const n = daysBetween(todayStr(), iso); return n <= 0 ? 'today' : n === 1 ? 'by tomorrow' : n < 7 ? `by ${dayText(iso, { weekday: 'long' })}` : `by ${shortDay(iso)}`; };
 // A debt is paid for a due date when it was logged for it, or when this month's plan payment was already made.
@@ -4908,7 +5178,7 @@ async function acctCheck() {
   a.busy = true; a.err = ''; renderAccount();
   try { const d = await cloudCall('/auth/v1/verify', { method: 'POST', body: { type: 'email', email: a.email, token: code } }); await inTurn(async () => keepSession(d)); }
   catch (e) { return acctFail(e.code === 429 ? 'Too many tries. Wait a minute, then try again.' : e.code === 0 || e.code >= 500 ? 'Could not reach Outworth. Check your connection and try again.' : 'That code did not work. It may be mistyped, used or expired.', '#acct-code'); }
-  cloud.state = 'sync'; if (cloud.busy) await cloud.busy; await syncNow(); a.busy = false;
+  cloud.state = 'sync'; if (cloud.busy) await cloud.busy; await syncNow(); a.busy = false; if (ui.view === 'money' && ui.moneyTab === 'radar') render();
   if (ui.acct !== a) return; a.step = 'home';
   if (cloud.state === 'ok') { if (ui.modal === 'account') closeModal(); return toast('You are signed in. Your board now goes where you go.'); }
   ui.modal = 'account'; renderAccount();
@@ -5789,6 +6059,18 @@ document.addEventListener('click', (e) => {
       case 'gap-role': ui.gaps.role = t.dataset.role; ui.gaps.ai = null; ui.gaps.all = false; commit(() => { state.settings.skillTarget = t.dataset.role; }); $('#gap-role').value = t.dataset.role; paintGaps(); $('#gap-role').focus(); return;
       case 'goto-ideas': return openIdeas();
       case 'goto-own': return openOwn();
+      case 'goto-deal': return openDeal(actEl.dataset.kind, actEl.dataset.wait);
+      case 'goto-starts': return openStarts();
+      case 'goto-radar': return openRadar();
+      case 'radar-place': { const id = actEl.dataset.id; if (!radarPlace(id)) return; money().radar = { county: id }; save(); return openRadar(); }
+      case 'radar-retry': radar.err = ''; return render();
+      case 'radar-more': { const n = $$('.rd-list button').length; ui.radarMore = (ui.radarMore || 0) + 1; render(); return $$('.rd-list button')[n]?.focus({ preventScroll: true }); }
+      case 'radar-open': ui.radarFrom = $('#view').scrollTop; ui.radarPick = actEl.dataset.id; ui.radarTerms = null; render(); $('#view').scrollTop = 0; return $('[data-action="radar-back"]')?.focus({ preventScroll: true });
+      case 'radar-back': { const id = ui.radarPick; ui.radarPick = ''; render(); $('#view').scrollTop = ui.radarFrom || 0; return $$('[data-action="radar-open"]').find((b) => b.dataset.id === id)?.focus({ preventScroll: true }); }
+      case 'radar-save': return radarSave();
+      case 'radar-copy': return radarCopy();
+      case 'deal-save': return dealSave();
+      case 'deal-set': { const { k, v } = actEl.dataset; if (!DEAL_PICKS[k]?.includes(v)) return; ui.dealMore = !!$('.dl-more[open]'); money().deal = { ...dealNow(), [k]: v }; save(); render(); $(`[data-action="deal-set"][data-k="${k}"][data-v="${v}"]`)?.focus({ preventScroll: true }); $$('.dl-max video').forEach((x) => { if (x.paused && !x.dataset.hold) roll(x); }); return; }
       case 'add-way': { const w = wayBy(actEl.dataset.way); if (!w || ideaItem(w.id)) return; const it = blankItem({ domain: w.domain, title: w.title, ...wayFields(w) }); commit(() => { state.items.unshift(it); log('created', it); }); $(`.td-mv[data-key="${w.id}"] .td-acts .btn`)?.focus({ preventScroll: true }); toast(`"${w.title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((a) => a.itemId !== it.id); }) }); return; }
       case 'set-owned': { const it = item(actEl.dataset.id), v = actEl.dataset.value; if (!it) return; commit(() => { it.owned = v; touch(it); }); $(`[data-action="set-owned"][data-id="${CSS.escape(it.id)}"][data-value="${v}"]`)?.focus({ preventScroll: true }); return; }
       case 'idea-sort': ui.ideaSort = actEl.dataset.sort; return render();
@@ -6004,6 +6286,8 @@ document.addEventListener('input', (e) => {
   if (t.matches('[data-pay-date]') && ui.review) { ui.review.payDate = t.value; $('#review-pay-error').textContent = ''; return; }
   if (t.dataset.log) { ui.logDraft[t.dataset.log] = t.value; const e = $('#log-error'); if (e) e.textContent = ''; return; }
   if (t.dataset.move) { const m = movesNow().find((x) => x.id === t.dataset.move), x = Number(t.value); (ui.moveX ||= {})[t.dataset.move] = x; if (m) { $('.bm-gains').innerHTML = gainsHTML(m, x); $('#bm-text').innerHTML = slideText(m, x); t.setAttribute('aria-valuetext', `${fmtMoney(x)} a month`); } return; }
+  if (t.dataset.radar) return radarSlide(t);
+  if (t.dataset.deal || t.dataset.dealSlide) return dealInput(t);
   if (t.dataset.wi) { const k = t.dataset.wi; ui.wi[k] = Number(t.value) || 0; ui.wiAsk = false; t.setAttribute('aria-valuetext', wiOut(k)); $(`output[for="wi-${k}"]`).textContent = wiOut(k); return wiRefresh(); }
   if (t.dataset.money) {
     const [head, id] = t.dataset.money.split('.');
@@ -6038,6 +6322,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.money === 'checking' && !t.hasAttribute('aria-invalid')) { t.value = plainNum(money().checking); return money().checking === '' ? render() : save(); }
   if (t.dataset.money) { if (!t.hasAttribute('aria-invalid')) { if (t.classList.contains('num')) t.value = /^asset\./.test(t.dataset.money) && !t.dataset.money.endsWith('.value') ? plainQty(parseQty(t.value)) : plainNum(parseAmount(t.value, isRatePath(t.dataset.money))); if (!t.dataset.money.startsWith('price.')) snapshotMoney(); if (/^debt\..+\.balance$/.test(t.dataset.money)) debtChanged(t.dataset.money.split('.')[1]); save(); const own = /^stream\.(.+)\.earns/.exec(t.dataset.money), it = own && item(own[1]); if (it && autoOf(it).length) { if (t.closest('#inspector')) setTimeout(() => commit(() => fillItem(it)), 200); else { fillItem(it); save(); } } } else toast('That does not look like an amount. Try something like 2,500.'); return; }
   if (t.dataset.assetSet) return commit(() => { const [id, k] = t.dataset.assetSet.split('.'), a = byId(money().assets, id); if (a) { a[k] = k === 'every' ? Number(t.value) : t.value; vestSeen(a); snapshotMoney(); } });
+  if (t.dataset.deal) { t.value = plainNum(t.dataset.deal === 'units' && dealNow().kind === 'live' ? Math.max(2, dealNow().units) : dealNow()[t.dataset.deal]); t.removeAttribute('aria-invalid'); return; }
   if (t.dataset.debtType) return commit(() => { const d = byId(money().debts, t.dataset.debtType); if (d) { d.type = t.value; snapshotMoney(); } });
   if (t.matches('[data-money-currency]')) return commit(() => { money().currency = t.value; });
   if (t.matches('[data-money-share]')) { money().shareAI = t.checked; return save(); }
