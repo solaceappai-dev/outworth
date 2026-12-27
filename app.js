@@ -714,10 +714,11 @@ function renderView() {
   if (fresh) { clearTimeout(enterTimer); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); enterAt = Date.now(); enterTimer = setTimeout(() => el.classList.remove('enter'), 1700); }
   else if (Date.now() - enterAt > 150) el.classList.remove('enter'); // a redraw must not replay the entrance
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
-  const max = !fresh && $('.page-max', el); // keep his clip going through a redraw
+  const max = $('.page-max', el), maxOn = max && $('video', max)?.paused === false; // keep his clip going through a redraw or a tab
   const act = !fresh && ui.view === 'focus' && $('.td-mv.open .td-max', el), key = act && act.closest('.td-mv').dataset, spots = !fresh && ui.view === 'focus' ? new Map($$('.td-mv', el).map((m) => [m.dataset.key, m.getBoundingClientRect().top])) : null;
   el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
-  if (max) $('.page-max', el)?.replaceWith(max);
+  const box = max?.dataset.max && $('.page-max', el);
+  if (box && box.dataset.max === max.dataset.max) { box.replaceWith(max); if (maxOn) roll($('video', max)); }
   const same = act && $(`.td-mv.open[data-key="${CSS.escape(key.key)}"][data-clip="${key.clip}"] .td-max`, el), vid = same && $('video', act);
   if (vid) { same.replaceWith(act); if (!vid.dataset.hold && !vid.ended) vid.play().catch(() => {}); else if (vid.ended && !vid.dataset.hold) vid.dispatchEvent(new Event('ended')); }
   if (spots?.size && !matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.td-mv', el).forEach((m) => { const y = spots.get(m.dataset.key), n = m.getBoundingClientRect().top; if (y === undefined) m.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' }); else if (Math.abs(y - n) > 1) m.animate([{ transform: `translateY(${y - n}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
@@ -4837,20 +4838,28 @@ function openData() {
 const mascotStill = '<img src="mascot.webp" alt="">';
 const mascot = (cls, shot = '', clip = 0) => `<span class="mascot ${cls} ${shot}" aria-hidden="true">${clip && !matchMedia('(prefers-reduced-motion: reduce)').matches ? `<video src="mascot-${clip}.mp4" poster="mascot.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video>` : mascotStill}</span>`;
 document.addEventListener('error', (e) => { const box = e.target.closest?.('.mascot'); if (!box) return; if (e.target.tagName === 'VIDEO') box.innerHTML = mascotStill; else box.remove(); }, true);
-document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused && v.dataset.hold ? '' : '1'; if (v.dataset.hold) v.pause(); else v.play().catch(() => {}); return; } if (v.ended || v.paused) v.play().catch(() => {}); else if (v.closest('.grow') && v.duration) v.currentTime = v.duration; });
-// Max on a page: plays that page's clip once a day, starts and ends on the same still pose, and plays again on a click.
+document.addEventListener('click', (e) => { const v = e.target.closest?.('.mascot video'); if (!v) return; if (v.closest('.bm-max')) { v.dataset.hold = v.paused ? '' : '1'; if (v.dataset.hold) v.pause(); else roll(v); return; } if (v.ended || v.paused) v.play().catch(() => {}); else if (v.closest('.grow') && v.duration) v.currentTime = v.duration; });
+// Phones can refuse a clip that starts by itself (battery saver) and can pause one when you switch apps. Picking a page
+// starts its clip inside the tap, which phones allow; the next tap or coming back starts any clip that was stopped.
+const roll = (v) => v.play().catch(() => {});
+function wakeMax(again = false) {
+  $$('.mascot video').forEach((v) => { if (v.paused && !v.dataset.hold && (!v.ended || (again && v.closest('.page-max')))) roll(v); });
+}
+document.addEventListener('click', () => wakeMax());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeMax(); });
+// Max on a page: plays that page's clip every time you pick the page, starts and ends on the same still pose, and plays
+// again on a click.
 // `grow` makes him large while he plays and small at rest; a click while he is large skips to the end.
-const PAGE_CLIPS = { life: 8, plan: 9, money: 10, play: 11 }, maxKey = (id) => `outworth.max.${id}`;
+const PAGE_CLIPS = { life: 8, plan: 9, money: 10, play: 11 };
 function pageMax(id, grow = false) {
   const n = PAGE_CLIPS[id], cls = `mascot page-max ${id}-max${grow ? ' grow' : ''}`;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return `<span class="${cls}" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>`;
-  let seen = ''; try { seen = localStorage.getItem(maxKey(id)); } catch { /* storage is off: he just plays */ }
-  return `<span class="${cls}" data-max="${id}" aria-hidden="true"><video src="mascot-${n}.mp4" poster="mascot-8.webp" ${seen === todayStr() ? 'preload="none"' : 'autoplay'} muted playsinline disablepictureinpicture tabindex="-1"></video></span>`;
+  return `<span class="${cls}" data-max="${id}" aria-hidden="true"><video src="mascot-${n}.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>`;
 }
-document.addEventListener('playing', (e) => { const box = e.target.closest?.('.page-max'); if (!box) return; box.classList.add('on'); try { localStorage.setItem(maxKey(box.dataset.max), todayStr()); } catch { /* storage is off */ } }, true);
+document.addEventListener('playing', (e) => { const box = e.target.closest?.('.page-max'); box?.classList.add('on'); }, true);
 ['pause', 'ended'].forEach((k) => document.addEventListener(k, (e) => { const v = e.target; if (v.isConnected && v.paused) v.closest?.('.page-max')?.classList.remove('on'); }, true));
 // On the best move card the clip rests on its last frame, then goes again, until you click it.
-document.addEventListener('ended', (e) => { const v = e.target; if (!v.closest?.('.bm-max')) return; setTimeout(() => { if (!v.isConnected || v.dataset.hold) return; v.classList.add('swap'); setTimeout(() => { v.currentTime = 0; v.classList.remove('swap'); v.play().catch(() => {}); }, 260); }, 3500); }, true);
+document.addEventListener('ended', (e) => { const v = e.target; if (!v.closest?.('.bm-max')) return; setTimeout(() => { if (!v.isConnected || v.dataset.hold || !v.ended) return; v.classList.add('swap'); setTimeout(() => { v.currentTime = 0; v.classList.remove('swap'); v.play().catch(() => {}); }, 260); }, 3500); }, true);
 /* ---------- Quick start: one question, then one useful answer ---------- */
 const QS_PATHS = [
   { id: 'money', name: 'Money', sub: 'Pay off debt, save, or get some breathing room', icon: 'money' },
@@ -5077,7 +5086,7 @@ async function resetAll() {
 /* ---------- Navigation helpers ---------- */
 // Leaving Ideas for Money before the numbers exist should land on the setup page.
 function goView(v) { if (v === 'plan') v = ui.planView; if (v === 'money' && !moneyReady()) ui.moneyTab = 'now'; switchView(v); }
-function switchView(v) { ui.view = v; ui.railMore = false; if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); }
+function switchView(v) { ui.view = v; ui.railMore = false; if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); wakeMax(true); }
 function openItem(id) { ui.selectedId = id; render(); }
 function toggleTheme() { commit(() => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; }); }
 
