@@ -3254,7 +3254,7 @@ async function refreshPrices() {
 const moneyFine = '<p class="money-fine">Outworth does the arithmetic on numbers you enter and shares general guidance. It is not financial, tax or legal advice. If debt feels unmanageable, a nonprofit debt adviser can help, often for free.</p>';
 function moneyStartHTML() {
   const m = money();
-  return `<div class="money-start"><h2>Where are you starting from?</h2><p>Five rough numbers are enough. Zero is a real answer. These numbers ${cloudOn() && session() ? 'are saved on this device and in your account' : 'stay on this device'}.</p>
+  return `${noBoardYet()}<div class="money-start"><h2>Where are you starting from?</h2><p>Five rough numbers are enough. Zero is a real answer. These numbers ${cloudOn() && session() ? 'are saved on this device and in your account' : 'stay on this device'}.</p>
     <div class="mgrid">
       ${moneyField('pay', m.pay, 'Take-home pay a month', 'What lands in your account. No job right now? Enter 0.')}
       ${moneyField('essentials', m.essentials, 'Essentials a month', 'Rent, food, transport, bills. Leave out debt payments.')}
@@ -4505,6 +4505,7 @@ let keepAsked = false;
 function askToKeep() { if (keepAsked || !worthKeeping()) return; keepAsked = true; try { navigator.storage?.persisted?.().then((on) => on || navigator.storage.persist?.()).catch(() => {}); } catch (e) {} }
 // Focus says something only when copies have stopped for three days, failed, or were never set up.
 function backupNoticeHTML() {
+  if (noBoardYet()) return noBoardYet();
   if (calm()) return '';
   if (!bak.ready || !worthKeeping() || !state.settings.onboarded || bak.found) return '';
   const old = !bak.at || Date.now() - bak.at > 3 * DAY, snooze = state.settings.backupSnooze, quiet = isISO(snooze) && daysUntil(snooze) > 0;
@@ -4543,7 +4544,7 @@ const cloudHost = (() => {
 })();
 const cloudOn = () => !!cloudHost;
 // state: off | sync | ok | empty | offline | expired | choose | big | update | error. row: the online board while someone chooses.
-const cloud = { state: 'off', at: 0, row: null, held: '', timer: 0, busy: null, again: false, ready: false };
+const cloud = { state: 'off', at: 0, row: null, held: '', none: false, timer: 0, busy: null, again: false, ready: false };
 const session = () => { try { const s = JSON.parse(localStorage.getItem(SESSION_KEY)); return s?.user?.id && s.refresh ? s : null; } catch (e) { return null; } };
 const cloudErr = (code, msg = '') => Object.assign(new Error(msg), { code });
 async function cloudCall(path, { method = 'GET', body, token = '', back = false } = {}) {
@@ -4637,10 +4638,13 @@ function syncSoon(ms = 2500) { if (!cloudOn() || !cloud.ready || !session()) ret
 const cloudStuck = () => ['choose', 'expired', 'big', 'update', 'error'].includes(cloud.state);
 function setCloud(to) {
   const was = cloud.state; cloud.state = to;
+  if (to === 'empty') cloud.none = true; else if (!['sync', 'offline'].includes(to)) cloud.none = false;
+  const waited = ui.modal === 'account' && ui.acct?.empty && to === 'ok';
   const el = $('#save-indicator'); if (el) el.textContent = saveLabel();
   const b = $('#rail [data-action="account"]'); if (b) { b.classList.toggle('needs', cloudStuck()); $('span', b).textContent = session() ? 'Account' : 'Sign in'; }
   $('#rail [data-action="rail-more"]')?.classList.toggle('needs', cloudStuck() || ['paused', 'error'].includes(railBackup()));
-  refreshBackups(); if (ui.modal === 'account' && ui.acct?.step === 'home' && (was !== to || to === 'ok')) renderAccount();
+  refreshBackups(); if (waited) { closeModal(); toast('Your board is here.'); return; }
+  if (ui.modal === 'account' && ui.acct?.step === 'home' && (was !== to || to === 'ok') && !(ui.acct.empty && to === 'sync')) renderAccount();
 }
 async function startCloud() {
   if (!cloudOn()) return;
@@ -4688,6 +4692,9 @@ async function chooseBoard(which) {
   cloud.row = null; cloud.at = Date.now(); setCloud('ok'); closeModal(); toast('Done. The other board is under Data & backups.', { action: 'See it', onAction: openData });
 }
 
+// Signed in, but nothing is online and nothing is here: most likely the board is on a device that has not signed in yet.
+const noBoardYet = () => (cloudOn() && session() && cloud.none ? '<div class="bk-notice" role="status"><span>No board in your account yet. If yours is on another device, sign in there and it shows up here.</span><button class="btn btn-sm" data-action="account">See how</button></div>' : '');
+
 /* The screens */
 function openAccount() { if (!cloudOn()) return; ui.modal = 'account'; ui.acct = { step: session() && cloud.state !== 'expired' ? 'home' : 'email', email: session()?.user.email || ui.acct?.email || '', err: '', busy: false, sentAt: 0 }; renderAccount(); if (ui.acct.step === 'email') $('#acct-email')?.focus(); }
 const boardSum = (raw) => { const n = raw.items.filter((x) => !x.sample).length, d = raw.money?.debts?.length || 0, a = raw.money?.assets?.length || 0; return [n ? plural(n, 'goal') : 'No goals', d && plural(d, 'debt'), a && `${a} ${a === 1 ? 'thing' : 'things'} you own`].filter(Boolean).join(', '); };
@@ -4697,7 +4704,8 @@ const cloudSays = () => ({
   update: ['Outworth has a newer version', 'Reload this page to keep saving online.'], error: ['Not saved online', bak.db ? 'It is saved on this device. We will try again when something changes.' : 'This browser is not letting the page keep what it needs. A private window often does this.'],
 }[cloud.state] || ['Checking…', '']);
 function renderAccount() {
-  const a = ui.acct, s = session(), step = a.step === 'home' && cloud.state === 'choose' ? 'choose' : a.step === 'home' && (!s || cloud.state === 'expired') ? 'email' : a.step; a.step = step === 'choose' ? 'home' : step;
+  const a = ui.acct, s = session(); a.empty = !!s && a.step === 'home' && cloud.none;
+  const step = a.empty ? 'empty' : a.step === 'home' && cloud.state === 'choose' ? 'choose' : a.step === 'home' && (!s || cloud.state === 'expired') ? 'email' : a.step; a.step = step === 'choose' || step === 'empty' ? 'home' : step;
   const err = `<p class="lg-err" id="acct-err" role="alert">${esc(a.err)}</p>`, off = a.busy ? 'disabled' : ''; let title = '', body = '', foot = '';
   if (step === 'email') {
     title = cloud.state === 'expired' ? 'Sign in again' : 'Sign in or start an account';
@@ -4712,6 +4720,10 @@ function renderAccount() {
       <label class="mfield ac-field"><span>Code</span><input class="input ac-code" id="acct-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="000000" ${off}></label>${err}
       <p class="data-meta">Nothing there? Look in spam, or <button class="link-btn" data-action="acct-send" ${wait ? 'disabled' : ''}>${wait ? 'send another in a minute' : 'send another code'}</button>.</p>`;
     foot = `<button class="btn" data-action="acct-back">Use a different email</button><span class="grow"></span><button class="btn btn-primary" data-action="acct-check" ${off}>${a.busy ? 'Signing in…' : 'Sign in'}</button>`;
+  } else if (step === 'empty') {
+    title = 'You are signed in';
+    body = `<div class="ac-hero">${mascot('ac-max', 'face')}<p class="lead">There is no board in your account yet. <b>Started one on another device?</b> Open Outworth there and sign in with the same email. It shows up here by itself, so there is nothing to type again.</p></div><p class="data-meta">Signed in as <b>${esc(s.user.email)}</b>${cloud.state === 'offline' ? '. Waiting for a connection.' : ''}</p>`;
+    foot = '<button class="btn" data-action="close-modal">Start one here</button><span class="grow"></span><button class="btn btn-primary" data-action="acct-sync">Check again</button>';
   } else if (step === 'choose') {
     const r = cloud.row, pick = a.pick || 'online', opt = (id, name, sum, when) => `<button class="ac-opt" data-action="acct-pick" data-which="${id}" aria-pressed="${pick === id}"><b>${name}</b><span>${sum}</span><small>${when}</small></button>`;
     title = 'You have two boards. Which one do you want?';
@@ -4745,7 +4757,7 @@ async function acctCheck() {
   catch (e) { return acctFail(e.code === 429 ? 'Too many tries. Wait a minute, then try again.' : e.code === 0 || e.code >= 500 ? 'Could not reach Outworth. Check your connection and try again.' : 'That code did not work. It may be mistyped, used or expired.', '#acct-code'); }
   cloud.state = 'sync'; if (cloud.busy) await cloud.busy; await syncNow(); a.busy = false;
   if (ui.acct !== a) return; a.step = 'home';
-  if (cloud.state === 'ok' || (cloud.state === 'empty' && ui.modal === 'account')) { if (ui.modal === 'account') closeModal(); return toast(cloud.state === 'ok' ? 'You are signed in. Your board now goes where you go.' : 'You are signed in.'); }
+  if (cloud.state === 'ok') { if (ui.modal === 'account') closeModal(); return toast('You are signed in. Your board now goes where you go.'); }
   ui.modal = 'account'; renderAccount();
 }
 document.addEventListener('input', (e) => { if (e.target.id === 'acct-email' || e.target.id === 'acct-code') { ui.acct.err = ''; $('#acct-err').textContent = ''; } if (e.target.id === 'acct-email') ui.acct.email = e.target.value; if (e.target.id === 'acct-code' && e.target.value.replace(/\D/g, '').length === 6) acctCheck(); });
@@ -4819,7 +4831,7 @@ function renderWelcome() {
     title = 'What needs to change first?';
     body = `${mascot('mascot-hero qs-max', '', 1)}<p class="mascot-line">I’m <em>Max Worth.</em> Pick one and I’ll find your first move.</p><p class="lead">It takes about a minute. The other two can wait.</p>
       <div class="qs-picks">${QS_PATHS.map((p) => `<button class="qs-pick" data-action="qs-path" data-path="${p.id}">${I[p.icon] || I.spark}<b>${p.name}</b><span>${p.sub}</span></button>`).join('')}</div>
-      <p class="data-meta">Everything stays on this device. No account needed. ${cloudOn() && !session() ? '<button class="link-btn" data-action="account">Already have one? Sign in</button> or <button class="link-btn" data-action="import">restore a backup</button>' : '<button class="link-btn" data-action="import">Restore a backup</button>'}</p>`;
+      <p class="data-meta">${cloudOn() && session() ? 'You are signed in, so what you add is saved to your account.' : 'Everything stays on this device. No account needed.'} ${cloudOn() && !session() ? '<button class="link-btn" data-action="account">Already have one? Sign in</button> or <button class="link-btn" data-action="import">restore a backup</button>' : '<button class="link-btn" data-action="import">Restore a backup</button>'}</p>`;
     foot = own ? '' : `<button class="btn btn-ghost" data-action="welcome-blank">Start empty</button><span class="grow"></span><button class="btn" data-action="welcome-samples">See examples</button>`;
   } else if (w.step === 'open') {
     title = 'No board in this browser yet';
