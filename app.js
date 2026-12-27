@@ -201,6 +201,7 @@ function cleanMoney(raw) {
   // Checking is kept apart from savings: it is this pay's money, with the day it was typed. Bills with a day are part of the essentials.
   m.debts.forEach((d) => { ['paidFor', 'still'].forEach((k) => { if (!isISO(d[k])) delete d[k]; }); });
   m.checking = typeof m.checking === 'number' && Number.isFinite(m.checking) ? m.checking : ''; if (!isISO(m.checkingAt)) m.checkingAt = '';
+  m.payDay = isISO(m.payDay?.date) && Array.isArray(m.payDay.ids) ? { date: m.payDay.date, ids: m.payDay.ids.map(String).slice(0, 60) } : null;
   m.bills = (Array.isArray(m.bills) ? m.bills : []).filter((b) => b && typeof b === 'object').map((b) => ({ id: /^[\w-]+$/.test(b.id || '') ? b.id : uid(), name: String(b.name ?? '').slice(0, 80), amount: b.amount !== '' && b.amount !== null && Number(b.amount) >= 0 ? Number(b.amount) : '', day: Number.isInteger(b.day) && b.day >= 1 && b.day <= 31 ? b.day : '', paidFor: isISO(b.paidFor) ? b.paidFor : '' }));
   m.log = cleanLog(m.log); if (!isISO(m.askedAt)) m.askedAt = '';
   return m;
@@ -470,7 +471,7 @@ function listKeys(list) {
   return keys.includes(null) ? null : keys;
 }
 // These make sense only as a whole, so they are never mixed.
-const WHOLE = ['card', 'ai', 'skips', 'pays', 'plan', 'metric'];
+const WHOLE = ['card', 'ai', 'skips', 'payDay', 'pays', 'plan', 'metric'];
 // base is what both tabs started from. A change on one side wins; on both sides, this tab's does. Removing loses to editing.
 function mergeSaved(base, mine, theirs, name = '') {
   if (sameAs(mine, base) || sameAs(mine, theirs)) return theirs;
@@ -714,8 +715,12 @@ function renderView() {
   else if (Date.now() - enterAt > 150) el.classList.remove('enter'); // a redraw must not replay the entrance
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
   const max = !fresh && $('.page-max', el); // keep his clip going through a redraw
+  const act = !fresh && ui.view === 'focus' && $('.td-mv.open .td-max', el), key = act && act.closest('.td-mv').dataset, spots = !fresh && ui.view === 'focus' ? new Map($$('.td-mv', el).map((m) => [m.dataset.key, m.getBoundingClientRect().top])) : null;
   el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
   if (max) $('.page-max', el)?.replaceWith(max);
+  const same = act && $(`.td-mv.open[data-key="${CSS.escape(key.key)}"][data-clip="${key.clip}"] .td-max`, el), vid = same && $('video', act);
+  if (vid) { same.replaceWith(act); if (!vid.dataset.hold && !vid.ended) vid.play().catch(() => {}); else if (vid.ended && !vid.dataset.hold) vid.dispatchEvent(new Event('ended')); }
+  if (spots?.size && !matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.td-mv', el).forEach((m) => { const y = spots.get(m.dataset.key), n = m.getBoundingClientRect().top; if (y === undefined) m.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' }); else if (Math.abs(y - n) > 1) m.animate([{ transform: `translateY(${y - n}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
   if (fresh) el.scrollTop = 0;
   if (ui.view === 'play') playReady();
   countUp(el);
@@ -878,7 +883,7 @@ function renderBoard() {
       <div class="column-body">${body}</div>
     </section>`;
   }).join('');
-  return samplesNotice() + planHeroHTML() + `<div class="board">${html}</div>`;
+  return samplesNotice() + planHeroHTML() + `<div class="board">${html}</div>${planMoreHTML()}`;
 }
 
 /* ---------- Focus ---------- */
@@ -1899,18 +1904,6 @@ function moveHTML(m, lead) {
       : `<p class="bm-big">${m.big}</p><p>${m.text}</p>`}
     <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}${m.life ? '<button class="btn" data-action="life-other">Show another</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? (m.id === 'debt' && !cardsOnly() ? 1 : MOVE_CLIP[m.id] || 1) : 0) : ''}</article>`;
 }
-function moveStripHTML(f) {
-  const w = worth(), cost = f.costly.reduce((n, d) => n + (Number(d.balance) * (Number(d.rate) || 0)) / 1200, 0), cell = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
-  return `<dl class="bms-strip">${w.missing.length ? '' : cell('Net worth', signed(w.net))}${cell('Left each month', signed(f.left))}${cost >= 1 ? cell(`${f.costly.every((d) => d.type === 'card') ? 'Card interest' : 'Costly interest'} each month`, fmtMoney(Math.round(cost))) : ''}</dl>`;
-}
-function bestMovesHTML(one) {
-  const it = ui.planOf && item(ui.planOf); if (it && isActive(it)) return planHTML(it);
-  const list = movesNow(); if (!list.length) return '';
-  const lead = one ? null : list[0], rest = one ? list.slice(0, 2) : list.slice(1), f = facts();
-  return `<section class="bms" aria-label="Best moves"><div class="bms-head"><h2>${one ? 'Good moves after that' : 'Your best move today'}</h2><p>${moneyReady() ? `Picked from your own numbers${list.some((m) => m.life) ? ' and your week' : ''}. You only decide yes or no.` : 'You only decide yes or no.'}</p></div>
-    ${lead ? moveHTML(lead, true) : ''}${rest.length ? `<div class="bms-two">${rest.map((m) => moveHTML(m)).join('')}</div>` : ''}
-    ${moneyReady() ? `${moveStripHTML(f)}<p class="bms-note">Estimates from what you typed, not promises. Bills count as ${fmtMoney(f.essentials)} a month. <button class="link-btn" data-action="money-numbers">Change my numbers</button></p>` : ''}</section>`;
-}
 function planSteps(it) {
   if (it === debtGoal()) {
     const p = goalPays(it), order = clearPlan(costlyNow(), goalExtra(it), money().method).order || [], next = order.find((d) => !p.list.some((x) => x.id === d.id)), name = (id) => debtName(byId(money().debts, id));
@@ -1975,50 +1968,161 @@ function pairFor(one, queue) {
   const skip = skippedToday(), rest = queue.filter((it) => it !== one && !skip.includes(it.id) && !!it.moneyStep !== !!one.moneyStep);
   return rest.find((it) => it.domain !== 'life') || rest[0] || null;
 }
-function pairHTML(it) {
-  const pay = it === debtGoal();
-  return `<section class="one one-pair" data-id="${it.id}" style="--c:${domainOf(it).color}"><div class="eyebrow">${it.moneyStep ? 'And for your money' : 'And for your own goal'}</div>
-    <p class="one-action">${pay ? payText1(goalNext(it)) : esc(it.nextAction)}</p>
-    <div class="one-foot"><span class="one-for"><span class="dot"></span><span>For <b>${esc(it.title) || 'Untitled'}</b></span></span><span class="grow"></span>
-      <button class="btn" data-action="not-today">Not today</button>
-      ${it.moneyStep || it.lifeStep || autoOf(it).includes('nextAction') ? '<button class="btn" data-action="plan-open">See the plan</button>' : ''}
-      ${pay ? '<button class="btn" data-action="goal-pay">I made this payment</button>' : `<button class="btn" data-action="complete-next">${I.check}Done</button>`}</div></section>`;
+/* ---------- Today: one ranked list, three moves a day ---------- */
+const DAY_MOVES = 3, SOON_DAYS = 3;
+const isOwn = (it) => !!it && !it.moneyStep && !it.lifeStep && it.domain !== 'life';
+// The next unpaid due day of a debt, up to three days ahead, or one missed in the last week. '' when neither.
+function debtDue(d) {
+  if (!d?.due || !(Number(d.balance) > 0)) return '';
+  const today = todayStr(), late = calm() ? '' : duesIn(d.due, addDays(today, -7), addDays(today, -1)).pop();
+  return [late, ...duesIn(d.due, today, addDays(today, SOON_DAYS))].find((at) => at && !debtPaid(d, at)) || '';
 }
-function oneThingHTML(it, queue) {
-  if (!it) {
-    if (queue.length) return `<section class="one is-empty"><div class="eyebrow">Next action</div><p class="one-action">That is enough for today.</p>
-      <div class="one-foot"><span class="one-for">You set aside ${plural(queue.length, 'action')}. They come back tomorrow.</span><span class="grow"></span><button class="btn" data-action="unskip">Bring them back</button></div></section>`;
-    const pick = sortItems(activeItems())[0];
-    return `<section class="one is-empty"><div class="eyebrow">Next action</div><p class="one-action">${pick ? 'Nothing has a next action yet.' : 'Nothing is in play right now.'}</p>
-      <div class="one-foot"><span class="one-for">${pick ? `Give ${esc(pick.title || 'your first item')} one concrete step and it will sit here.` : 'Add an ambition and give it one concrete step.'}</span><span class="grow"></span>
-      ${pick ? `<button class="btn btn-primary" data-action="set-next" data-id="${pick.id}">Set a next action</button>` : `<button class="btn btn-primary" data-action="new">${I.plus}New</button>`}</div></section>`;
+// How soon a goal's next step is due, in days. Null when it has no date worth ranking by.
+function dueInDays(it) {
+  if (it === debtGoal()) { const at = debtDue(byId(money().debts, goalNext(it)?.id)); return at ? daysUntil(at) : null; }
+  const n = it.targetDate ? daysUntil(it.targetDate) : null; return n === null || (n < 0 && calm()) ? null : n;
+}
+const onToday = (ts) => !!ts && dayISO(new Date(ts)) === todayStr();
+// Finished today, wherever it was ticked. Read from what was logged, so an undo takes it back by itself.
+function doneToday() {
+  const did = state.activity.filter((a) => a.type === 'next-done' && onToday(a.ts)), names = new Set(did.map((a) => a.text)), paid = money().payDay?.date === todayStr() ? money().payDay.ids.length : 0;
+  return did.length + state.moves.log.filter((x) => x.at === todayStr() && !names.has(x.title)).length + paid + (onToday(state.settings.lastReviewAt) ? 1 : 0);
+}
+// Pure: puts what is due first, then the best of the rest, and keeps one of your own goals among the ones on show.
+function rankToday({ soon, rest, left, ownDone }) {
+  const out = [], seen = new Set(); [...soon, ...rest].forEach((e) => { if (e && !seen.has(e.id)) { seen.add(e.id); out.push(e); } });
+  const at = Math.min(left, out.length) - 1, mine = out.findIndex((e) => e.own);
+  if (!ownDone && at >= 0 && mine > at && !(out[at].soon && at === 0)) out.splice(at, 0, out.splice(mine, 1)[0]);
+  return out;
+}
+function todayList(left = DAY_MOVES) {
+  const skip = skippedToday(), queue = actionQueue().filter((it) => !skip.includes(it.id)), goal = debtGoal(), of = (it) => it && { id: it.id, kind: 'item', it, own: isOwn(it), days: dueInDays(it), soon: dueInDays(it) !== null && dueInDays(it) <= SOON_DAYS };
+  const items = queue.map(of), payId = goal && queue.includes(goal) ? goalNext(goal)?.id : '';
+  const dues = money().debts.filter((d) => d.id !== payId && debtDue(d) && debtMin(d) > 0).map((d) => ({ id: `due-${d.id}`, kind: 'due', d, at: debtDue(d), days: daysUntil(debtDue(d)), soon: true })).filter((e) => !skip.includes(e.id));
+  const soon = [...items.filter((e) => e.soon), ...dues].sort((a, b) => a.days - b.days);
+  const moves = movesNow().map((m) => ({ id: `move-${m.id}`, kind: 'move', m, own: !!m.item })), card = state.moves.card?.status === 'taken' && !skip.includes('card') ? { id: 'card', kind: 'card', c: state.moves.card, own: isOwn(state.moves.card.item && item(state.moves.card.item)) } : null;
+  const review = reviewDue() && activeItems().some((it) => !it.sample) && !skip.includes('review') ? { id: 'review', kind: 'review' } : null, again = !!state.settings.lastReviewAt;
+  const one = queue[0], pair = pairFor(one, queue);
+  return rankToday({ soon, left, ownDone: state.activity.some((a) => a.type === 'next-done' && onToday(a.ts) && isOwn(item(a.itemId))), rest: [of(one), of(pair), again ? review : null, card, moves[0], ...items, ...moves, review] });
+}
+const dueWord = (n) => (n < 0 ? `Was due ${n === -1 ? 'yesterday' : `${-n} days ago`}` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due ${new Date(Date.now() + n * DAY).toLocaleDateString(undefined, { weekday: 'long' })}`);
+// The clip that suits the move. 1 to 7 start from the gold ring, 8 to 10 are his Life, Plan and Money scenes.
+const TODAY_CLIP = { debt: 7, raise: 3, stream: 6, left: 2, starter: 10, buffer: 10, rate: 10, know: 1 };
+function todayClip(e) {
+  if (e.kind === 'due') return e.d.type === 'card' ? 7 : 10; if (e.kind === 'review') return 2; if (e.kind === 'card') return 1;
+  if (e.kind === 'move') return e.m.life ? 8 : e.m.item ? 9 : e.m.id === 'debt' && !cardsOnly() ? 10 : TODAY_CLIP[e.m.id] || 1;
+  const it = e.it; return it === debtGoal() ? (cardsOnly() ? 7 : 10) : it.moneyStep ? 10 : it.lifeStep || it.domain === 'life' ? 8 : { career: 9, skill: 3, income: 6, venture: 6 }[it.domain] || 1;
+}
+const forGoal = (it) => `For <button class="link-btn td-goal" data-action="open" data-id="${it.id}">${esc(it.title) || 'Untitled'}</button>`;
+// What one move says and offers: title, the small line, the note on the right, the reason and the buttons.
+function todayParts(e) {
+  const skip = `<button class="btn" data-action="not-today">Not today</button>`, goalDays = e.days ?? null;
+  if (e.kind === 'due') {
+    const amount = wholeUp(Math.min(debtMin(e.d), Number(e.d.balance)));
+    return { t: `Pay the ${fmtMoney(amount)} minimum on ${debtName(e.d)}`, s: dueWord(e.days), side: '2 min', soon: true, body: `<p>${e.days < 0 ? 'If you already paid, log it and this goes away.' : 'Paying by the due day avoids a late fee.'} You pay at your bank. Outworth never moves money.</p>`, acts: `<button class="btn btn-primary" data-action="due-pay" data-debt="${esc(e.d.id)}">I made this payment</button>${skip}` };
   }
-  const feeds = it.supports.map(item).filter((o) => o && isActive(o)).sort((a, b) => b.impact - a.impact)[0];
-  const due = it.targetDate ? daysUntil(it.targetDate) : null;
-  return `<section class="one has-max" data-id="${it.id}" style="--c:${domainOf(it).color}">${mascot('bm-max', '', state.settings.onboarded ? itemClip(it) : 0)}
-    <div class="eyebrow">Next action<span class="one-date">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span></div>
-    <p class="one-action">${it === debtGoal() ? payText1(goalNext(it)) : esc(it.nextAction)}</p>
-    ${it === debtGoal() ? payWhy(goalNext(it)) : ''}
-    <div class="one-foot">
-      <span class="one-for"><span class="dot"></span><span>For <b>${esc(it.title) || 'Untitled'}</b>${feeds ? `, which supports <b>${esc(feeds.title) || 'Untitled'}</b>` : ''}${due !== null ? ` · <span class="${due < 0 ? 'overdue' : due <= 14 ? 'due-soon' : ''}">${fmtDue(it.targetDate)}</span>` : ''}</span></span>
-      <span class="grow"></span>
-      <button class="btn" data-action="not-today">Not today</button>
-      ${it.moneyStep || it.lifeStep || autoOf(it).includes('nextAction') ? '<button class="btn" data-action="plan-open">See the plan</button>' : ''}
-      ${it === debtGoal() ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : `<button class="btn btn-primary" data-action="complete-next">${I.check}Done</button>`}
-    </div></section>`;
+  if (e.kind === 'review') return { t: 'Do your weekly review', s: 'See what moved and pick next week', side: '5 min', body: '<p>Look at what you got done, clear out what no longer matters, and choose up to three things for the week.</p>', acts: `<button class="btn btn-primary" data-action="review">Start</button>${skip}` };
+  if (e.kind === 'card') return { t: esc(e.c.title), s: e.c.week < weekOf() ? 'Your open move' : 'This week\'s move', side: '', body: `<p>${esc(e.c.why)}</p>`, acts: `<button class="btn btn-primary" data-action="move-done">${I.check}Done</button><button class="btn" data-action="goto-moves">See the card</button>${skip}` };
+  if (e.kind === 'move') {
+    const m = e.m, x = m.slide ? slideOf(m.id).value : 0, s = m.slide ? slideOf(m.id) : null;
+    return { t: esc(m.title), s: m.slide ? `${m.kind} idea` : esc(m.big), side: m.id === 'know' ? '2 min' : '', body: s ? `<div class="bm-gains" aria-live="polite">${gainsHTML(m, x)}</div><label class="bm-slide"><span id="bm-text">${slideText(m, x)}</span><input type="range" id="bm-range" data-move="${m.id}" min="${s.step}" max="${s.max}" step="${s.step}" value="${x}" aria-label="Amount a month" aria-valuetext="${fmtMoney(x)} a month"></label>` : `<p class="td-big">${m.big}</p><p>${m.text}</p>`,
+      acts: `<button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn" data-action="move-ideas">See ideas</button>' : ''}${m.life ? '<button class="btn" data-action="life-other">Show another</button>' : ''}<button class="btn" data-action="move-later" data-move-id="${esc(m.id)}">Not this week</button>` };
+  }
+  const it = e.it, pay = it === debtGoal(), feeds = it.supports.map(item).filter((o) => o && isActive(o)).sort((a, b) => b.impact - a.impact)[0];
+  const side = pay ? '2 min' : goalDays !== null && goalDays <= 14 ? (goalDays >= 0 && goalDays <= 6 ? dueWord(goalDays) : fmtDue(it.targetDate)) : '';
+  return { t: pay ? payText1(goalNext(it)) : esc(it.nextAction), s: pay && goalDays !== null ? dueWord(goalDays) : `For ${esc(it.title) || 'Untitled'}`, side, soon: e.soon,
+    body: `${pay ? `${goalDays !== null ? `<p><b>${dueWord(goalDays)}.</b></p>` : ''}${payWhy(goalNext(it))}` : it.why ? `<p>${esc(cut(it.why, 220))}</p>` : ''}<p class="td-for">${forGoal(it)}${feeds ? `, which supports <b>${esc(feeds.title) || 'Untitled'}</b>` : ''}${it.targetDate ? `. ${pay ? 'Paid off' : 'Target'}: ${fmtDate(it.targetDate)}` : ''}</p>`,
+    acts: `${pay ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : `<button class="btn btn-primary" data-action="complete-next">${I.check}Done</button>`}${skip}${it.moneyStep || it.lifeStep || autoOf(it).includes('nextAction') ? '<button class="btn btn-ghost" data-action="plan-open">See the plan</button>' : ''}` };
 }
+const todayMax = (e) => mascot('bm-max td-max', '', state.settings.onboarded ? todayClip(e) : 0);
+function todayMoveHTML(e, n, open) {
+  const p = todayParts(e), id = e.it?.id || e.id;
+  return `<article class="td-mv ${open ? 'open' : ''}" data-id="${esc(id)}" data-key="${esc(e.id)}" data-clip="${todayClip(e)}"><h3><button class="td-row" data-action="td-open" aria-expanded="${open}"><span class="td-n">${n}</span><span class="td-t"><strong>${p.t}</strong><small class="${p.soon ? 'soon' : ''}">${p.s}</small></span><em>${p.side}</em></button></h3>
+    <div class="td-more"><div>${open ? todayMax(e) : ''}<div class="td-in">${p.body}<div class="td-acts">${p.acts}</div></div></div></div></article>`;
+}
+// Opens one move and closes the others, without redrawing the page.
+function openToday(key) {
+  const was = ui.todayOpen ?? $('.td-mv.open')?.dataset.key, to = was === key ? '' : key; ui.todayOpen = to;
+  $$('.td-mv').forEach((el) => {
+    const on = el.dataset.key === to; if (on === el.classList.contains('open')) return;
+    el.classList.toggle('open', on); $('.td-row', el).setAttribute('aria-expanded', String(on)); $('.td-max', el)?.remove();
+    if (on) $('.td-more > div', el).insertAdjacentHTML('afterbegin', mascot('bm-max td-max', '', Number(el.dataset.clip)));
+  });
+}
+const WHY_ORDER = `<div class="td-why" id="td-why"><ol><li>Anything due in the next few days comes first.</li><li>Then what you picked in your weekly review, and what does the most for you: stopping a shortfall, clearing costly debt, building a cushion, then earning more.</li><li>One of the three is always for a goal you wrote yourself, when it has a next step.</li></ol></div>`;
+function northStarText(place) {
+  const s = state.settings;
+  return ui.editingNorthStar ? `<textarea id="northstar-input" rows="2" placeholder="In three years, I want to be…">${esc(s.northStar)}</textarea><div class="edit-hint">Enter to save · Esc to cancel</div>`
+    : `<h2 class="${s.northStar ? '' : 'placeholder'}" data-action="edit-northstar" title="Click to edit">${esc(s.northStar) || (place === 'today' ? 'Where do you want to be in three years? Tap to write it.' : 'Write the sentence everything on this board serves. Click to set your north star.')}</h2>`;
+}
+function todayStarHTML() {
+  const goal = debtGoal(), dated = activeItems().filter((it) => it.targetDate && daysUntil(it.targetDate) >= 0 && it.title.trim()).sort((a, b) => (b === goal) - (a === goal) || b.impact - a.impact || a.targetDate.localeCompare(b.targetDate)).slice(0, 2).sort((a, b) => a.targetDate.localeCompare(b.targetDate));
+  const month = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+  return `<aside class="td-star northstar"><div class="eyebrow">North star</div>${northStarText('today')}
+    <svg viewBox="0 0 280 84" aria-hidden="true"><path class="td-path" pathLength="1" d="M6 72C90 68 170 50 268 14"/><path class="td-past" d="M6 72C30 71 48 69 66 66"/><circle cx="66" cy="66" r="6"/><path class="td-goalmark" d="M268 4l2.600 7.400L278 14l-7.400 2.600L268 24l-2.600-7.400L258 14l7.400-2.600z"/></svg>
+    ${dated.length ? `<dl>${dated.map((it) => `<div><dt>${esc(cut(it.title, 44))}</dt><dd>${month(it.targetDate)}</dd></div>`).join('')}</dl>` : ''}
+    ${activeItems().length ? '<button class="link-btn" data-action="goto-path">See the whole path</button>' : ''}</aside>`;
+}
+function todayHTML() {
+  const plan = ui.planOf && item(ui.planOf); if (plan && isActive(plan)) return planHTML(plan);
+  const done = doneToday(), more = ui.todayMore === todayStr(), left = Math.max(0, DAY_MOVES - done), list = todayList(Math.max(1, left)), show = more ? list : list.slice(0, left), rest = list.length - show.length, aside = actionQueue().filter((it) => skippedToday().includes(it.id)).length;
+  const goal = Math.min(DAY_MOVES, done + list.length), back = '<button class="btn" data-action="unskip">Bring them back</button>';
+  if (!show.length && !done) {
+    if (aside || skippedToday().length) return `<section class="bms td-list" aria-label="Today's moves"><article class="td-end"><div><h2>That is enough for today.</h2><p>What you set aside comes back tomorrow.</p><div class="td-acts">${back}</div></div></article></section>`;
+    const pick = sortItems(activeItems())[0];
+    return `<section class="bms td-list" aria-label="Today's moves"><article class="td-end"><div><h2>${pick ? 'Nothing has a next step yet.' : 'Nothing is in play right now.'}</h2><p>${pick ? `Give ${esc(pick.title || 'your first item')} one concrete step and it will sit here.` : 'Add a goal and give it one concrete step.'}</p>
+      <div class="td-acts">${pick ? `<button class="btn btn-primary" data-action="set-next" data-id="${pick.id}">Set a next step</button>` : `<button class="btn btn-primary" data-action="new">${I.plus}New</button>`}</div></div></article></section>`;
+  }
+  const key = show.some((e) => e.id === ui.todayOpen) || ui.todayOpen === '' ? ui.todayOpen : show[0]?.id, all = left === 0 || !list.length, count = ['', 'One move', 'Two moves', 'Three moves'][goal];
+  const head = all ? `<b>${done >= DAY_MOVES ? (done === DAY_MOVES ? 'All three done' : `${done} done today`) : `${done} done`}</b>` : done ? `<b>${done} done</b>, ${goal - done} to go` : `<b>${count} today.</b>${goal > 1 ? ' Best one first.' : ''}`;
+  const end = all && !more ? `<article class="td-end has-max">${mascot('bm-max td-max', '', 1)}<div><h2>That’s today handled.</h2><p>${calm() ? 'Good to have you back. ' : ''}The rest of the day is yours. New moves tomorrow.</p>${rest > 0 ? '<div class="td-acts"><button class="btn" data-action="td-more">I want one more</button></div>' : aside ? `<div class="td-acts">${back}</div>` : ''}</div></article>` : '';
+  const est = show.some((e) => e.kind === 'move' && e.m.kind !== 'Life') && moneyReady();
+  return `<section class="bms td-list" aria-label="Today's moves"><div class="td-head"><p role="status">${head}</p><span class="td-pips" aria-hidden="true">${Array.from({ length: Math.max(1, goal) }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</span></div>
+    ${end}${show.map((e, i) => todayMoveHTML(e, done + i + 1, e.id === key)).join('')}
+    ${end ? '' : `<div class="td-links">${rest > 0 ? `<button class="link-btn" data-action="td-more">See ${rest} more</button>` : more && list.length > left && left > 0 ? '<button class="link-btn" data-action="td-less">Show fewer</button>' : ''}<button class="link-btn" data-action="td-why" aria-expanded="${!!ui.todayWhy}" aria-controls="td-why">Why this order?</button></div>${ui.todayWhy ? WHY_ORDER : ''}`}
+    ${est && !end ? '<p class="bms-note">Money figures are estimates from what you typed, not promises. <button class="link-btn" data-action="money-numbers">Change my numbers</button></p>' : ''}</section>`;
+}
+// Everything on Today that you only look at lives on Plan, under the board.
+function planMoreHTML() {
+  const s = state.settings, act = activeItems(), focus = s.focusIds.map(item).filter(Boolean).filter(isActive), inFocus = new Set(focus.map((i) => i.id));
+  const inMotion = sortItems(act.filter((it) => it.stage === 'building')), committed = sortItems(act.filter((it) => it.stage === 'committed')), stale = calm() ? [] : sortItems(act.filter(isStale));
+  const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45 && !(calm() && daysUntil(it.targetDate) < 0)).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
+  const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it), also = [...focus, ...inMotion.filter((it) => !inFocus.has(it.id))], hasCover = covers.has(NORTHSTAR_COVER), someday = act.filter((it) => !placeInTime(it)).length;
+  const section = (title, hint, body, extra = '') => `<section><div class="section-head"><h3>${title}</h3>${hint ? `<span class="hint">${hint}</span>` : ''}<span class="grow"></span>${extra}</div>${body}</section>`;
+  const rows = (list, empty, opts) => `<div class="rows">${list.length ? list.map((it) => rowHTML(it, opts)).join('') : `<div class="row-empty">${empty}</div>`}</div>`;
+  const more = [
+    committed.length ? section('Committed, not started', '', rows(committed, '', {})) : '',
+    stale.length ? section('Needs a look', `quiet for ${STALE_DAYS}+ days`, rows(stale, '', { next: false, sideFn: (it) => `quiet ${relTime(it.updatedAt)}` })) : '',
+    momentum.length ? section('Recent momentum', '', `<div class="momentum">${momentum.map(({ a, it }) => `<div class="momentum-item" style="--c:${domainOf(it).color}"><time>${relTime(a.ts)}</time><span class="dot"></span><span>${esc(activityText(a, it))}</span></div>`).join('')}</div>`) : '',
+  ].join('');
+  return `<div class="focus-page plan-more" id="plan-more">
+    <div class="northstar ${hasCover ? 'has-cover' : ''}" data-cover-drop="${NORTHSTAR_COVER}">
+      ${hasCover ? `<img class="northstar-bg" src="${covers.get(NORTHSTAR_COVER)}" alt=""><div class="northstar-shade"></div>` : ''}
+      <div class="northstar-tools">
+        <button class="btn btn-sm btn-ghost" data-action="pick-cover" data-cover="${NORTHSTAR_COVER}" title="Set a backdrop image">${I.image}${hasCover ? 'Change' : 'Image'}</button>
+        ${hasCover ? `<button class="btn btn-sm btn-ghost" data-action="remove-cover" data-cover="${NORTHSTAR_COVER}" title="Remove the backdrop">${I.x}</button>` : ''}
+      </div>
+      <div class="northstar-text"><div class="eyebrow">North star</div>${northStarText('plan')}</div>
+      ${trajectoryHTML()}
+    </div>
+    <div class="focus">
+      <div class="focus-main">
+        ${insightsHTML()}
+        ${section(focus.length ? 'This week' : 'In motion', '', rows(also, 'Pick up to three items in your weekly review and they will sit here.', {}), `<button class="btn btn-sm btn-ghost" data-action="review">${I.review}${s.lastReviewAt ? 'Review' : 'Start a review'}</button>`)}
+        ${more ? `<details class="fold focus-more" id="focus-more" ${ui.focusMore ? 'open' : ''}><summary>More: committed, quiet and recent</summary><div class="focus-more-body">${more}</div></details>` : ''}
+      </div>
+      <div class="focus-side">
+        ${checklistHTML()}
+        ${upcoming.length ? section('Coming up', 'next 45 days', rows(upcoming, '', { next: false, sub: '' })) : ''}
+        ${section('Domains', someday ? `${someday} under Someday` : '', `<div class="domain-list">${areas().map((d) => {
+          const all = act.filter((it) => it.domain === d.id), moving = all.filter((it) => it.stage === 'building').length;
+          return `<button data-action="goto-domain" data-domain="${d.id}" style="--c:${d.color}"><span class="dot"></span><span class="grow">${d.name}</span><span class="n">${all.length} in play${moving ? `, ${moving} moving` : ''}</span></button>`; }).join('')}</div>`)}
+      </div>
+    </div></div>`;
+}
+function gotoPath() { if (ui.view !== 'board') switchView('board'); $('#plan-more')?.scrollIntoView({ block: 'start', behavior: calmNow() ? 'auto' : 'smooth' }); }
 
 function renderFocus() {
-  const s = state.settings;
-  const act = activeItems();
-  const inMotion = sortItems(act.filter((it) => it.stage === 'building'));
-  const committed = sortItems(act.filter((it) => it.stage === 'committed'));
-  const focus = s.focusIds.map(item).filter(Boolean).filter(isActive);
-  const focusSet = new Set(focus.map((i) => i.id));
-  const stale = calm() ? [] : sortItems(act.filter(isStale));
-  const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45 && !(calm() && daysUntil(it.targetDate) < 0)).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
-  const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it);
-
   if (!state.items.length && !moneyReady() && !lifeNow().pick) return emptyState('Start with one question', 'Answer it and this page shows your first move.', 'start');
   if (ui.query.trim()) {
     const hits = sortItems(state.items.filter((it) => matches(it, ui.query)));
@@ -2028,57 +2132,13 @@ function renderFocus() {
 
   if (ui.back && !ui.back.done) return `<div class="focus-page">${backHTML()}</div>`;
 
-  const northStar = ui.editingNorthStar
-    ? `<textarea id="northstar-input" rows="2" placeholder="In three years, I want to be…">${esc(s.northStar)}</textarea><div class="edit-hint">Enter to save · Esc to cancel</div>`
-    : `<h2 class="${s.northStar ? '' : 'placeholder'}" data-action="edit-northstar" title="Click to edit">${esc(s.northStar) || 'Write the sentence everything on this board serves. Click to set your north star.'}</h2>`;
-
-  const queue = actionQueue();
-  const skips = skippedToday();
-  const one = queue.find((it) => !skips.includes(it.id)), pair = pairFor(one, queue);
-  const section = (title, hint, body, extra = '') => `<section><div class="section-head"><h3>${title}</h3>${hint ? `<span class="hint">${hint}</span>` : ''}<span class="grow"></span>${extra}</div>${body}</section>`;
-  const rows = (list, empty, opts) => `<div class="rows">${list.length ? list.map((it) => rowHTML(it, opts)).join('') : `<div class="row-empty">${empty}</div>`}</div>`;
-  const also = [...focus, ...inMotion.filter((it) => !focusSet.has(it.id))].filter((it) => it !== one && it !== pair);
-  const moves = bestMovesHTML(queue.length > 0);
-  const hasCover = covers.has(NORTHSTAR_COVER);
-  const someday = act.filter((it) => !placeInTime(it)).length;
-  const more = [
-    committed.length ? section('Committed, not started', '', rows(committed, '', {})) : '',
-    stale.length ? section('Needs a look', `quiet for ${STALE_DAYS}+ days`, rows(stale, '', { next: false, sideFn: (it) => `quiet ${relTime(it.updatedAt)}` })) : '',
-    momentum.length ? section('Recent momentum', '', `<div class="momentum">${momentum.map(({ a, it }) => `<div class="momentum-item" style="--c:${domainOf(it).color}"><time>${relTime(a.ts)}</time><span class="dot"></span><span>${esc(activityText(a, it))}</span></div>`).join('')}</div>`) : '',
-  ].join('');
-
-  return samplesNotice() + `<div id="backup-notice">${backupNoticeHTML()}</div>${remindNoticeHTML()}<div class="focus-page">
+  // An empty account on a new device is said first. Every other notice waits under the list.
+  const notice = `<div id="backup-notice">${backupNoticeHTML()}</div>`, first = !!noBoardYet();
+  return samplesNotice() + `${first ? notice : ''}<div class="focus-page">
     ${backHTML()}
     ${quoteHTML()}
-    ${queue.length && !(ui.planOf && item(ui.planOf)) ? `${oneThingHTML(one, queue)}${pair ? pairHTML(pair) : ''}${slipHTML()}` : slipHTML()}
-    ${moves}
-    <div class="northstar ${hasCover ? 'has-cover' : ''}" data-cover-drop="${NORTHSTAR_COVER}">
-      ${hasCover ? `<img class="northstar-bg" src="${covers.get(NORTHSTAR_COVER)}" alt=""><div class="northstar-shade"></div>` : ''}
-      <div class="northstar-tools">
-        <button class="btn btn-sm btn-ghost" data-action="pick-cover" data-cover="${NORTHSTAR_COVER}" title="Set a backdrop image">${I.image}${hasCover ? 'Change' : 'Image'}</button>
-        ${hasCover ? `<button class="btn btn-sm btn-ghost" data-action="remove-cover" data-cover="${NORTHSTAR_COVER}" title="Remove the backdrop">${I.x}</button>` : ''}
-      </div>
-      <div class="northstar-text"><div class="eyebrow">North star</div>${northStar}</div>
-      ${trajectoryHTML()}
-    </div>
-    <div class="focus">
-      <div class="focus-main">
-        ${queue.length || moves ? '' : oneThingHTML(one, queue)}
-        ${section(focus.length ? 'Also this week' : 'Also in motion', '', rows(also, focus.length || one ? 'Nothing else this week.' : 'Pick up to three items in your weekly review and they will sit here.', {}), `<button class="btn btn-sm btn-ghost" data-action="review">${I.review}${s.lastReviewAt ? 'Review' : 'Start a review'}</button>`)}
-        ${insightsHTML()}
-        ${more ? `<details class="fold focus-more" id="focus-more" ${ui.focusMore ? 'open' : ''}><summary>More: committed, quiet and recent</summary><div class="focus-more-body">${more}</div></details>` : ''}
-      </div>
-      <div class="focus-side">
-        ${checklistHTML()}
-        ${moveGlanceHTML()}
-        ${moneyGlanceHTML()}
-        ${payAskHTML()}
-        ${upcoming.length ? section('Coming up', 'next 45 days', rows(upcoming, '', { next: false, sub: '' })) : ''}
-        ${section('Domains', someday ? `${someday} under Someday` : '', `<div class="domain-list">${areas().map((d) => {
-          const all = act.filter((it) => it.domain === d.id), moving = all.filter((it) => it.stage === 'building').length;
-          return `<button data-action="goto-domain" data-domain="${d.id}" style="--c:${d.color}"><span class="dot"></span><span class="grow">${d.name}</span><span class="n">${all.length} in play${moving ? `, ${moving} moving` : ''}</span></button>`; }).join('')}</div>`)}
-      </div>
-    </div>
+    <div class="td">${todayHTML()}${todayStarHTML()}</div>
+    ${ui.planOf && item(ui.planOf) ? '' : slipHTML()}${first ? '' : notice}${remindNoticeHTML()}
   </div>`;
 }
 function activityText(a, it) {
@@ -3298,10 +3358,10 @@ function logDebtPay(d, amount, { back = false, at = '', late = false, extra = fa
   if (at && at.slice(0, 7) < thisMonth()) ui.debtPay = { late: at.slice(0, 7) };
   const old = Number(d.balance), today = todayStr(), mark = late ? '' : at && !extra ? at : amount < Math.min(debtMin(d), old) - 0.5 ? '' : d.due ? duesIn(d.due, addDays(today, -7), addDays(today, 15)).find((x) => !debtPaid(d, x)) || '' : today;
   const track = payTrack(d, amount), before = { balance: d.balance, was: d.was, paidAt: d.paidAt || '', paidFor: d.paidFor || '' }, left = Math.max(0, Math.round((old - amount) * 100) / 100);
-  let goal = null, refill = () => {}; ui.planUndo = null;
-  commit(() => { goal = goalPaid(d.id, part ? amount : 0); if (mark && !extra) d.paidFor = mark; if (!late) refill = offChecking(amount, at, still); d.balance = left; ui.debtPay = null; if (goal) goalSettle(goal.it); snapshotMoney(); debtChanged(d.id); }, { immediate: true });
+  let goal = null, refill = () => {}; ui.planUndo = null; ui.todayOpen = undefined; const payDay = money().payDay;
+  commit(() => { goal = goalPaid(d.id, part ? amount : 0); if (mark && !extra) d.paidFor = mark; if (!late) refill = offChecking(amount, at, still); d.balance = left; money().payDay = { date: today, ids: [...new Set([...(payDay?.date === today ? payDay.ids : []), d.id])] }; ui.debtPay = null; if (goal) goalSettle(goal.it); snapshotMoney(); debtChanged(d.id); }, { immediate: true });
   if (back) switchView('focus');
-  const undo = () => toast(`Logged ${fmtExact(amount)} toward ${debtName(d) === esc(d.name) ? cut(d.name, 30) : debtName(d)}`, { action: 'Undo', onAction: () => commit(() => { Object.assign(d, before); refill(); goalUndo(goal); paidQueue.delete(d.id); snapshotMoney(); }, { immediate: true }) });
+  const undo = () => toast(`Logged ${fmtExact(amount)} toward ${debtName(d) === esc(d.name) ? cut(d.name, 30) : debtName(d)}`, { action: 'Undo', onAction: () => commit(() => { Object.assign(d, before); money().payDay = payDay || null; refill(); goalUndo(goal); paidQueue.delete(d.id); snapshotMoney(); }, { immediate: true }) });
   celebrate(left ? () => (d.balance === left ? payMoment(d, amount, old, false, track) : null) : null, undo);
 }
 function debtRowsHTML() {
@@ -3378,25 +3438,6 @@ function renderMoney() {
   return `<div class="focus-page money-page"><div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
     <div class="focus"><div class="focus-main">${moneyStepHTML(f)}${gapHTML(f)}${debtPlanHTML(f)}</div>
     <div class="focus-side"><section><div class="section-head"><h3>The path</h3></div><ol class="mpath">${MONEY_STEPS.map((s) => `<li class="${f.steps[s.id].done ? 'done' : s.id === f.current ? 'now' : ''}"><span class="tick">${f.steps[s.id].done ? I.check : ''}</span><div><b>${s.name}</b><small>${stepStatus(f, s.id)}</small></div></li>`).join('')}</ol></section>${moneyStatsHTML(f)}${historyHTML(f)}</div></div>${moneyFine}</div>`;
-}
-// One line for Focus, so the money step is in view without a second screen.
-function debtFocusLine() {
-  const m = money(), { plan } = debtPlans(); if (plan.never) return '';
-  const owed = m.debts.filter((d) => Number(d.balance) > 0).sort((a, b) => (m.method === 'small' ? a.balance - b.balance : (Number(b.rate) || 0) - (Number(a.rate) || 0)));
-  return `. This month: ${fmtPay(plan.debts.find((x) => x.id === owed[0].id).first)} to ${debtName(owed[0])}`;
-}
-function moneyGlanceHTML() {
-  if (!moneyReady()) return '';
-  const x = freedomNow(), f = x.f, step = byId(MONEY_STEPS, f.current), need = x.needAtEnd, reach = Math.min(1, need > 0 ? x.streamsReach / need : 0), nowPart = Math.min(reach, need > 0 ? f.earned / need : 0);
-  const top = x.free ? moversOf(x).find((q) => q.effect) : null, w = (n) => `${(n * 100).toFixed(1)}%`;
-  const sub = x.free === 0 ? 'Your income streams cover what you need.' : x.free !== Infinity ? `On proof so far.${x.hope.free < x.free ? ` ${x.hope.free ? dayLabel(x.hope.free) : 'Now'} if every plan lands.` : ''}`
-    : `Proof so far covers ${Math.floor(reach * 100)}% of what you need.${x.hope.free !== Infinity ? ` ${dayLabel(x.hope.free)} if every plan lands.` : ''}`;
-  return `<section><div class="section-head"><h3>Freedom Date</h3></div><button class="money-glance" data-action="goto-money">
-    <span class="g-date ${x.free === Infinity ? 'none' : ''}">${x.free === 0 ? 'You are free' : x.free === Infinity ? 'Not proven yet' : dayLabel(x.free)}</span>
-    <span class="g-sub">${sub}</span>
-    <span class="cover thin" title="Earning now ${fmtMoney(f.earned)}, proven plans reach ${fmtMoney(x.streamsReach)}, needed ${fmtMoney(need)} a month">${nowPart > 0 ? `<i class="earn" style="width:${w(nowPart)}"></i>` : ''}${reach - nowPart > 0.004 ? `<i class="soon" style="width:${w(reach - nowPart)}"></i>` : ''}</span>
-    ${top ? `<span class="g-move"><b>${top.effect.text}</b>: ${top.next.toLowerCase()} for ${esc(cut(top.it.title || 'your stream', 34))}</span>` : ''}
-    <span class="g-step">${step ? `Money step: ${step.name.toLowerCase()}` : 'Every step is done'}${f.current === 'debt' ? debtFocusLine() : ''}</span></button></section>`;
 }
 function moneyReviewHTML() {
   if (!moneyReady()) return '';
@@ -3718,7 +3759,7 @@ function setField(it, field, value) {
 }
 function completeNext(it) {
   if (it === debtGoal()) return goalPay();
-  ui.planUndo = null;
+  ui.planUndo = null; ui.todayOpen = undefined;
   if (!it.nextAction) return;
   const text = it.nextAction, was = JSON.stringify(it), from = stepCount(it);
   let act = null;
@@ -3864,7 +3905,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.spark, t: 'See my skill gaps', run: openGaps },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Today' : 'Hide the quotes on Today', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
-    { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (switchView('focus'), askClaude()) : openProfile()) },
+    { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (gotoPath(), askClaude()) : openProfile()) },
     { group: 'Actions', icon: I.sparkle, t: drawable() ? 'Draw this week\'s move' : 'See this week\'s move', run: gotoMoves },
     { group: 'Actions', icon: I.money, t: 'Log income or a cost', run: () => openLog() },
     { group: 'Actions', icon: I.money, t: 'Log a debt payment', run: () => openDebtPay() },
@@ -4215,8 +4256,8 @@ function nowSetupHTML(s) {
     <p class="lg-err" id="nw-err" role="alert"></p><p class="nw-note">This stays on your device. No account number and no bank login.</p></div>${pageMax('money')}</section>`;
 }
 function moneyNowHTML() {
-  const s = nowFacts(); if (s.state !== 'ok' || ui.nowEdit) return `<div class="nw">${nowSetupHTML(s)}</div>`;
-  return `<div class="nw">${nowTop(s)}<div id="nw-rest" class="nw">${nowRestHTML(s)}</div></div>`;
+  const s = nowFacts(); if (s.state !== 'ok' || ui.nowEdit) return `<div class="nw">${nowSetupHTML(s)}${payAskHTML()}</div>`;
+  return `<div class="nw">${nowTop(s)}<div id="nw-rest" class="nw">${nowRestHTML(s)}</div>${payAskHTML()}</div>`;
 }
 // Typing a balance updates everything around the field, never the field.
 function refreshNow() {
@@ -5415,10 +5456,6 @@ function movesHTML() {
     ${log.length ? `<div class="mv-log"><span>${plural(log.length, 'move')} done</span><ul>${log.slice(0, 4).map((x) => `<li style="--k:${(MOVE_KINDS[x.kind] || MOVE_KINDS.board)[1]}"><i></i><span>${esc(x.title)}</span><time>${fmtDate(x.at)}</time></li>`).join('')}</ul></div>` : ''}</div></div>`;
 }
 // On Focus, only while a move is taken on and not finished.
-function moveGlanceHTML() {
-  const c = state.moves.card; if (c?.status !== 'taken') return '';
-  return `<section><div class="section-head"><h3>${c.week < weekOf() ? 'Your open move' : 'This week\'s move'}</h3></div><div class="mv-glance" style="--k:${(MOVE_KINDS[c.kind] || MOVE_KINDS.board)[1]}"><button class="mv-text" data-action="goto-moves"><b><i></i>${esc(c.title)}</b><span>${esc(c.why)}</span></button><button class="btn btn-sm" data-action="move-done">${I.check}Done</button></div></section>`;
-}
 // Only the card is redrawn, so the board above keeps moving.
 function changeMove(fn, anim = '') {
   fn(); save(); ui.moveAnim = anim; const box = $('#moves');
@@ -5648,7 +5685,7 @@ document.addEventListener('click', (e) => {
       case 'hide-quotes': e.stopPropagation(); return commit(() => { state.settings.quotesHidden = true; });
       case 'show-quotes': return commit(() => { state.settings.quotesHidden = false; });
       case 'ask-ai': return askClaude();
-      case 'ask-ai-from-modal': closeModal(); switchView('focus'); return askClaude();
+      case 'ask-ai-from-modal': closeModal(); gotoPath(); return askClaude();
       case 'forget-key': commit(() => { state.settings.ai.key = ''; }, { immediate: true, render: false }); return openProfile();
       case 'clear-ai': return commit(() => { state.ai = null; });
       case 'dismiss-ai': { const sg = state.ai?.suggestions.find((x) => x.id === actEl.dataset.sid); if (sg) commit(() => { sg.dismissed = true; }); return; }
@@ -5773,7 +5810,13 @@ document.addEventListener('click', (e) => {
       }
       case 'take-money': { if (!sel) return; const ready = moneyReady(), before = ready ? freedomNow() : null; commit(() => { sel.earnsGoal = Number(actEl.dataset.amount); fillItem(sel); touch(sel); if (ready) snapshotMoney(false); }); const moved = ready ? movedText(before, freedomNow()) : ''; if (moved) toast(moved); return; }
       case 'complete-next': { e.stopPropagation(); const row = t.closest('[data-id]'); const it = row ? item(row.dataset.id) : sel; if (it) completeNext(it); return; }
-      case 'not-today': { const id = actEl.closest('[data-id]').dataset.id; return commit(() => { state.settings.skips = { date: todayStr(), ids: [...skippedToday(), id] }; }); }
+      case 'not-today': { const id = actEl.closest('[data-id]').dataset.id, was = state.settings.skips; ui.todayOpen = undefined; commit(() => { state.settings.skips = { date: todayStr(), ids: [...skippedToday(), id] }; }); return toast('Moved to tomorrow.', { action: 'Undo', onAction: () => commit(() => { state.settings.skips = was; }) }); }
+      case 'td-open': return openToday(actEl.closest('.td-mv').dataset.key);
+      case 'td-more': ui.todayMore = todayStr(); renderView(); return $('.td-mv .td-row')?.focus({ preventScroll: true });
+      case 'td-less': ui.todayMore = ''; renderView(); return $('[data-action="td-more"]')?.focus({ preventScroll: true });
+      case 'td-why': ui.todayWhy = !ui.todayWhy; renderView(); return $('[data-action="td-why"]')?.focus({ preventScroll: true });
+      case 'goto-path': return gotoPath();
+      case 'due-pay': { const d = byId(money().debts, actEl.dataset.debt); return d && openDebtPay(d.id, wholeUp(Math.min(debtMin(d), Number(d.balance))), true); }
       case 'unskip': return commit(() => { state.settings.skips = { date: '', ids: [] }; });
       case 'set-next': openItem(actEl.dataset.id); $('#f-next')?.focus(); return;
       case 'delete': if (sel) deleteItem(sel); return;
