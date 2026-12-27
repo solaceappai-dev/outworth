@@ -113,6 +113,7 @@ const I = {
   spark:   '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>',
   flag:    '<svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>',
   bulb:    '<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
+  cloud:   '<svg viewBox="0 0 24 24"><path d="M7 18.500a4.500 4.500 0 0 1-.6-8.960 6 6 0 0 1 11.500 1.200A3.900 3.900 0 0 1 17.500 18.500z"/></svg>',
   user:    '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>',
   sparkle: '<svg viewBox="0 0 24 24"><path d="M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
   image:   '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-4.5-4.5-6 6-2-2-4.5 4.5"/></svg>',
@@ -607,7 +608,7 @@ function save(immediate = false) {
     try {
       const took = catchUp(), text = savedText();
       if (text !== synced.base || onDisk() === null) { const line = synced.line, out = `${text.slice(0, -1)},"line":${JSON.stringify(line)}}`; localStorage.setItem(STORAGE_KEY, out); inStep(out, text, line); }
-      saveState = 'saved'; backupSoon();
+      saveState = 'saved'; backupSoon(); syncSoon();
       if (took) showCaughtUp();
     } catch (e) {
       saveState = 'error';
@@ -636,7 +637,7 @@ window.addEventListener('storage', (e) => { if (e.key === STORAGE_KEY && e.newVa
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { lookAgain(); const was = calm(), had = ui.back, came = checkAway(); dayTurn(); if (came && !ui.modal) { ui.view = 'focus'; ui.selectedId = null; } if ((came || had !== ui.back || was !== calm()) && !typingNow() && !ui.modal) render(); } });
 // A moment later, so the click that ended the typing still lands on what was there.
 document.addEventListener('focusout', () => setTimeout(() => { if (catchUpDue) showCaughtUp(); }, 500));
-function saveLabel() { return saveState === 'saved' ? 'Saved locally' : saveState === 'pending' ? 'Saving…' : 'Not saved'; }
+function saveLabel() { return saveState === 'saved' ? (!session() || !cloudOn() ? 'Saved locally' : cloud.state === 'ok' ? 'Saved' : cloud.state === 'sync' ? 'Saving…' : 'Saved on this device') : saveState === 'pending' ? 'Saving…' : 'Not saved'; }
 
 const ui = {
   view: 'focus', moneyTab: 'now', logStream: '', logMonth: '', logDraft: null, quick: null, wi: null, selectedId: null, query: '', groupBy: 'domain',
@@ -734,7 +735,7 @@ function countUp(root) {
 }
 
 function renderRail() {
-  const due = reviewDue(), needs = ['paused', 'error'].includes(railBackup());
+  const due = reviewDue(), needs = ['paused', 'error'].includes(railBackup()), stuck = cloudOn() && cloudStuck();
   $('#rail').innerHTML = `
     <div class="brand">
       ${LOGO_MARK}
@@ -750,9 +751,10 @@ function renderRail() {
     </div>
     <div class="rail-spacer"></div>
     <div class="rail-foot">
-      <button class="nav-btn ${needs ? 'needs' : ''}" data-action="rail-more" aria-expanded="${ui.railMore}" aria-controls="rail-more" title="Profile, reminders, backups, theme and shortcuts">${I.more}<span class="nav-label">More</span></button>
+      <button class="nav-btn ${needs || stuck ? 'needs' : ''}" data-action="rail-more" aria-expanded="${ui.railMore}" aria-controls="rail-more" title="Profile, reminders, backups, theme and shortcuts">${I.more}<span class="nav-label">More</span></button>
     </div>
     <div class="rail-more" id="rail-more" ${ui.railMore ? '' : 'hidden'}>
+      ${cloudOn() ? `<button class="nav-btn ${stuck ? 'needs' : ''}" data-action="account">${I.cloud}<span>${session() ? 'Account' : 'Sign in'}</span></button>` : ''}
       <button class="nav-btn" data-action="profile">${I.user}<span>Profile &amp; Claude</span></button>
       <button class="nav-btn" data-action="remind">${I.bell}<span>Reminders</span></button>
       <button class="nav-btn ${needs ? 'needs' : ''}" data-action="data">${I.data}<span>Data &amp; backups</span></button>
@@ -1516,7 +1518,7 @@ function openProfile() {
   const f = (key, label, ph, wide) => `<div class="field ${wide ? 'wide' : ''}"><label for="p-${key}">${label}</label><input id="p-${key}" class="input" data-profile="${key}" value="${esc(p[key])}" placeholder="${ph}"></div>`;
   openModal(`<div class="modal-head"><h2>Profile &amp; Claude</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body">
-      <p class="lead">A few facts about you sharpen both the board's own insights and anything Claude suggests. Your profile stays on this device until you press Ask Claude.</p>
+      <p class="lead">A few facts about you sharpen both the board's own insights and anything Claude suggests. ${cloudOn() && session() ? 'Your profile is saved on this device and in your account, and goes to Claude only when you press Ask Claude.' : 'Your profile stays on this device until you press Ask Claude.'}</p>
       <button class="rs-open" data-action="resume">${I.spark}<span><b>Fill this in from a resume</b><small>Read on this device. You check it before anything is saved.</small></span>${I.arrow}</button>
       <div class="profile-grid">
         ${f('role', 'Current role', 'Shift supervisor, nurse, sales rep')}${f('level', 'Level, if your work has one', 'Senior, lead, grade 5')}
@@ -1752,7 +1754,7 @@ function renderLife() {
       ${last ? `<article class="bm"><div class="bm-in"><h3>Where you stand</h3><ul class="life-areas">${[...LIFE_ASK, ...LIFE_AUTO].map(area).join('')}</ul><p class="life-note">Every rated area counts the same. Money and progress come from your board.</p></div></article>` : ''}
       <article class="bm life-lesson"><div class="bm-in"><div class="bm-kind" style="--c:var(--d-life)"><span class="dot"></span>Lesson of the week: ${byId([...LIFE_ASK, ...LIFE_AUTO], les.area).area.toLowerCase()}</div><p class="bm-big">${les.text}</p><p class="life-who"><b>${les.who}</b>, ${les.from}</p><p class="life-try"><b>Try it:</b> ${les.act}</p><div class="bm-acts"><button class="btn" data-action="life-lesson">Another lesson</button></div><p class="life-note">The idea in our own words, not a quote. The people named here are not connected with Outworth.</p></div></article>
     </div>
-    <p class="life-note">Your answers stay on this device and in your backups. They are never sent to Claude.</p></div>`;
+    <p class="life-note">Your answers stay on this device${cloudOn() && session() ? ', in your account' : ''} and in your backups. They are never sent to Claude.</p></div>`;
 }
 
 /* ---------- Best moves: the app suggests, you say yes. Pure part first. ---------- */
@@ -3252,7 +3254,7 @@ async function refreshPrices() {
 const moneyFine = '<p class="money-fine">Outworth does the arithmetic on numbers you enter and shares general guidance. It is not financial, tax or legal advice. If debt feels unmanageable, a nonprofit debt adviser can help, often for free.</p>';
 function moneyStartHTML() {
   const m = money();
-  return `<div class="money-start"><h2>Where are you starting from?</h2><p>Five rough numbers are enough. Zero is a real answer. These numbers stay on this device.</p>
+  return `<div class="money-start"><h2>Where are you starting from?</h2><p>Five rough numbers are enough. Zero is a real answer. These numbers ${cloudOn() && session() ? 'are saved on this device and in your account' : 'stay on this device'}.</p>
     <div class="mgrid">
       ${moneyField('pay', m.pay, 'Take-home pay a month', 'What lands in your account. No job right now? Enter 0.')}
       ${moneyField('essentials', m.essentials, 'Essentials a month', 'Rent, food, transport, bills. Leave out debt payments.')}
@@ -3852,6 +3854,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.theme, t: `Switch to ${state.settings.theme === 'dark' ? 'light' : 'dark'} theme`, sub: 'T', run: toggleTheme },
     { group: 'Actions', icon: I.data, t: 'Export backup (JSON)', sub: 'Ctrl+S', run: exportJSON },
     { group: 'Actions', icon: I.data, t: 'Backups and earlier days', run: openData },
+    ...(cloudOn() ? [{ group: 'Actions', icon: I.cloud, t: session() ? 'My account' : 'Sign in to keep my board on every device', run: openAccount }] : []),
     { group: 'Actions', icon: I.data, t: 'Import backup', run: () => $('#import-file').click() },
     ...(hasSamples() ? [{ group: 'Actions', icon: I.x, t: 'Clear example items', run: clearSamples }] : []),
     { group: 'Actions', icon: I.help, t: 'Keyboard shortcuts', sub: '?', run: openHelp },
@@ -3937,7 +3940,7 @@ document.addEventListener('keydown', (e) => {
   if (!first) { e.preventDefault(); return; }
   if (!box.contains(a) || (e.shiftKey ? a === first || a === box : a === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
 }, true);
-function closeModal() { const was = ui.modal; const root = $('#modal'); root.hidden = true; root.innerHTML = ''; leaveModal(); ui.modal = null; ui.review = null; ui.resume = null; ui.gaps = null; if (was === 'profile') render(); setTimeout(playMoments, 400); }
+function closeModal() { const was = ui.modal; const root = $('#modal'); root.hidden = true; root.innerHTML = ''; leaveModal(); ui.modal = null; ui.review = null; ui.resume = null; ui.gaps = null; if (was === 'profile') render(); setTimeout(playMoments, 400); if (was === 'account' && !state.settings.onboarded) openWelcome(); }
 
 function openHelp() {
   ui.modal = 'help';
@@ -4447,7 +4450,7 @@ async function applyBoard(raw, keepImages) {
 // Keeps the board as it is, asks, and only then replaces it. Saying no removes the copy again.
 async function replaceBoard(raw, kind, ask, keepImages) {
   catchUp(); let kept = null; try { kept = await keepPoint(kind); } catch (e) {}
-  if (!confirm(`${ask} ${kept ? 'Your board as it is now is kept as a restore point first.' : worthKeeping() ? 'Your board as it is now could not be kept, so export a backup first if you are unsure.' : ''}`.trim())) { if (kept) await dropPoint(kept); return null; }
+  if (!confirm(`${ask} ${kept ? 'Your board as it is now is kept as a restore point first.' : worthKeeping() ? 'Your board as it is now could not be kept, so export a backup first if you are unsure.' : ''}${cloudOn() && session() ? ' Your other devices will change to match.' : ''}`.trim())) { if (kept) await dropPoint(kept); return null; }
   return applyBoard(raw, keepImages);
 }
 async function restorePoint(id) {
@@ -4470,7 +4473,7 @@ async function clearPoints() {
 const pointTime = (at) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const pointDay = (at) => { const d = daysUntil(dayISO(new Date(at))); return d === 0 ? 'Today' : d === -1 ? 'Yesterday' : new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
 const pointName = (p) => `${pointDay(p.at)}, ${pointTime(p.at)}`;
-const POINT_KINDS = { restore: 'before a restore', import: 'before an import', reset: 'before a reset', fresh: 'before the board started again' };
+const POINT_KINDS = { restore: 'before a restore', import: 'before an import', reset: 'before a reset', fresh: 'before the board started again', account: 'before you opened the one in your account', cloud: 'the online board you replaced', sync: 'before another device’s changes' };
 function backupsHTML() {
   const name = bak.handle ? `<b>${esc(bak.handle.name)}</b>` : '', when = bak.at ? `Last copy ${pointDay(bak.at).toLowerCase()}, ${pointTime(bak.at)}.` : 'No copy yet.';
   const box = (tone, text, btns) => `<div class="bk-box ${tone}"><p>${text}</p><div class="bk-btns">${btns}</div></div>`, btn = (a, l, main) => `<button class="btn ${main ? 'btn-primary' : ''}" data-action="${a}">${l}</button>`, off = btn('bak-off', 'Stop');
@@ -4506,6 +4509,11 @@ function backupNoticeHTML() {
   if (!bak.ready || !worthKeeping() || !state.settings.onboarded || bak.found) return '';
   const old = !bak.at || Date.now() - bak.at > 3 * DAY, snooze = state.settings.backupSnooze, quiet = isISO(snooze) && daysUntil(snooze) > 0;
   const line = (text, act, label, later) => `<div class="bk-notice" role="status"><span>${text}</span><button class="btn btn-sm" data-action="${act}">${label}</button>${later ? '<button class="btn btn-sm btn-ghost" data-action="bak-later">Later</button>' : ''}</div>`;
+  if (cloudOn() && session()) {
+    const t = { choose: ['You have one board here and another in your account.', 'Choose'], expired: ['You are signed out, so this board is saved only on this device.', 'Sign in'], big: ['Your board is too big to save online.', 'See why'], update: ['Outworth has a newer version. Reload to keep saving online.', 'See more'], error: ['Your latest changes are not online.', 'See why'] }[cloud.state];
+    if (t) return line(t[0], 'account', t[1]);
+    if (!canPickFolder() || !bak.db || bak.folder === 'none') return '';
+  } else if (cloudOn() && !(isISO(state.settings.accountSnooze) && daysUntil(state.settings.accountSnooze) > 0) && bak.folder !== 'error' && !(bak.folder === 'paused' && old) && (moneyReady() || state.items.filter((it) => !it.sample).length >= 3)) return `<div class="bk-notice ac-ask">${mascot('ac-ask-max', 'face')}<span><b>Take your board with you</b>Sign in and it is on your phone, your laptop and anywhere else. Free.</span><button class="btn btn-sm btn-primary" data-action="account">Keep it everywhere</button><button class="btn btn-sm btn-ghost" data-action="acct-later">Not now</button></div>`;
   if (!canPickFolder()) {
     const at = copyAt(); if (quiet || (at && (Date.now() - at < COPY_DAYS * DAY || changedAt() < at))) return '';
     return line(at ? `Your last copy is from ${new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}. Save a fresh one.` : 'Your board is saved only on this device. Save a copy in case you lose it.', 'bak-copy', 'Save a copy', true);
@@ -4523,12 +4531,241 @@ function refreshBackups() {
   const n = $('#backup-notice'), html = n ? backupNoticeHTML() : ''; if (n && n.dataset.now !== html) { n.dataset.now = html; n.innerHTML = html; }
 }
 
+/* ---------- Account: optional sign-in, and the same board on every device ---------- */
+// The board is saved on this device first, always. Signing in adds one copy online that each device keeps in step with.
+// The key here is the public one: what protects a board is the database rule that only its owner can touch it.
+const CLOUD = { url: 'https://ajmcmhngryfqusrhjxjk.supabase.co', key: 'sb_publishable_ifANW_c-eP9rbjpwGvNUfA_YSvq05Xi' };
+const SESSION_KEY = 'outworth.session', CLOUD_TEST = 'outworth.cloud.test', CLOUD_MAX = 1500000;
+// Accounts exist only at outworth.app. A local test server can point at a stand-in.
+const cloudHost = (() => {
+  let t = ''; if (['localhost', '127.0.0.1'].includes(location.hostname)) try { t = localStorage.getItem(CLOUD_TEST) || ''; } catch (e) {}
+  return t && t !== 'live' ? location.origin + t : CLOUD.key && (t === 'live' || location.origin === 'https://outworth.app') ? CLOUD.url : '';
+})();
+const cloudOn = () => !!cloudHost;
+// state: off | sync | ok | empty | offline | expired | choose | big | update | error. row: the online board while someone chooses.
+const cloud = { state: 'off', at: 0, row: null, held: '', timer: 0, busy: null, again: false, ready: false };
+const session = () => { try { const s = JSON.parse(localStorage.getItem(SESSION_KEY)); return s?.user?.id && s.refresh ? s : null; } catch (e) { return null; } };
+const cloudErr = (code, msg = '') => Object.assign(new Error(msg), { code });
+async function cloudCall(path, { method = 'GET', body, token = '', back = false } = {}) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000); let res, text;
+  try {
+    res = await fetch(cloudHost + path, { method, cache: 'no-store', signal: stop.signal, headers: { apikey: CLOUD.key || 'test', 'content-type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(back ? { Prefer: 'return=representation' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    text = await res.text();
+  } catch (e) { throw cloudErr(0); } finally { clearTimeout(t); }
+  let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { if (res.ok) throw cloudErr(0); }
+  if (!res.ok) throw cloudErr(res.status, data?.msg || data?.message || '');
+  return data;
+}
+// One tab at a time: a sign-in can be renewed only once, and two saves at once would only trip each other.
+const inTurn = (fn) => (navigator.locks ? navigator.locks.request('outworth.sync', fn) : fn());
+function keepSession(d) {
+  if (!d?.access_token || !d.refresh_token || !d.user?.id) throw cloudErr(0);
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ access: d.access_token, refresh: d.refresh_token, until: Date.now() + (Number(d.expires_in) || 3600) * 1000, user: { id: d.user.id, email: d.user.email || '' } }));
+}
+async function cloudToken(force) {
+  const s = session(); if (!s) throw cloudErr('out'); if (!force && s.until - 60000 > Date.now()) return s.access;
+  let d; try { d = await cloudCall('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: s.refresh } }); } catch (e) { throw [400, 401, 403].includes(e.code) ? cloudErr('expired') : e; }
+  if (d?.user?.id !== s.user.id) throw cloudErr('expired');
+  keepSession(d); return d.access_token;
+}
+// What this device and the online copy last agreed on. Without it nothing is ever merged: the person is asked instead.
+const getBase = () => bakTx('meta', 'readonly', (st) => st.get('cloud'));
+const setBase = (user, version, data) => bakTx('meta', 'readwrite', (st) => st.put({ user, version, data }, 'cloud'));
+const dropBase = () => bakTx('meta', 'readwrite', (st) => st.delete('cloud')).catch(() => {});
+// A board as it is stored online: no keys, no photos, and the live-price switch stays with each device.
+function cloudCopy(raw) {
+  const c = JSON.parse(JSON.stringify(migrate(JSON.parse(JSON.stringify(raw))))); c.settings.ai.key = ''; c.money.market.key = ''; c.money.market.on = false; c.settings.focusIds = c.settings.focusIds.slice(0, 3); return c;
+}
+const deviceName = () => { const u = navigator.userAgent, has = (r) => r.test(u); return `${has(/iPhone/) ? 'iPhone' : has(/iPad/) ? 'iPad' : has(/Android/) ? 'Android' : has(/Windows/) ? 'Windows' : has(/Mac/) ? 'Mac' : 'Computer'}, ${has(/Edg/) ? 'Edge' : has(/Firefox|FxiOS/) ? 'Firefox' : has(/Chrome|CriOS/) ? 'Chrome' : has(/Safari/) ? 'Safari' : 'browser'}`; };
+// Sends a board only if nobody saved since `version`. Returns the new version, or null when someone did.
+async function sendBoard(user, token, sent, version) {
+  const text = JSON.stringify(sent); if (new Blob([text]).size > CLOUD_MAX) throw cloudErr('big');
+  // A board the server refused is not sent again until something on it changes.
+  const mark = markOf(text); if (cloud.held === mark) throw cloudErr('held');
+  try {
+    const body = { data: sent, device: deviceName() };
+    const r = version === null ? await cloudCall('/rest/v1/boards?select=version', { method: 'POST', body, token, back: true }) : await cloudCall(`/rest/v1/boards?user_id=eq.${user}&version=eq.${version}&select=version`, { method: 'PATCH', body, token, back: true });
+    if (!Array.isArray(r)) throw cloudErr(0); if (!r.length) return null;
+    await setBase(user, r[0].version, sent); return r[0].version;
+  } catch (e) { if (e.code === 409) return null; if ([400, 413, 422].includes(e.code)) cloud.held = mark; throw e; }
+}
+async function syncOnce(force) {
+  const user = session()?.user.id, token = await cloudToken(force), at = `/rest/v1/boards?user_id=eq.${user}`;
+  for (let n = 0; n < 5; n++) {
+    let base = (await getBase()) || null; if (base && base.user !== user) base = null;
+    // Only a clear answer counts. Anything else is "not known", and nothing is changed.
+    const ask = async (what) => { const r = await cloudCall(`${at}&select=${what}`, { token }); if (!Array.isArray(r) || r.length > 1) throw cloudErr(0); return r[0] || null; };
+    let row = await ask(base ? 'version,updated_at' : 'data,version,device,updated_at');
+    if (row) { if (base && row.version === base.version) row.data = base.data; else if (base) row = await ask('data,version,device,updated_at'); if (!row) continue; }
+    catchUp();
+    if (!row) { if (!worthKeeping()) return 'empty'; if ((await sendBoard(user, token, cloudCopy(state), null)) === null) continue; return 'ok'; }
+    if (!isBackup(row.data)) throw cloudErr('bad');
+    if ((Number(row.data.schema) || 0) > SCHEMA) return 'update';
+    const theirs = cloudCopy(row.data);
+    // An empty board on this device is a new or cleared browser, never a wish to empty the online one.
+    if (!worthKeeping()) { await applyBoard(theirs, false); await setBase(user, row.version, theirs); if (ui.modal === 'welcome' && state.settings.onboarded) closeModal(); return 'ok'; }
+    if (!base) { if (sameAs(cloudCopy(state), theirs)) { await setBase(user, row.version, theirs); return 'ok'; } cloud.row = { ...row, data: theirs }; return 'choose'; }
+    const was = cloudCopy(base.data), join = () => cloudCopy(mergeSaved(was, cloudCopy(state), theirs));
+    let next = join();
+    if (state.items.filter((x) => !next.items.some((y) => y.id === x.id)).length >= 3) { await keepPoint('sync').catch(() => {}); catchUp(); next = join(); }
+    if (!sameAs(next, cloudCopy(state))) {
+      next.settings.ai.key = state.settings.ai.key; next.money.market.key = state.money.market.key; next.money.market.on = state.money.market.on;
+      graft(state, next); save(true); showCaughtUp();
+    }
+    const sent = cloudCopy(state);
+    if (sameAs(sent, theirs)) { if (row.version !== base.version) await setBase(user, row.version, theirs); return 'ok'; }
+    if ((await sendBoard(user, token, sent, row.version)) !== null) return 'ok';
+  }
+  throw cloudErr(0);
+}
+async function syncNow() {
+  clearTimeout(cloud.timer); cloud.timer = 0;
+  if (!cloudOn() || !cloud.ready || !session() || cloud.state === 'expired' || (cloud.state === 'choose' && ui.modal === 'account')) return;
+  if (!bak.db) return setCloud('error');
+  if (cloud.busy) { cloud.again = true; return cloud.busy; }
+  if (!['choose', 'big', 'error', 'update'].includes(cloud.state)) setCloud('sync');
+  cloud.busy = (async () => {
+    let to = 'error';
+    try { to = await inTurn(async () => { try { return await syncOnce(); } catch (e) { if (e.code !== 401) throw e; return syncOnce(true); } }); }
+    catch (e) { to = e.code === 'out' ? 'off' : e.code === 'expired' || e.code === 401 ? 'expired' : e.code === 'big' ? 'big' : e.code === 0 || e.code === 429 || e.code >= 500 ? 'offline' : 'error'; if (to === 'error' && e.code !== 'held') console.warn('Could not save online.', e); }
+    if (to === 'ok') { cloud.at = Date.now(); cloud.held = ''; } if (to !== 'choose') cloud.row = null;
+    setCloud(session() ? to : 'off');
+  })();
+  await cloud.busy; cloud.busy = null; if (cloud.again) { cloud.again = false; syncSoon(500); }
+}
+function syncSoon(ms = 2500) { if (!cloudOn() || !cloud.ready || !session()) return; clearTimeout(cloud.timer); cloud.timer = setTimeout(syncNow, ms); }
+const cloudStuck = () => ['choose', 'expired', 'big', 'update', 'error'].includes(cloud.state);
+function setCloud(to) {
+  const was = cloud.state; cloud.state = to;
+  const el = $('#save-indicator'); if (el) el.textContent = saveLabel();
+  const b = $('#rail [data-action="account"]'); if (b) { b.classList.toggle('needs', cloudStuck()); $('span', b).textContent = session() ? 'Account' : 'Sign in'; }
+  $('#rail [data-action="rail-more"]')?.classList.toggle('needs', cloudStuck() || ['paused', 'error'].includes(railBackup()));
+  refreshBackups(); if (ui.modal === 'account' && ui.acct?.step === 'home' && (was !== to || to === 'ok')) renderAccount();
+}
+async function startCloud() {
+  if (!cloudOn()) return;
+  // A board that started again from nothing must not look like someone deleted everything.
+  if (startedFresh) await dropBase();
+  cloud.ready = true; setCloud(session() ? 'sync' : 'off'); syncNow();
+  const look = () => { if (document.visibilityState === 'visible') syncSoon(300); };
+  ['focus', 'online', 'pageshow'].forEach((k) => window.addEventListener(k, look));
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? look() : cloud.timer && syncNow()));
+  setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 60000);
+  window.addEventListener('storage', (e) => { if (e.key !== SESSION_KEY) return; if (!session()) setCloud('off'); else if (!e.oldValue || cloud.state === 'expired') { cloud.state = 'sync'; syncSoon(300); } });
+}
+// Leaves the online copy alone. "clear" also removes everything from this browser, for a shared computer.
+async function signOut({ everywhere = false, clear = false } = {}) {
+  if (clear) { if (saveState === 'pending') save(true); if (cloud.busy) await cloud.busy; await syncNow(); if (!['ok', 'empty'].includes(cloud.state)) { toast('Your latest changes are not online yet, so nothing was removed. Try again when you are connected.'); return false; } }
+  await inTurn(async () => {
+    try { const token = await cloudToken(); await cloudCall(`/auth/v1/logout?scope=${everywhere ? 'global' : 'local'}`, { method: 'POST', token }); } catch (e) { if (everywhere) throw e; }
+    localStorage.removeItem(SESSION_KEY); await dropBase();
+  });
+  cloud.row = null; clearTimeout(cloud.timer); setCloud('off'); if (!clear) return true;
+  clearTimeout(bak.timer); bak.ready = false; if (bak.busy) await bak.busy;
+  await clearCovers(); for (const s of ['points', 'meta']) await bakTx(s, 'readwrite', (st) => st.clear()).catch(() => {});
+  clearTimeout(saveTimer); saveState = 'saved'; Object.keys(localStorage).filter((k) => /^(outworth|horizon)\./.test(k) && k !== CLOUD_TEST).forEach((k) => localStorage.removeItem(k));
+  location.reload(); return true;
+}
+async function deleteAccount() {
+  if (!confirm('Delete your account and the board saved online? This cannot be undone. The board on this device stays.')) return;
+  try { await inTurn(async () => { await cloudCall('/rest/v1/rpc/delete_my_account', { method: 'POST', body: {}, token: await cloudToken() }); localStorage.removeItem(SESSION_KEY); await dropBase(); }); }
+  catch (e) { return toast('Your account was not deleted. Check your connection and try again.'); }
+  setCloud('off'); closeModal(); toast('Account deleted. Your board is still on this device.');
+}
+// Someone has a board here and a different one online. The one they do not pick is kept as a restore point first.
+async function chooseBoard(which) {
+  const row = cloud.row, user = session()?.user.id; if (!row || !user) return;
+  try {
+    await inTurn(async () => {
+      const token = await cloudToken();
+      if (which === 'online') { if (!(await keepPoint('account'))) throw cloudErr('keep'); await applyBoard(row.data, false); await setBase(user, row.version, row.data); }
+      else {
+        const at = Date.now(); await bakTx('points', 'readwrite', (st) => st.put({ id: `cloud-${at}`, kind: 'cloud', at, items: row.data.items.length, images: false, data: JSON.stringify(row.data) })); await listPoints();
+        catchUp(); if ((await sendBoard(user, token, cloudCopy(state), row.version)) === null) throw cloudErr('moved');
+      }
+    });
+  } catch (e) { ui.acct.busy = false; if (e.code === 'moved') { ui.modal = null; await syncNow(); ui.modal = 'account'; } renderAccount(); return toast(e.code === 'moved' ? 'That board just changed on another device. Look again and choose.' : 'Nothing was changed. Check your connection and try again.'); }
+  cloud.row = null; cloud.at = Date.now(); setCloud('ok'); closeModal(); toast('Done. The other board is under Data & backups.', { action: 'See it', onAction: openData });
+}
+
+/* The screens */
+function openAccount() { if (!cloudOn()) return; ui.modal = 'account'; ui.acct = { step: session() && cloud.state !== 'expired' ? 'home' : 'email', email: session()?.user.email || ui.acct?.email || '', err: '', busy: false, sentAt: 0 }; renderAccount(); if (ui.acct.step === 'email') $('#acct-email')?.focus(); }
+const boardSum = (raw) => { const n = raw.items.filter((x) => !x.sample).length, d = raw.money?.debts?.length || 0, a = raw.money?.assets?.length || 0; return [n ? plural(n, 'goal') : 'No goals', d && plural(d, 'debt'), a && `${a} ${a === 1 ? 'thing' : 'things'} you own`].filter(Boolean).join(', '); };
+const cloudSays = () => ({
+  sync: ['Saving online…', ''], ok: ['Up to date', `Saved online ${cloud.at ? pointTime(cloud.at) : 'just now'}, and on this device.`], empty: ['Nothing to save yet', 'Your board goes online once it has something of yours on it.'],
+  offline: ['Waiting for a connection', 'Everything is saved on this device. It goes online by itself when you are connected.'], big: ['Too big to save online', 'Your board is over the size limit. It is still saved on this device.'],
+  update: ['Outworth has a newer version', 'Reload this page to keep saving online.'], error: ['Not saved online', bak.db ? 'It is saved on this device. We will try again when something changes.' : 'This browser is not letting the page keep what it needs. A private window often does this.'],
+}[cloud.state] || ['Checking…', '']);
+function renderAccount() {
+  const a = ui.acct, s = session(), step = a.step === 'home' && cloud.state === 'choose' ? 'choose' : a.step === 'home' && (!s || cloud.state === 'expired') ? 'email' : a.step; a.step = step === 'choose' ? 'home' : step;
+  const err = `<p class="lg-err" id="acct-err" role="alert">${esc(a.err)}</p>`, off = a.busy ? 'disabled' : ''; let title = '', body = '', foot = '';
+  if (step === 'email') {
+    title = cloud.state === 'expired' ? 'Sign in again' : 'Sign in or start an account';
+    body = `<div class="ac-hero">${mascot('ac-max', 'face')}<p class="lead">${cloud.state === 'expired' ? 'You have been signed out here. Your board is safe on this device.' : 'Your board on your phone, your laptop and anywhere else. Free, with no password to remember.'}</p></div>
+      <label class="mfield ac-field"><span>Email</span><input class="input" id="acct-email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" value="${esc(a.email)}" placeholder="you@example.com"></label>${err}
+      <p class="data-meta">Your board goes online only after you sign in, and you can delete it at any time. By continuing you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>`;
+    foot = `<button class="btn" data-action="close-modal">Not now</button><span class="grow"></span><button class="btn btn-primary" data-action="acct-send" ${off}>${a.busy ? 'Sending…' : 'Email me a code'}</button>`;
+  } else if (step === 'code') {
+    const wait = Math.max(0, Math.ceil((a.sentAt + 60000 - Date.now()) / 1000));
+    title = 'Check your email';
+    body = `<p class="lead">We sent a six-digit code to <b>${esc(a.email)}</b>. It is good for ten minutes.</p>
+      <label class="mfield ac-field"><span>Code</span><input class="input ac-code" id="acct-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="000000" ${off}></label>${err}
+      <p class="data-meta">Nothing there? Look in spam, or <button class="link-btn" data-action="acct-send" ${wait ? 'disabled' : ''}>${wait ? 'send another in a minute' : 'send another code'}</button>.</p>`;
+    foot = `<button class="btn" data-action="acct-back">Use a different email</button><span class="grow"></span><button class="btn btn-primary" data-action="acct-check" ${off}>${a.busy ? 'Signing in…' : 'Sign in'}</button>`;
+  } else if (step === 'choose') {
+    const r = cloud.row, pick = a.pick || 'online', opt = (id, name, sum, when) => `<button class="ac-opt" data-action="acct-pick" data-which="${id}" aria-pressed="${pick === id}"><b>${name}</b><span>${sum}</span><small>${when}</small></button>`;
+    title = 'You have two boards. Which one do you want?';
+    body = `<p class="lead">The other one is kept as a restore point on this device, so you can change your mind.</p><div class="ac-two">${opt('online', 'Board in your account', boardSum(r.data), `Last saved ${pointDay(Date.parse(r.updated_at)).toLowerCase()}, ${pointTime(Date.parse(r.updated_at))}${r.device ? ` on ${esc(r.device)}` : ''}`)}${opt('here', 'Board on this device', boardSum(state), changedAt() ? `Last changed ${pointDay(changedAt()).toLowerCase()}, ${pointTime(changedAt())}` : '')}</div>`;
+    foot = `<button class="btn" data-action="close-modal">Decide later</button><span class="grow"></span><button class="btn btn-primary" data-action="acct-use" ${off}>${pick === 'online' ? 'Use my account’s board' : 'Use this device’s board'}</button>`;
+  } else {
+    const [head, more] = cloudSays(), row = (t, sub, act, label, cls = '') => `<li><span><b class="${cls}">${t}</b><small>${sub}</small></span><button class="btn btn-sm ${cls ? 'btn-danger' : ''}" data-action="${act}">${label}</button></li>`;
+    title = 'Your account';
+    body = `<div class="ac-state ${cloud.state}" role="status"><i></i><p><b>${head}</b>${more ? `<span>${more}</span>` : ''}</p>${['offline', 'error'].includes(cloud.state) ? '<button class="btn btn-sm" data-action="acct-sync">Try now</button>' : ''}</div><p class="data-meta ac-who">Signed in as <b>${esc(s.user.email)}</b></p>
+      <ul class="ac-list">${row('Download a copy', 'Your whole board in one file.', 'bak-copy', 'Download')}${row('Go back to an earlier day', 'Restore points kept on this device.', 'data', 'Choose')}${row('Sign out here', 'Your board stays on this device and online.', 'acct-out', 'Sign out')}${row('Sign out and clear this browser', 'For a shared computer. Your online board stays; photos and keys kept here go.', 'acct-wipe', 'Clear')}${row('Sign out everywhere', 'Lost a phone? This signs out all your devices within an hour.', 'acct-all', 'Sign out all')}${row('Delete my account', 'Removes your account and online board for good.', 'acct-delete', 'Delete', 'red')}</ul>
+      <p class="data-meta">Online: your goals, money numbers, reviews, Life answers and profile. Never your photos, or your Claude and price keys. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="terms.html" target="_blank" rel="noopener">Terms</a></p>`;
+  }
+  openModal(`<div class="modal-head"><h2>${title}</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div><div class="modal-body acct">${body}</div>${foot ? `<div class="modal-foot">${foot}</div>` : ''}`);
+}
+const acctFail = (msg, id) => { ui.acct.busy = false; ui.acct.err = msg; if (ui.modal !== 'account') return; renderAccount(); $(id)?.focus(); };
+async function acctSend() {
+  const a = ui.acct; if (a.busy) return; if (a.step === 'email') a.email = $('#acct-email').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(a.email)) return acctFail('Enter your email address, like you@example.com.', '#acct-email');
+  a.busy = true; a.err = ''; renderAccount();
+  try { await cloudCall('/auth/v1/otp', { method: 'POST', body: { email: a.email, create_user: true } }); }
+  catch (e) { return acctFail(e.code === 429 ? 'Too many codes for now. Wait a minute, then try again.' : e.code === 0 || e.code >= 500 ? 'Could not reach Outworth. Check your connection and try again.' : 'That address did not work. Check it and try again.', a.step === 'email' ? '#acct-email' : '#acct-code'); }
+  if (ui.acct !== a || ui.modal !== 'account') return;
+  a.busy = false; a.step = 'code'; a.sentAt = Date.now(); renderAccount(); $('#acct-code')?.focus();
+  setTimeout(() => { const b = $('.acct [data-action="acct-send"]'); if (ui.acct === a && a.step === 'code' && b) { b.disabled = false; b.textContent = 'send another code'; } }, 60500);
+}
+async function acctCheck() {
+  const a = ui.acct, code = ($('#acct-code')?.value || '').replace(/\D/g, ''); if (a.busy) return;
+  if (code.length !== 6) return acctFail('Enter all six digits.', '#acct-code');
+  a.busy = true; a.err = ''; renderAccount();
+  try { const d = await cloudCall('/auth/v1/verify', { method: 'POST', body: { type: 'email', email: a.email, token: code } }); await inTurn(async () => keepSession(d)); }
+  catch (e) { return acctFail(e.code === 429 ? 'Too many tries. Wait a minute, then try again.' : e.code === 0 || e.code >= 500 ? 'Could not reach Outworth. Check your connection and try again.' : 'That code did not work. It may be mistyped, used or expired.', '#acct-code'); }
+  cloud.state = 'sync'; if (cloud.busy) await cloud.busy; await syncNow(); a.busy = false;
+  if (ui.acct !== a) return; a.step = 'home';
+  if (cloud.state === 'ok' || (cloud.state === 'empty' && ui.modal === 'account')) { if (ui.modal === 'account') closeModal(); return toast(cloud.state === 'ok' ? 'You are signed in. Your board now goes where you go.' : 'You are signed in.'); }
+  ui.modal = 'account'; renderAccount();
+}
+document.addEventListener('input', (e) => { if (e.target.id === 'acct-email' || e.target.id === 'acct-code') { ui.acct.err = ''; $('#acct-err').textContent = ''; } if (e.target.id === 'acct-email') ui.acct.email = e.target.value; if (e.target.id === 'acct-code' && e.target.value.replace(/\D/g, '').length === 6) acctCheck(); });
+document.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'acct-email') { e.preventDefault(); acctSend(); } else if (e.target.id === 'acct-code') { e.preventDefault(); acctCheck(); } });
+async function acctDo(act, el) {
+  if (act === 'acct-send') return acctSend(); if (act === 'acct-check') return acctCheck(); if (act === 'acct-sync') return syncNow(); if (act === 'acct-delete') return deleteAccount();
+  if (act === 'acct-back') { ui.acct.step = 'email'; ui.acct.err = ''; renderAccount(); return $('#acct-email').focus(); }
+  if (act === 'acct-pick') { ui.acct.pick = el.dataset.which; return renderAccount(); }
+  if (act === 'acct-use') { if (ui.acct.busy) return; ui.acct.busy = true; const w = ui.acct.pick || 'online'; renderAccount(); return chooseBoard(w); }
+  if (act === 'acct-out') { await signOut(); closeModal(); return toast('Signed out. Your board is still on this device.'); }
+  if (act === 'acct-wipe') { if (confirm('Sign out and remove your board, photos, restore points and keys from this browser? Your online board stays.')) await signOut({ clear: true }); return; }
+  if (act === 'acct-all') { try { await signOut({ everywhere: true }); } catch (e) { return toast('That did not work. Check your connection and try again.'); } closeModal(); toast('Signed out on all your devices.'); }
+}
+
 function openData() {
   ui.modal = 'data';
   let size = 0; try { size = (localStorage.getItem(STORAGE_KEY) || '').length; } catch (e) {}
   openModal(`<div class="modal-head"><h2>Data &amp; backups</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body">
-      <p class="lead">Everything lives in this browser's local storage on this device. Nothing is sent anywhere unless you press Ask Claude, refresh live prices or add a reminder to Google Calendar. Browser storage can be cleared by a cleanup tool or a profile reset, so keep copies in a folder too.</p>
+      <p class="lead">${cloudOn() && session() ? 'Your board is saved on this device and in your account. Photos and keys stay on this device.' : "Everything lives in this browser's local storage on this device. Nothing is sent anywhere unless you press Ask Claude, refresh live prices or add a reminder to Google Calendar."} Browser storage can be cleared by a cleanup tool or a profile reset, so keep copies in a folder too.</p>
       <div id="backups">${backupsHTML()}</div>
       <div class="data-grid">
         <button class="data-card" data-action="export"><b>Export backup</b><span>Download a JSON file of every item, review, note and money number. Keep it somewhere private.</span></button>
@@ -4582,12 +4819,12 @@ function renderWelcome() {
     title = 'What needs to change first?';
     body = `${mascot('mascot-hero qs-max', '', 1)}<p class="mascot-line">I’m <em>Max Worth.</em> Pick one and I’ll find your first move.</p><p class="lead">It takes about a minute. The other two can wait.</p>
       <div class="qs-picks">${QS_PATHS.map((p) => `<button class="qs-pick" data-action="qs-path" data-path="${p.id}">${I[p.icon] || I.spark}<b>${p.name}</b><span>${p.sub}</span></button>`).join('')}</div>
-      <p class="data-meta">Everything stays on this device. No account needed. <button class="link-btn" data-action="import">Restore a backup</button></p>`;
+      <p class="data-meta">Everything stays on this device. No account needed. ${cloudOn() && !session() ? '<button class="link-btn" data-action="account">Already have one? Sign in</button> or <button class="link-btn" data-action="import">restore a backup</button>' : '<button class="link-btn" data-action="import">Restore a backup</button>'}</p>`;
     foot = own ? '' : `<button class="btn btn-ghost" data-action="welcome-blank">Start empty</button><span class="grow"></span><button class="btn" data-action="welcome-samples">See examples</button>`;
   } else if (w.step === 'open') {
     title = 'No board in this browser yet';
-    body = `<p class="lead">A board stays in the browser where you made it. If yours is somewhere else, open it there, save a backup file, then restore it here.</p>`;
-    foot = `<button class="btn" data-action="welcome-back">Start a new board</button><span class="grow"></span><button class="btn btn-primary" data-action="import">Restore a backup</button>`;
+    body = `<p class="lead">A board stays in the browser where you made it. If yours is somewhere else, ${cloudOn() && !session() ? 'sign in there and here with the same email. A backup file works too.' : 'open it there, save a backup file, then restore it here.'}</p>`;
+    foot = `<button class="btn" data-action="welcome-back">Start a new board</button><span class="grow"></span>${cloudOn() && !session() ? '<button class="btn" data-action="import">Restore a backup</button><button class="btn btn-primary" data-action="account">Sign in</button>' : '<button class="btn btn-primary" data-action="import">Restore a backup</button>'}`;
   } else if (w.step === 'money') {
     const has = money().debts.some((d) => d.id !== w.v.debtId && Number(d.balance) > 0);
     title = 'A few rough numbers';
@@ -4605,7 +4842,7 @@ function renderWelcome() {
     title = 'What would help most?';
     body = `<div class="qs-list">${QS_WORK.map((t) => `<button class="qs-row" data-action="qs-work" data-title="${t}"><b>${t}</b>${I.arrow}</button>`).join('')}</div>
       <div class="qs-job">${qsField('job', 'Or name the job you want', '', 'Nurse, electrician, team lead')}<button class="btn qs-go" data-action="qs-job">Use this</button></div><p class="lg-err" id="qs-error" role="alert"></p>
-      <p class="data-meta">Have a resume? <button class="link-btn" data-action="welcome-resume">Read it to fill in your skills</button>. It stays on this device.</p>`;
+      <p class="data-meta">Have a resume? <button class="link-btn" data-action="welcome-resume">Read it to fill in your skills</button>. The file stays on this device.</p>`;
     foot = qsBack;
   } else if (w.step === 'life') {
     title = 'How was this week?';
@@ -4774,8 +5011,9 @@ async function importJSON(file) {
 }
 async function resetAll() {
   let kept = null; try { kept = await keepPoint('reset'); } catch (e) {}
-  if (!confirm(`Clear every item, review, money number and setting? ${kept ? 'The board as it is now stays as a restore point in this browser until you delete it.' : 'This cannot be undone.'}${bak.handle ? ' Files in your backup folder stay too, and copying to it stops until you choose a folder again.' : ''}`)) { if (kept) await dropPoint(kept); return refreshBackups(); }
+  if (!confirm(`Clear every item, review, money number and setting? ${kept ? 'The board as it is now stays as a restore point in this browser until you delete it.' : 'This cannot be undone.'}${bak.handle ? ' Files in your backup folder stay too, and copying to it stops until you choose a folder again.' : ''}${cloudOn() && session() ? ' You are signed out here, and the board in your account stays as it is.' : ''}`)) { if (kept) await dropPoint(kept); return refreshBackups(); }
   if (bak.busy) await bak.busy;
+  if (session()) await signOut();
   await unlinkFolder();
   catchUp(); const theme = state.settings.theme;
   state = defaultState(); state.settings.theme = theme; ui.selectedId = null; ui.logDraft = ui.quick = ui.wi = null; ui.filters = { stage: 'all', horizon: 'all', domain: 'all' };
@@ -5353,6 +5591,7 @@ document.addEventListener('click', (e) => {
       case 'review': return openReview();
       case 'theme': return toggleTheme();
       case 'data': return openData();
+      case 'account': closeMore(); return openAccount();
       case 'help': return openHelp();
       case 'remind': return openRemind();
       case 'remind-via': setRemind({ via: actEl.dataset.via === 'google' ? 'google' : 'file' }); save(); return renderRemind();
@@ -5491,6 +5730,8 @@ document.addEventListener('click', (e) => {
       case 'export': return exportJSON();
       case 'import': return $('#import-file').click();
       case 'reset': return resetAll();
+      case 'acct-later': commit(() => { const inDays = (n) => dayISO(new Date(Date.now() + n * DAY)), s = state.settings; s.accountSnooze = inDays(30); if (!isISO(s.backupSnooze) || daysUntil(s.backupSnooze) < 3) s.backupSnooze = inDays(3); }, { immediate: true }); return;
+      case 'acct-send': case 'acct-check': case 'acct-back': case 'acct-pick': case 'acct-use': case 'acct-sync': case 'acct-out': case 'acct-wipe': case 'acct-all': case 'acct-delete': return void acctDo(actEl.dataset.action, actEl);
       case 'edit-northstar': ui.editingNorthStar = true; renderView(); const ta = $('#northstar-input'); if (ta) { autosize(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } return;
       case 'goto-domain': ui.filters = { stage: 'all', horizon: 'all', domain: 'all' }; ui.groupBy = 'domain'; switchView('board'); return;
       case 'toast-action': { const fn = $('#toast')._onAction; $('#toast').innerHTML = ''; if (fn) fn(); return; }
@@ -5764,7 +6005,7 @@ const rescued = state.rescued; delete state.rescued;
 if (state.firstRun) { if (rescued !== 'blocked') save(true); delete state.firstRun; }
 if (rescued) setTimeout(() => toast(rescued === 'kept' ? 'Your saved board could not be opened. A copy is kept safe in this browser. Open Data & backups to go back to an earlier day.' : 'Your saved board could not be opened. Close this tab without making changes, so nothing is saved over it.', { sticky: true }), 600);
 dayTurn();
-loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'ready' : 'unavailable'; if (covers.size) render(); }).finally(startBackups);
+loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'ready' : 'unavailable'; if (covers.size) render(); }).finally(() => startBackups().then(startCloud));
 // The landing page opens the app at one of these doors. A door works once, and never reopens the quick start for someone who has a board.
 const door = location.hash.slice(1);
 if (['start', 'open', 'money', 'work', 'life'].includes(door)) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}

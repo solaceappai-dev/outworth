@@ -1,0 +1,17 @@
+:root{color-scheme:dark;--night:#030d0a;--deep:#072419;--line:#2a6350;--ivory:#f5f0e1;--soft:#cfdcd0;--mute:#9dbbab;--lime:#b8f28c;--ink:#0b2a1f;--gold:#e8b64c;--g:max(20px,5.2vw)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--night);color:var(--soft);font:400 17px/1.65 "Segoe UI Variable Text","SF Pro Text","Segoe UI",-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,p,ul{margin:0}h1,h2{font-family:"Segoe UI Variable Display","SF Pro Display","Helvetica Neue",system-ui,sans-serif;color:var(--ivory);letter-spacing:-.03em;text-wrap:balance}
+h1{font-size:clamp(52px,9vw,104px);line-height:1;font-weight:640}h2{font-size:23px;line-height:1.25;font-weight:640;letter-spacing:-.015em}
+a{color:inherit}:focus-visible{outline:3px solid #a9d0ff;outline-offset:4px;border-radius:8px}b{color:var(--ivory);font-weight:620}
+header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px var(--g)}header a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-size:15px}
+nav{display:flex;gap:22px;align-items:center}nav .go{background:var(--ivory);color:var(--ink);border-radius:22px;padding:0 20px;font-weight:620;white-space:nowrap}nav .go:hover{background:var(--lime)}
+.logo{height:24px;width:auto;display:block;color:var(--ivory)}
+main{max-width:1080px;margin:0 auto;padding:clamp(48px,9vw,110px) var(--g) 110px}
+.lead{margin-top:26px;max-width:34em;font-size:clamp(19px,2vw,23px);line-height:1.5;color:var(--ivory)}.date{margin-top:16px;color:var(--mute);font-size:15px}
+section{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:12px 40px;padding:30px 0;border-top:1px solid var(--line)}section>div{display:grid;gap:12px}
+ul{padding-left:1.15em;display:grid;gap:9px}li::marker{color:var(--lime)}
+.short{margin:52px 0 36px;padding:32px;background:var(--deep);border:0;border-radius:22px}.short h2{color:var(--lime)}.short li{color:var(--ivory)}
+mark{background:var(--gold);color:#1d1503;border-radius:5px;padding:1px 6px;font-weight:600}
+footer{border-top:1px solid var(--line);padding:40px var(--g) 50px;display:flex;gap:16px 44px;align-items:center;flex-wrap:wrap;color:var(--mute);font-size:14px}footer p{flex:1;min-width:16em}
+@media(max-width:760px){section{grid-template-columns:1fr;padding:26px 0}.short{padding:24px 22px;margin-top:38px}}
+@media print{body{background:#fff;color:#111}h1,h2,b,.lead,.short li{color:#111}header,footer{display:none}.short{background:none;border:1px solid #999}}
