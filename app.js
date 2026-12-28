@@ -808,7 +808,7 @@ function renderView() {
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
   const max = $('.page-max', el), maxOn = max && $('video', max)?.paused === false; // keep his clip going through a redraw or a tab
   const act = !fresh && ['focus', 'money'].includes(ui.view) && $('.td-mv.open .td-max', el), key = act && act.closest('.td-mv').dataset, spots = !fresh && ui.view === 'focus' ? new Map($$('.td-mv', el).map((m) => [m.dataset.key, m.getBoundingClientRect().top])) : null;
-  el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
+  el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: () => (moneyReady() && findSlim() && ui.moneyTab !== 'finds' && inGrow() ? moneySub() : '') + renderMoney(), life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
   const box = max?.dataset.max && $('.page-max', el);
   if (box && box.dataset.max === max.dataset.max) { box.replaceWith(max); if (maxOn) roll($('video', max)); }
   const same = act && $(`.td-mv.open[data-key="${CSS.escape(key.key)}"][data-clip="${key.clip}"] .td-max`, el), vid = same && $('video', act);
@@ -877,7 +877,7 @@ function renderTopbar() {
     </select></span>`;
   // Sorting tools wait until there is a list worth sorting, or one of them is on.
   const many = state.items.length > 5, showFilters = isPlan(ui.view) && (many || Object.values(f).some((x) => x !== 'all'));
-  if (ui.view === 'money' && ui.moneyTab === 'finds' && moneyReady() && findSlim()) { $('#topbar').innerHTML = findBar(); return; }
+  if (ui.view === 'money' && moneyReady() && findSlim()) { $('#topbar').innerHTML = ui.moneyTab === 'finds' ? findBar() : moneyBar(); return; }
   $('#topbar').innerHTML = `
     <div class="topbar-title"><h1>${v.name}</h1><p>${v.sub()}</p></div>
     <div class="topbar-grow"></div>
@@ -885,8 +885,7 @@ function renderTopbar() {
     ${ui.view === 'board' && (many || ui.groupBy !== 'domain') ? `<div class="segmented" role="group" aria-label="Group by">
         <button class="${ui.groupBy === 'domain' ? 'active' : ''}" data-action="group" data-group="domain">By domain</button>
         <button class="${ui.groupBy === 'stage' ? 'active' : ''}" data-action="group" data-group="stage">By stage</button></div>` : ''}
-    ${ui.view === 'money' && moneyReady() ? `<div class="segmented money-tabs" role="group" aria-label="Money">${[['now', 'Now', ui.moneyTab === 'now'], ['numbers', 'My numbers', ui.moneyTab === 'numbers'], ['grow', 'Own', inGrow()]].map(([k, l, on]) => `<button class="${on ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${on}">${l}</button>`).join('')}</div>
-      <div class="segmented money-tabs money-sub" role="group" aria-label="Own" ${inGrow() ? '' : 'hidden'}>${GROW_TABS.map(([k, l]) => `<button class="${growTab() === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${growTab() === k}">${l}</button>`).join('')}</div>` : ''}
+    ${ui.view === 'money' && moneyReady() ? moneyTabs() + moneySub() : ''}
     ${showFilters ? `<div class="filter-chips">
         ${ui.view === 'roadmap' || ui.groupBy === 'stage' ? chip('domain', f.domain, areas(), 'All domains') : ''}
         ${ui.groupBy === 'domain' && ui.view === 'board' ? chip('stage', f.stage, STAGES, 'All stages') : ''}
@@ -895,6 +894,11 @@ function renderTopbar() {
     ${['money', 'life', 'play'].includes(ui.view) ? '' : `<label class="search">${I.search}<input id="search" type="search" placeholder="Search" value="${esc(ui.query)}" aria-label="Search items"><kbd>/</kbd></label>`}
     <button class="btn btn-primary" data-action="new">${I.plus}New<kbd>N</kbd></button>`;
 }
+
+const moneyTabs = () => `<div class="segmented money-tabs" role="group" aria-label="Money">${[['now', 'Now', ui.moneyTab === 'now'], ['numbers', 'My numbers', ui.moneyTab === 'numbers'], ['grow', 'Own', inGrow()]].map(([k, l, on]) => `<button class="${on ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${on}">${l}</button>`).join('')}</div>`;
+const moneySub = () => `<div class="segmented money-tabs money-sub" role="group" aria-label="Own" ${inGrow() ? '' : 'hidden'}>${GROW_TABS.map(([k, l]) => `<button class="${growTab() === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${growTab() === k}">${l}</button>`).join('')}</div>`;
+// On a phone: one slim bar. The second row of tabs sits at the top of the page and scrolls away with it.
+const moneyBar = () => `<div class="fd-bar mn-bar"><h1 class="sr-only">Money</h1>${moneyTabs()}<button class="btn btn-primary" data-action="new" aria-label="New">${I.plus}</button></div>`;
 
 /* ---------- Rendering: cards ---------- */
 function cardHTML(it, opts = {}) {
@@ -3025,9 +3029,9 @@ function moneyStartsHTML(f) {
 // The list is private: it comes only to someone signed in.
 const deals = { data: null, busy: false, err: '', who: '', kind: '', ask: '', open: '', all: false, chip: '', area: '', sort: '', n: 8 };
 const findReset = () => Object.assign(deals, { ask: '', open: '', chip: '', area: '', sort: '', n: deals.all ? 20 : 8 });
-// On a phone this page swaps the menus for one slim bar, so the listings get the screen.
+// On a phone the Money pages swap their menus for one slim bar, so the page itself gets the screen.
 const slimMedia = matchMedia('(max-width: 760px)'), findSlim = () => slimMedia.matches;
-slimMedia.addEventListener('change', () => { if (ui.view === 'money' && ui.moneyTab === 'finds') render(); });
+slimMedia.addEventListener('change', () => { if (ui.view === 'money') render(); });
 const findKinds = () => (deals.data?.biz && deals.data.home && session() ? `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings']].map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === deals.kind}">${l}</button>`).join('')}</span>` : '');
 const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="goto-own" aria-label="Back to ways to own"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Best deals</h1>${findKinds()}</div>`;
 async function dealsLoad() {
