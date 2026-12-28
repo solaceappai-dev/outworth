@@ -204,7 +204,7 @@ function cleanMoney(raw) {
   m.payDay = isISO(m.payDay?.date) && Array.isArray(m.payDay.ids) ? { date: m.payDay.date, ids: m.payDay.ids.map(String).slice(0, 60) } : null;
   m.bills = (Array.isArray(m.bills) ? m.bills : []).filter((b) => b && typeof b === 'object').map((b) => ({ id: /^[\w-]+$/.test(b.id || '') ? b.id : uid(), name: String(b.name ?? '').slice(0, 80), amount: b.amount !== '' && b.amount !== null && Number(b.amount) >= 0 ? Number(b.amount) : '', day: Number.isInteger(b.day) && b.day >= 1 && b.day <= 31 ? b.day : '', paidFor: isISO(b.paidFor) ? b.paidFor : '' }));
   if (m.deal && typeof m.deal === 'object') m.deal = cleanDeal(m.deal); else delete m.deal;
-  if (radarPlace(m.radar?.county)) m.radar = { county: m.radar.county }; else delete m.radar;
+  delete m.radar;
   m.log = cleanLog(m.log); if (!isISO(m.askedAt)) m.askedAt = '';
   return m;
 }
@@ -239,20 +239,38 @@ function dealBusiness(d) {
   return { loan, mgr, left, bad: d.profit * 0.8 - loan - mgr, room: d.profit > 0 ? Math.max(0, Math.floor((left / d.profit) * 100)) : 0, wait, cash: (d.bprice * d.bdown) / 100 - wait, cover: loan > 0 ? (d.profit - mgr) / loan : Infinity };
 }
 /* ---------- End of deal check, pure part ---------- */
-/* ---------- Deal Radar: buildings worth aiming at. Pure part first. ---------- */
-const RADAR_IN = { ...DEAL0, kind: 'rent', tenant: 'any', insure: 0, own: 3, empty: 8, fix: 10, man: 10, start: 6000 }, RADAR_TERMS = { down: 10, rate: 7 };
-const RADAR_PLACES = [['hillsborough', 'Hillsborough', 'Tampa'], ['duval', 'Duval', 'Jacksonville'], ['st-johns', 'St. Johns', 'St. Augustine'], ['broward', 'Broward', 'Fort Lauderdale'], ['miami-dade', 'Miami-Dade', 'Miami'], ['palm-beach', 'Palm Beach', 'West Palm Beach']];
-const radarPlace = (id) => RADAR_PLACES.find(([k]) => k === id) || null;
-// The seller is paid monthly over 30 years. A bad year is three more empty months for one home and a $5,000 repair, as in Deal check.
-function radarSum(r, t = RADAR_TERMS) { const m = rentalMonth({ ...RADAR_IN, price: r.price, rent: r.rent, down: t.down, rate: t.rate }, r.units, true); return { ...m, bad: m.left * 12 - m.each * 3 - 5000 }; }
-// Months until someone could start: costly debt first, then saving, with one month of bills left untouched. Infinity when there is no pace.
-function radarWait(need, p) { if (p.clear === Infinity) return Infinity; const short = need + p.keep - p.cash, n = p.clear + (short <= 0 ? 0 : p.per > 0 ? Math.ceil(short / p.per) : Infinity); return n > 480 ? Infinity : n; }
-// Only a list that reads cleanly is ever shown.
-function cleanRadar(d) {
-  const num = (v, a, b) => Number.isFinite(v) && v >= a && v <= b; if (!d || !Array.isArray(d.rows) || !['checked', 'pay', 'hold', 'out', 'sales', 'roll', 'mult'].every((k) => num(d[k], 0, 1e7))) return null;
-  const rows = d.rows.filter((r) => Array.isArray(r) && /^[\w .-]{1,40}$/.test(r[0]) && /^\d{5}$/.test(r[1]) && num(r[2], 2, 4) && num(r[3], 1, 3) && num(r[4], 1000, 5e7) && num(r[5], 100, 1e5) && num(r[6], 0, 2100)).map(([pid, zip, units, bed, price, rent, built]) => ({ pid, zip, units, bed, price, rent, built }));
-  return { checked: d.checked, pay: d.pay, hold: d.hold, out: d.out, sales: d.sales, roll: d.roll, mult: d.mult, counts: Object.fromEntries(RADAR_PLACES.map(([k]) => [k, d.counts?.[k]]).filter(([, n]) => num(n, 0, 1e6))), rows };
+/* ---------- Deals: real listings, best first. Pure part first. ---------- */
+// Only a listing that reads cleanly is ever shown. The ranking runs on the server; here it is only checked and worded.
+function cleanDeals(rows) {
+  const n = (v, a, b) => Number.isFinite(v) && v >= a && v <= b, s = (v, m) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, m), out = { biz: null, home: null };
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!['biz', 'home'].includes(row?.kind) || !Array.isArray(row.data?.list)) continue; const biz = row.kind === 'biz';
+    const list = row.data.list.filter((d) => d && typeof d === 'object' && n(d.price, 10000, 1e7) && n(d.cash, 0, 1e7) && n(d.left, 1, 1e6) && (biz ? s(d.title, 9) && safeUrl(d.url) : s(d.addr, 9) && n(d.units, 2, 4))).slice(0, 8).map((d) => {
+      const tel = s(d.phone, 30).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), mail = s(d.email, 90), days = n(d.days, 0, 5000) ? d.days : 0, c = { id: s(d.id, 90), price: d.price, cash: d.cash, left: d.left, days, agent: s(d.agent, 60), tel: tel.length === 10 ? tel : '', mail: /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(mail) ? mail : '' };
+      return biz ? { ...c, title: s(d.title, 160), place: s(d.place, 60).replace(/,? United States$/, '') || 'Florida', role: ['absentee', 'semi_absentee'].includes(d.role) ? d.role : '', staff: n(d.staff, 1, 500) ? d.staff : 0, stated: d.stated === true, broker: s(d.broker, 60), url: safeUrl(d.url) }
+        : { ...c, title: ['', '', 'Duplex', 'Triplex', 'Fourplex'][Math.round(d.units)], units: Math.round(d.units), addr: s(d.addr, 80), city: s(d.city, 40), zip: /^\d{5}$/.test(d.zip) ? d.zip : '', built: n(d.built, 1800, 2100) ? d.built : 0, eff: n(d.eff, 1800, 2100) ? d.eff : 0, office: s(d.office, 60) };
+    });
+    if (list.length) out[row.kind] = { at: Date.parse(row.updated_at) || 0, looked: n(row.data.looked, 0, 1e6) ? row.data.looked : 0, list };
+  }
+  return out;
 }
+// What the card says about one listing: up to three tags, one line on why it is here, and the first thing to ask.
+function findSays(kind, d) {
+  if (kind === 'biz') return {
+    where: d.place, tags: ['Seller may finance', d.role === 'absentee' ? 'Runs without the owner' : d.role ? 'Owner is part-time' : '', /turn-?key/i.test(d.title) ? 'Turnkey' : d.staff ? `${d.staff} employee${d.staff > 1 ? 's' : ''}` : ''].filter(Boolean),
+    why: d.stated ? 'The listing says how much the seller wants up front. This assumes the rest is paid to them at 8% over 5 years.' : 'Our source says the seller may finance it, but not the terms. This assumes half down and the rest paid to the seller at 8% over 5 years.',
+    ask: `${d.stated ? '' : 'How much do you want down? '}${d.role ? 'Who runs it day to day, and will they stay after the sale?' : 'How many hours a week does the owner work?'}`,
+    msg: `Hi, is "${d.title}" still for sale? I would like to talk about seller financing. Could you send the last three years of tax returns and the terms the seller has in mind?`,
+    foot: "Seller's figures, not checked. Before tax and any pay for running it." };
+  const fresh = d.eff >= 1995 && d.eff - d.built >= 15;
+  return {
+    where: `${d.addr}, ${d.city}${d.zip ? ' ' + d.zip : ''}`, tags: ['For sale now', fresh ? 'Likely updated' : d.built ? `Built ${d.built}` : '', d.days >= 45 ? `${d.days} days listed` : ''].filter(Boolean),
+    why: `Rent should cover the loan, tax, insurance, repairs and a manager.${fresh ? ` It was built in ${d.built}, but the county rates it like a ${d.eff} building.` : ''}`,
+    ask: d.days >= 45 ? `It has been listed ${d.days} days. Would the seller carry the loan?` : 'Is it rented now, and for how much?',
+    msg: `Hi, is ${d.addr} in ${d.city} still for sale? Is each unit rented, and for how much? I would also like to know if the seller would consider financing it.`,
+    foot: 'An estimate: 20% down at 7%, with typical rent for the ZIP. Check the real rent and get an insurance quote first.' };
+}
+/* ---------- End of deals, pure part ---------- */
 /* ---------- Life: three taps a week. Pure part first. ---------- */
 // Six areas are asked about, three a week. Answers are 0 (poor), 1 or 2 (good). Money and progress are read from the app.
 const idea = (id, title, big, text, ...steps) => ({ id, title, big, text, steps });
@@ -771,7 +789,6 @@ function renderView() {
   if (spots?.size && !matchMedia('(prefers-reduced-motion: reduce)').matches) $$('.td-mv', el).forEach((m) => { const y = spots.get(m.dataset.key), n = m.getBoundingClientRect().top; if (y === undefined) m.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' }); else if (Math.abs(y - n) > 1) m.animate([{ transform: `translateY(${y - n}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); });
   if (fresh) el.scrollTop = 0;
   if (ui.view === 'play') playReady();
-  if ($('#rd-dots')) radarDots();
   countUp(el);
 }
 // Roll a figure from what was last shown to what it is now. The markup already holds the final value.
@@ -2892,7 +2909,7 @@ function moneyOwnHTML(f) {
   return `<div class="ow"><div class="money-top"><section class="ow-card ow-hero"><h2>Your way out</h2>${w.need > 0 ? wayMeterHTML(w, true) : '<p>Add what your essentials cost to see how much of them your own things pay for.</p><button class="btn btn-primary" data-action="money-numbers">Add my numbers</button>'}</section>${pageMax('money')}</div>
     <p class="ow-lead">Your salary and side work are the <b>fuel</b>. The way out is what you turn it into: <b>things you own that pay you</b>.</p>
     <section class="bms td-list ow-list" aria-label="Five ways to own"><div><h2 class="ow-h">Five ways to own</h2><p class="ow-sub">${WAYS.some((x) => wayLock(x, f)) ? 'The first three take time, not much money. The last two can wait, but the first step is free.' : 'The first three take time, not much money. The last two take money, so go slowly.'}</p></div>${WAYS.map((x, i) => wayRowHTML(x, i + 1, x.id === key, f)).join('')}</section>
-    <section class="ow-card ow-next"><div><h2>Deal Radar</h2><p>We check every small rental building in a Florida county and show the few worth aiming at, with the date you could be ready.</p></div><div class="td-acts"><button class="btn btn-primary" data-action="goto-radar">See my deals</button></div></section>
+    <section class="ow-card ow-next"><div><h2>Your best deals</h2><p>Real businesses and small rental buildings for sale in Florida. We look every day and keep only the best few.</p></div><div class="td-acts"><button class="btn btn-primary" data-action="goto-finds">See my deals</button></div></section>
     <section class="ow-card ow-next"><div><h2>Thinking of buying something?</h2><p>Run a rental, a Section 8 home or a business through the numbers before you get excited. No cash yet? Most people don't have it. There are ways in that need less.</p></div><div class="td-acts"><button class="btn" data-action="goto-deal">Check a deal</button><button class="btn" data-action="goto-starts">Ways in with little cash</button></div></section>
     ${wayAskHTML()}${waySortHTML()}
     <p><button class="link-btn" data-action="goto-ideas">I need cash this month instead</button></p>
@@ -2976,112 +2993,74 @@ function moneyStartsHTML(f) {
     <section class="ow-card"><h2>Walk away from these</h2><ul class="dl-no"><li><b>Saying you will live there when you will not.</b> That is fraud, even if someone tells you everyone does it.</li><li><b>Paid courses that promise deals with no money and no risk.</b> Someone always carries the risk.</li><li><b>Using credit cards for the down payment.</b> The card rate can cost more than the deal makes.</li><li><b>"Guaranteed" Section 8 rent.</b> The voucher helps with rent. It does not fill an empty home or pay for repairs.</li></ul></section>
     ${dealRulesHTML()}<p class="money-fine">Ways to think, not investment, legal or tax advice. Any of these can lose time or money.</p></div>`;
 }
-/* ---------- Deal Radar: the list and one building ---------- */
-// The list is private: on the web it comes only to someone signed in, and on this device from a file that is never put online.
-const radar = { data: {}, busy: '', err: '', who: '', raf: 0 };
-const radarHome = () => { const id = money().radar?.county; return radarPlace(id) ? id : ''; };
-const radarScript = () => new Promise((ok, no) => { if (window.OUTWORTH_RADAR) return ok(); const s = document.createElement('script'); s.src = 'radar.js'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('none')); }; document.head.append(s); });
-async function radarLoad(id) {
-  if (!id || radar.data[id] || radar.busy === id) return; radar.busy = id; radar.err = ''; let err = '';
+/* ---------- Deals: one real listing at a time ---------- */
+// The list is private: it comes only to someone signed in.
+const deals = { data: null, busy: false, err: '', who: '', kind: '', at: { biz: 0, home: 0 }, ask: false };
+async function dealsLoad() {
+  if (deals.busy) return; deals.busy = true; deals.err = ''; let err = '';
   try {
-    let raw;
-    if (cloudOn()) { if (!session()) throw cloudErr('out'); const token = await inTurn(() => cloudToken()), r = await cloudCall(`/rest/v1/radar?county=eq.${id}&select=data`, { token }); raw = Array.isArray(r) ? r[0]?.data : null; }
-    else { await radarScript(); raw = window.OUTWORTH_RADAR?.[id]; }
-    const d = cleanRadar(raw); if (!d) throw new Error('none'); radar.data[id] = d;
-  } catch (e) { err = ['out', 'expired'].includes(e.code) ? 'out' : e.code === 0 ? 'offline' : 'none'; }
-  if (radar.busy !== id) return; radar.busy = ''; radar.err = err; radar.who = session()?.refresh || '';
-  if (ui.view === 'money' && ui.moneyTab === 'radar') { ui.radarPlay = true; render(); }
+    if (!cloudOn()) throw cloudErr('web'); if (!session()) throw cloudErr('out');
+    const token = await inTurn(() => cloudToken()), d = cleanDeals(await cloudCall('/rest/v1/deals?select=kind,data,updated_at', { token })); if (!d.biz && !d.home) throw new Error('none');
+    deals.data = d; deals.at = { biz: 0, home: 0 }; if (!d[deals.kind]) deals.kind = d.biz ? 'biz' : 'home';
+  } catch (e) { err = e.code === 'web' ? 'web' : ['out', 'expired', 401].includes(e.code) ? 'out' : e.code === 0 ? 'offline' : 'none'; }
+  deals.busy = false; deals.err = err; deals.who = session()?.refresh || ''; deals.day = todayStr();
+  if (ui.view === 'money' && ui.moneyTab === 'finds') render();
 }
-function openRadar() { if (ui.modal) closeModal(); ui.moneyTab = 'radar'; ui.radarPick = ''; ui.radarMore = 0; ui.radarPlay = true; radar.err = ''; switchView('money'); $('#view').scrollTop = 0; }
-// The same plan the rest of the app uses: what clears the debt now is what saves for this later.
-function radarPace(f = facts()) {
-  if (!moneyReady()) return null; const s = planSplit(), costly = f.costlyDebt > 0, plan = costly ? clearPlan(f.costly, s.debt, money().method) : null;
-  const per = f.left <= 0 ? 0 : costly ? s.debt + s.save + f.costly.reduce((n, d) => n + debtMin(d), 0) : s.save || slideFor(f.left).start;
-  return { clear: plan ? (plan.never ? Infinity : plan.months) : 0, keep: f.essentials, cash: f.cash, per };
+function openFinds() { if (ui.modal) closeModal(); ui.moneyTab = 'finds'; deals.ask = false; deals.err = ''; if (deals.day !== todayStr()) deals.data = null; switchView('money'); $('#view').scrollTop = 0; }
+// A street photo of the building, asked for once per visit and kept only in memory. No photo, no gap: the card just has none.
+const findPics = new Map();
+async function findPic(d) {
+  findPics.set(d.id, { busy: true }); let pic = {};
+  try {
+    const token = await inTurn(() => cloudToken()), r = await fetch(cloudHost + '/functions/v1/photo', { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(25000), headers: { apikey: CLOUD.key || 'test', 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: d.id }) });
+    if (r.ok) { const b = await r.blob(), w = (r.headers.get('x-photo-date') || '').match(/^(\d{4})(?:-(\d\d))?$/); if (/^image\/(jpeg|png|webp)$/.test(b.type)) pic = { src: URL.createObjectURL(b), when: w ? (w[2] ? new Date(+w[1], +w[2] - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : w[1]) : '' }; }
+  } catch (e) { /* the card works without it */ }
+  findPics.set(d.id, pic); const e = $('#fd-pic'); if (e && e.dataset.id === d.id) e.outerHTML = findPicHTML(d);
 }
-const radarKind = (r) => ['', '', 'Duplex', 'Triplex', 'Fourplex'][r.units], radarName = (r) => `${radarKind(r)} in ${r.zip}`;
-const radarWhen = (n) => (n === null ? '' : n === Infinity ? 'No date yet' : n <= 0 ? 'Now' : monthLabel(n));
-const radarLine = (t, v, c = '') => `<div>${t}<b class="${c}">${v}</b></div>`;
-const radarBar = (need) => { const have = Math.max(0, facts().cash); return `<div class="ow-bar" role="img" aria-label="You have ${fmtMoney(have)} of ${fmtMoney(need)}"><i class="own" style="width:${Math.min(100, (have / need) * 100).toFixed(1)}%"></i></div>`; };
-const radarHow = (p) => (!p ? '' : `${p.clear ? `clears your ${cardsOnly() ? 'cards' : 'costly debt'} first, then ` : ''}saves ${fmtMoney(p.per)} a month and leaves one month of bills untouched`);
-const radarRecord = { hillsborough: (p) => `https://gis.hcpafl.org/propertysearch/#/parcel/basic/${p}`, duval: (p) => `https://paopropertysearch.coj.net/Basic/Detail.aspx?RE=${p}`, 'st-johns': (p) => `https://qpublic.schneidercorp.com/Application.aspx?AppID=960&LayerID=21179&PageTypeID=4&PageID=9059&KeyValue=${p}`, broward: (p) => `https://bcpa.net/RecInfo.asp?URL_Folio=${p}`, 'miami-dade': (p) => `https://apps.miamidadepa.gov/PropertySearch/#/?folio=${p}`, 'palm-beach': (p) => `https://pbcpao.gov/Property/Details?parcelId=${p}` };
-const radarPlacesHTML = (now, n = {}) => `<div class="rd-places" role="group" aria-label="County">${RADAR_PLACES.map(([k, name, c]) => `<button data-action="radar-place" data-id="${k}" aria-pressed="${k === now}"><b>${name}</b><small>${c}${n[k] === undefined ? '' : `, ${n[k].toLocaleString()} worth aiming at`}</small></button>`).join('')}</div>`;
-function moneyRadarHTML(f) {
-  const id = radarHome(), place = radarPlace(id), d = radar.data[id], pick = d && ui.radarPick ? d.rows.find((r) => r.pid === ui.radarPick) : null;
-  if (pick) return radarDealHTML(pick, d, place, f);
-  if (!id) return `<div class="ow">${dealBack}<section class="ow-card ow-hero rd-ask"><h2>Where should we look?</h2><p>Pick a county once. We check every small rental building in it and show you only the few that still pay after a bad year.</p>${radarPlacesHTML('')}</section></div>`;
-  if (!d) { if (radar.err === 'out' && (session()?.refresh || '') !== radar.who) radar.err = ''; // a new sign-in since
-    if (!radar.err) setTimeout(() => radarLoad(id));
-    const [h, t, b] = { out: ['Sign in to see your deals', 'The list is private, so it is only shown to people with an account. It is free.', '<button class="btn btn-primary" data-action="account">Sign in</button>'], offline: ['You are offline', 'The list needs a connection the first time you open it.', '<button class="btn btn-primary" data-action="radar-retry">Try again</button>'], none: ['No list here yet', `${place[1]} County is not ready on this copy of Outworth.`, '<button class="btn" data-action="radar-retry">Try again</button>'] }[radar.err] || ['', '', ''];
-    return `<div class="ow">${dealBack}<section class="ow-card ow-hero" aria-live="polite"><h2>${h || `Checking ${place[1]} County`}</h2><p>${t || 'One moment.'}</p>${b}</section>${radar.err ? radarPlacesHTML(id) : ''}</div>`; }
-  const p = radarPace(f), L = d.rows.map((r) => ({ r, x: radarSum(r) })).sort((a, b) => a.x.cash - b.x.cash), top = L[0], rest = L.slice(1, 7 + (ui.radarMore || 0) * 12), wait = (x) => (p ? radarWait(x.cash, p) : null);
-  const n = top ? wait(top.x) : null;
-  return `<div class="ow">${dealBack}<section class="rd-hero"><canvas id="rd-dots" role="img" aria-label="${d.checked.toLocaleString()} small buildings checked, ${d.out} left"></canvas><div class="rd-cap"><p class="rd-n"><b id="rd-num">${d.out.toLocaleString()}</b> <span id="rd-what">${RADAR_STAGES[3][0]}</span></p><p id="rd-sub">${RADAR_STAGES[3][1]}</p></div></section>
-    ${!top ? `<section class="ow-card"><h2>Nothing in ${place[1]} County passes right now</h2><p>Every small building there fails a bad year at today's prices. That is an answer too. Try another county.</p></section>` : `<section class="ow-card rd-top"><p class="rd-tags"><span>Your closest</span><span class="q">Not for sale yet</span></p><h2>${radarName(top.r)}</h2>
-      <div class="ow-big"><b>${p ? radarWhen(n) : fmtMoney(top.x.cash)}</b><span>${!p ? 'is about what it takes to start' : n === Infinity ? 'at your current pace' : n <= 0 ? 'you have the cash to start' : 'is when you could be ready for this one'}</span></div>${p ? radarBar(top.x.cash) : ''}
-      <p>${!p ? 'Add your numbers and we will show when you could be ready.' : `You have <b>${fmtMoney(f.cash)}</b>. It takes about <b>${fmtMoney(top.x.cash)}</b>. ${n === Infinity ? (f.left <= 0 ? 'First get to money left over each month.' : 'The date appears once your plan clears your debt and saves something each month.') : n > 0 ? `That date ${radarHow(p)}.` : 'That still leaves one month of bills untouched.'}`}</p>
-      <div class="dl-sum">${radarLine('Could leave you, a month', fmtMoney(top.x.left), 'up')}${radarLine('Left after a bad year', `${fmtMoney(top.x.bad)} for the year`)}</div>
-      <div class="td-acts"><button class="btn btn-primary" data-action="radar-open" data-id="${esc(top.r.pid)}">${p && n > 0 && n !== Infinity ? 'See if you can get there sooner' : 'Look closer'}</button>${p ? '' : '<button class="btn" data-action="money-numbers">Add my numbers</button>'}</div></section>
-    ${rest.length ? `<section class="rd-list" aria-label="More buildings">${rest.map(({ r, x }) => `<button data-action="radar-open" data-id="${esc(r.pid)}"><span><b>${radarName(r)}</b><small>${fmtMoney(x.cash)} to start, about ${fmtMoney(x.left)} a month left</small></span><em>${radarWhen(wait(x))}</em></button>`).join('')}</section>` : ''}${L.length > rest.length + 1 ? '<p><button class="link-btn" data-action="radar-more">Show more</button></p>' : ''}`}
-    <section class="ow-card"><p class="dl-stage">${dealStage(f)}</p><p>These owners have not said they want to sell. Prices and rents are estimates from public records.</p>${radarFineHTML(d)}</section>
-    <section><h2 class="ow-h">${place[1]} County</h2><p class="ow-sub">${d.checked.toLocaleString()} checked, ${d.out.toLocaleString()} left. Look somewhere else:</p>${radarPlacesHTML(id, d.counts)}</section>
-    <p class="money-fine">Sums to run, not investment, legal or tax advice. You could lose money on any of these.</p></div>`;
+function findPicHTML(d) {
+  const p = findPics.get(d.id); if (!p) setTimeout(() => { if (!findPics.has(d.id)) findPic(d); });
+  if (p && !p.busy && !p.src) return '';
+  return `<figure class="fd-pic" id="fd-pic" data-id="${esc(d.id)}">${p?.src ? `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${d.addr}, ${d.city}, FL ${d.zip}`)}" target="_blank" rel="noopener noreferrer"><img src="${p.src}" alt="Street view of ${esc(d.addr)}" width="640" height="427"></a><figcaption>Google Maps${p.when ? `, ${p.when}` : ''}. May show a neighbor.</figcaption>` : '<span class="fd-wait"></span><figcaption>Getting the street photo</figcaption>'}</figure>`;
 }
-const RADAR_STAGES = [['small rental buildings', 'Every one in the county with 2 to 4 homes we could price'], ['still pay at real prices', 'After every cost and a bad year'], ['hold up if rent is 15% lower', 'Most are gone by now. That is the point'], ['worth aiming at', 'Likely rented out already, with no sale since 2024']];
-const radarFineHTML = (d) => `<details class="dl-more"><summary>How we got these numbers</summary><ul class="rd-fine"><li><b>Price:</b> the county's own value times ${d.mult}, because ${d.sales} real sales since 2025 went for about that much more. Never less than the cheaper real sales nearby. It is not an asking price.</li><li><b>Rent:</b> the lower government rent figure for that ZIP code, less 15%. Bedrooms are a guess from the size of the building.</li><li><b>Costs:</b> ${RADAR_IN.own}% of the price a year for tax and insurance, ${RADAR_IN.empty}% empty, ${RADAR_IN.fix}% repairs, ${RADAR_IN.man}% for a manager. Florida insurance can be much higher, so get a quote early.</li><li><b>Terms:</b> the seller takes 10% up front and 7% interest over 30 years. A real seller may want more.</li><li><b>Records:</b> the state's ${d.roll} property roll. It changes once a year, so some may have sold since.</li><li><b>Left out:</b> homes the owner lives in, estates, charities and public bodies. We never use age, family or money trouble to pick anyone.</li></ul></details>`;
-function radarDealHTML(r, d, place, f) {
-  const t = ui.radarTerms || RADAR_TERMS, out = (k, lo, hi, step, label) => `<div class="rd-in"><label for="rd-${k}">${label}<b id="rd-v-${k}">${radarSays(k, t[k], r)}</b></label><input type="range" id="rd-${k}" data-radar="${k}" min="${lo}" max="${hi}" step="${step}" value="${t[k]}" aria-valuetext="${radarSays(k, t[k], r)}"></div>`;
-  const row = (y, s) => `<li class="${y ? 'y' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${y ? 'M5 12.5l4.5 4.5L19 7.5' : 'M7 12h10'}"/></svg><span>${s}</span></li>`, link = radarRecord[radarHome()](encodeURIComponent(r.pid));
-  return `<div class="ow rd-one"><p class="ow-back"><button class="link-btn" data-action="radar-back">Back to your deals</button></p>
-    <div class="dl-grid">${dealMax('rent')}<section class="ow-card dl-in"><p class="rd-tags"><span class="q">Not for sale yet</span>${r.built > 1800 ? `<span class="q">Built in the ${r.built}s</span>` : ''}</p><h2>${radarName(r)}</h2><div id="rd-res" aria-live="polite">${radarResHTML(r, t, f)}</div>
-      <h3>What if the seller agreed to this?</h3>${out('down', 0, 25, 1, 'Up front')}${out('rate', 3, 10, 0.25, 'Interest')}<p class="dl-small">Less up front gets you there sooner but leaves less each month. Paid to the seller over 30 years, with no lump sum due.</p></section>
-      <div class="dl-out rd-side"><section class="ow-card"><h2>Where every dollar goes</h2><div class="dl-sum" id="rd-flow">${radarFlowHTML(r, t)}</div></section>
-        <section class="ow-card"><h2>Why it made the list</h2><ul class="ow-tests">${row(1, 'Still pays after a bad year, with rent cut 15%')}${row(1, 'The owner gets mail in another ZIP code, so it is likely rented out')}${row(1, 'No sale on record since the start of 2025')}${row(0, 'Unknown: whether they owe money on it. Ask first.')}${row(0, 'Unknown: whether they would sell, or wait for their money')}${row(0, 'Unknown: its condition and real rent')}</ul>
-          <p class="dl-stage">${dealStage(f)}</p><div class="td-acts"><button class="btn btn-primary" data-action="radar-save">${I.plus}Put it on my board</button><a class="btn" href="${link}" target="_blank" rel="noopener noreferrer">County record</a></div>
-          <details class="dl-more" id="rd-write"><summary>Write to the owner</summary><p>${f.costlyDebt > 0 ? `<b>Practice for now.</b> Send it once your ${cardsOnly() ? 'cards are' : 'costly debt is'} clear. ` : ''}The county record shows the address to write to. Send it by mail, take no for an answer, and never press anyone.</p><pre class="rd-letter">${esc(radarLetter())}</pre><button class="btn" data-action="radar-copy">Copy the letter</button><p class="ow-risk"><b>Before you sign anything:</b> have a lawyer write the deal and a title company check for loans on it. If the owner still has a mortgage, their lender may be able to demand full payment when it is sold.</p></details></section></div></div>
-    <section class="ow-card">${radarFineHTML(d)}</section><p class="money-fine">Sums to run, not investment, legal or tax advice. You could lose money on this.</p></div>`;
+const findNow = () => deals.data?.[deals.kind]?.list[deals.at[deals.kind]] || null;
+function moneyFindsHTML(f) {
+  const kind = deals.kind, top = (seg = '') => `<div class="fd-top"><h2 class="ow-h">Your best deals</h2>${seg}</div>`;
+  if (deals.data && !session()) deals.data = null; // signed out since
+  if (!deals.data) {
+    if (deals.err === 'out' && (session()?.refresh || '') !== deals.who) deals.err = ''; // a new sign-in since
+    if (!deals.err) setTimeout(dealsLoad);
+    const [h, t, b] = { out: ['Sign in to see your deals', 'We search real listings for you and keep the few worth a look. It is free.', '<button class="btn btn-primary" data-action="account">Sign in</button>'], web: ['Your deals are online', 'Open Outworth on the web and sign in to see them.', '<a class="btn btn-primary" href="https://outworth.app/app.html" target="_blank" rel="noopener">Open outworth.app</a>'], offline: ['You are offline', 'Your deals will show when you are back.', '<button class="btn" data-action="finds-retry">Try again</button>'], none: ['No deals to show right now', 'We look again every day.', '<button class="btn" data-action="finds-retry">Try again</button>'] }[deals.err] || ['Getting your deals', 'One moment.', ''];
+    return `<div class="ow">${dealBack}${top()}<article class="fd-card">${dealMax('biz')}<div class="fd-in" aria-live="polite"><h3>${h}</h3><p class="fd-why">${t}</p><div class="td-acts">${b}</div></div></article></div>`;
+  }
+  const both = deals.data.biz && deals.data.home, L = deals.data[kind];
+  return `<div class="ow">${dealBack}${top(both ? `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings']].map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === kind}">${l}</button>`).join('')}</span>` : '')}
+    <article class="fd-card">${dealMax(kind === 'biz' ? 'biz' : 'rent')}<div class="fd-in" id="fd-in" aria-live="polite">${findCardHTML(f)}</div></article>
+    <p class="money-fine">${L.at ? `Updated ${new Date(L.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. ` : ''}Ideas to look into, not investment, legal or tax advice. You could lose money on any of these.</p></div>`;
 }
-const radarSays = (k, v, r) => (k === 'down' ? `${v}%, ${fmtMoney((r.price * v) / 100)}` : `${v}%`);
-function radarResHTML(r, t, f) {
-  const x = radarSum(r, t), p = radarPace(f), n = p ? radarWait(x.cash, p) : null, was = p ? radarWait(radarSum(r).cash, p) : null, df = p && n !== Infinity && was !== Infinity ? was - n : 0, need = f.essentials + f.mins;
-  const say = x.left <= 0 ? '<b>These terms do not work.</b> It would cost you money every month.' : x.bad < 0 ? `<b>Too thin.</b> One bad year would cost you ${fmtMoney(-x.bad)}.` : df > 0 ? `<b>${plural(df, 'month')} sooner,</b> and it still survives a bad year.` : df < 0 ? `<b>${plural(-df, 'month')} later,</b> but it leaves you more each month.` : '<b>It survives a bad year.</b> Move the terms to see what changes.';
-  return `<div class="ow-big"><b>${p ? radarWhen(n) : fmtMoney(x.cash)}</b><span>${!p ? 'is about what it takes to start' : n === Infinity ? 'at your current pace' : n <= 0 ? 'you have the cash to start' : 'you could be ready'}</span></div>${p ? radarBar(x.cash) : ''}<div class="dl-say">${say}</div><div class="dl-sum">${radarLine('Cash to start', fmtMoney(x.cash))}${radarLine('Left for you, a month', fmtMoney(x.left), x.left < 0 ? 'down' : 'up')}${need > 0 ? radarLine('Of your bills, paid by something you own', `${Math.max(0, Math.floor((x.left / need) * 100))}%`) : ''}</div>`;
+function findCardHTML(f = facts()) {
+  const kind = deals.kind, d = findNow(), n = deals.data[kind].list.length, x = findSays(kind, d), lock = f.costlyDebt > 0, on = state.items.find((it) => !it.archived && it.ideaId === `find:${d.id}`), biz = kind === 'biz', who = biz ? 'seller' : 'agent';
+  const photos = `https://www.google.com/search?q=${encodeURIComponent(`${d.addr} ${d.city} FL ${d.zip}`)}`, name = [d.agent, biz ? d.broker : d.office].filter(Boolean).join(', ');
+  return `${biz ? '' : findPicHTML(d)}<p class="fd-rank">${deals.at[kind] + 1} of ${n}</p><h3>${esc(cut(d.title, 70))}</h3><p class="fd-where">${esc(x.where)}</p><div class="fd-tags">${x.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
+    <p class="fd-big"><b>${fmtMoney(d.left)}</b>could be left for you each month</p><div class="fd-two"><div><b>${fmtMoney(d.cash)}</b>${biz && !d.stated ? 'cash to start, if half down' : 'cash to start'}</div><div><b>${fmtMoney(d.price)}</b>price</div></div>
+    <p class="fd-why">${esc(x.why)}${lock ? ` <b>Look now, buy later: clear your ${cardsOnly() ? 'cards' : 'costly debt'} first.</b>` : ''}</p>
+    <div class="fd-go"><button class="btn btn-primary" data-action="finds-ask" aria-expanded="${deals.ask}">Contact the ${who}</button>${n > 1 ? '<button class="btn" data-action="finds-next">Next deal</button>' : ''}</div>
+    ${deals.ask ? `<div class="fd-msg">${name ? `<p><b>${esc(name)}</b></p>` : ''}<p id="fd-text">${esc(x.msg)}</p><p><b>Ask first:</b> ${esc(x.ask)}</p>${lock ? '<p>Asking is free.</p>' : ''}
+      <div class="td-acts">${d.tel ? `<a class="btn" href="tel:+1${d.tel}">Call ${d.tel.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3')}</a>` : ''}${d.mail ? `<a class="btn" href="mailto:${esc(d.mail)}?subject=${encodeURIComponent(biz ? 'Is this still for sale?' : d.addr)}&body=${encodeURIComponent(x.msg)}">Email</a>` : ''}<a class="btn" href="${esc(biz ? d.url : photos)}" target="_blank" rel="noopener noreferrer">${biz ? 'Open the listing' : 'Find photos'}</a><button class="btn" data-action="finds-copy">Copy message</button>${on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}On your board</button>` : `<button class="btn" data-action="finds-save">${I.plus}Save</button>`}</div></div>` : ''}
+    <p class="fd-foot">${x.foot}</p>`;
 }
-function radarFlowHTML(r, t) {
-  const x = radarSum(r, t), less = (n) => (n >= 0.5 ? `−${fmtMoney(n)}` : fmtMoney(0));
-  return `${radarLine(`Rent, ${r.units} homes with about ${r.bed} bed`, fmtMoney(x.rent))}${radarLine('Paid to the seller', less(x.loan))}${radarLine('Tax and insurance', less(x.own))}${radarLine('Empty months', less(x.empty))}${radarLine('Repairs', less(x.fix))}${radarLine('Someone to manage it', less(x.man))}<div class="tot">Left each month<b class="${x.left < 0 ? 'down' : ''}">${fmtMoney(x.left)}</b></div>${radarLine('In a bad year', `${fmtMoney(x.bad)} for the year`, x.bad < 0 ? 'down' : '')}${radarLine('Price we used, not an asking price', fmtMoney(r.price))}`;
+function findDraw(focus) { const e = $('#fd-in'); if (!e) return render(); e.innerHTML = findCardHTML(); $(`[data-action="${focus}"]`)?.focus({ preventScroll: true }); }
+function findNext() {
+  const k = deals.kind; deals.at[k] = (deals.at[k] + 1) % deals.data[k].list.length; deals.ask = false; findDraw('finds-next');
+  const v = $('.fd-card video'); if (v) { v.currentTime = 0; v.play().catch(() => {}); }
+  const c = $('.fd-in'); if (c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: 'start' });
 }
-const radarLetter = () => 'Hello,\n\nMy name is [your name] and I am looking to buy a small rental building in the area. I am interested in yours at [address], if you would ever consider selling.\n\nI would like to suggest something a little different. Instead of going through a bank, I would pay you a down payment and then a set amount every month, with interest. You would get a steady check without being the landlord.\n\nIf that is worth a short talk, please write or call. If not, thank you for reading, and I will not write again.\n\n[your name]\n[your phone or email]';
-const radarNow = () => radar.data[radarHome()]?.rows.find((r) => r.pid === ui.radarPick);
-function radarSlide(el) { const r = radarNow(), k = el.dataset.radar, v = Number(el.value); if (!r || !(k in RADAR_TERMS) || !Number.isFinite(v)) return; const t = ui.radarTerms = { ...(ui.radarTerms || RADAR_TERMS), [k]: v }, s = radarSays(k, v, r); el.setAttribute('aria-valuetext', s); $(`#rd-v-${k}`).textContent = s; $('#rd-res').innerHTML = radarResHTML(r, t, facts()); $('#rd-flow').innerHTML = radarFlowHTML(r, t); }
-function radarSave() {
-  const r = radarNow(), f = facts(); if (!r) return; const x = radarSum(r, ui.radarTerms || RADAR_TERMS), title = radarName(r), lock = wayLock({ lock: 1 }, f);
-  const how = ['Open the county record and drive past it', 'Check what three similar homes nearby really rent for', 'Get an insurance quote for the address', 'Write to the owner', 'Have a lawyer and a title company look before you sign']; if (lock) how.splice(3, 0, lock === 'Once money is left over' ? 'Get to money left over each month first' : `Clear your ${cardsOnly() ? 'cards' : 'costly debt'} first`);
-  const it = blankItem({ domain: 'income', title, ideaId: 'radar', stage: 'exploring', horizon: 'next', impact: 4, effort: 4, why: `Deal Radar on ${fmtDate(todayStr())}: about ${fmtMoney(x.cash)} to start, ${fmtMoney(x.left)} a month left. ${radarPlace(radarHome())[1]} County parcel ${r.pid}. An estimate, and not for sale yet.`, nextAction: how[0], milestones: how.map((text) => ({ id: uid(), text, done: false })) });
-  commit(() => { state.items.unshift(it); log('created', it); }); $('[data-action="radar-save"]')?.focus({ preventScroll: true });
+async function findCopy() { try { await navigator.clipboard.writeText($('#fd-text').textContent); toast('Message copied.'); } catch (e) { const s = getSelection(), g = document.createRange(); g.selectNodeContents($('#fd-text')); s.removeAllRanges(); s.addRange(g); toast('Message selected. Copy it from here.'); } }
+function findSave() {
+  const d = findNow(), biz = deals.kind === 'biz', x = d && findSays(deals.kind, d); if (!d) return; const title = biz ? cut(d.title, 70) : `${d.title} at ${d.addr}`;
+  const how = biz ? ['Send the message and ask for three years of tax returns', 'Ask what the seller wants down and the monthly payment', 'Visit it and meet whoever runs it', 'Have an accountant and a lawyer check it before you sign'] : ['Call the agent and ask the real rent', 'Ask if the seller would carry the loan', 'Get an insurance quote for the address', 'Have an inspector and a title company check it before you sign'];
+  const it = blankItem({ domain: 'income', title, ideaId: `find:${d.id}`, stage: 'exploring', horizon: 'next', impact: 4, effort: 4, why: `Found ${fmtDate(todayStr())}: ${fmtMoney(d.price)}, about ${fmtMoney(d.cash)} to start and ${fmtMoney(d.left)} a month left. ${x.where}. ${x.foot}${biz ? ' ' + d.url : ''}`, nextAction: how[0], milestones: how.map((text) => ({ id: uid(), text, done: false })) });
+  commit(() => { state.items.unshift(it); log('created', it); }); findDraw('open');
   toast(`"${title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((a) => a.itemId !== it.id); }) });
-}
-async function radarCopy() { try { await navigator.clipboard.writeText(radarLetter()); toast('Letter copied.'); } catch (e) { const s = getSelection(), g = document.createRange(); g.selectNodeContents($('.rd-letter')); s.removeAllRanges(); s.addRange(g); toast('Letter selected. Copy it from here.'); } }
-// One dot for each building checked. Each stage puts most of them out. Runs every time the page is opened.
-function radarDots() {
-  const c = $('#rd-dots'), d = radar.data[radarHome()]; cancelAnimationFrame(radar.raf); if (!c || !d) return;
-  const play = ui.radarPlay && !matchMedia('(prefers-reduced-motion: reduce)').matches; ui.radarPlay = false;
-  const w = c.clientWidth, h = c.clientHeight, k = Math.min(2, devicePixelRatio || 1), g = c.getContext('2d'); if (!w || !g) return; c.width = w * k; c.height = h * k; g.scale(k, k);
-  const css = getComputedStyle(c), on = css.getPropertyValue('--accent').trim(), off = css.getPropertyValue('--muted').trim(), step = Math.max(1, d.checked / 6000), left = [d.checked, d.pay, d.hold, d.out], keep = left.map((n, i) => (i ? n : Math.round(n / step)));
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, dots = Array.from({ length: keep[0] }, (_, n) => { const a = rnd() * 6.283, q = Math.sqrt(rnd()); return { n, x: w * (0.5 + Math.cos(a) * q * 0.48), y: h * (0.4 + Math.sin(a) * q * 0.37), j: rnd() }; });
-  const t0 = performance.now(), dur = [1100, 1100, 1000]; let last = -1;
-  const say = (i) => { if (i === last || !c.isConnected) return; last = i; $('#rd-num').textContent = left[i].toLocaleString(); $('#rd-what').textContent = RADAR_STAGES[i][0]; $('#rd-sub').textContent = RADAR_STAGES[i][1]; };
-  const frame = (t) => {
-    if (!c.isConnected) return; let e = play ? Math.max(0, t - t0) : 1e6, i = 0; while (i < 3 && e > dur[i]) { e -= dur[i]; i++; } say(i); g.clearRect(0, 0, w, h);
-    const now = keep[i], was = i ? keep[i - 1] : keep[0], p = Math.min(1, e / 420), big = now < 60 ? 5 : now < 250 ? 4 : now < 900 ? 3 : 1.8;
-    for (const o of dots) {
-      if (o.n >= was || (o.n >= now && p === 1)) { g.globalAlpha = 0.14; g.fillStyle = off; g.fillRect(o.x, o.y, 1.4, 1.4); continue; }
-      const dying = o.n >= now; g.fillStyle = on; g.globalAlpha = dying ? Math.max(0.1, 1 - p * (1 + o.j)) : 0.95;
-      if (dying || big < 2) g.fillRect(o.x, o.y, 1.8, 1.8); else { g.beginPath(); g.arc(o.x, o.y, (big / 1.6) * (i ? 0.5 + 0.5 * p : 1) + (play ? Math.sin(t / 420 + o.j * 9) * 0.4 : 0), 0, 7); g.fill(); }
-    }
-    if (play && t - t0 < 60000) radar.raf = requestAnimationFrame(frame);
-  };
-  if (play) say(0); radar.raf = requestAnimationFrame(frame);
 }
 /* ---------- Money: views ---------- */
 function moneyCoverHTML(f) {
@@ -3811,7 +3790,7 @@ function renderMoney() {
   if (ui.moneyTab === 'own') return moneyOwnHTML(f);
   if (ui.moneyTab === 'deal') return moneyDealHTML(f);
   if (ui.moneyTab === 'starts') return moneyStartsHTML(f);
-  if (ui.moneyTab === 'radar') return moneyRadarHTML(f);
+  if (ui.moneyTab === 'finds') return moneyFindsHTML(f);
   return `<div class="focus-page money-page"><div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
     <div class="focus"><div class="focus-main">${moneyStepHTML(f)}${gapHTML(f)}${debtPlanHTML(f)}</div>
     <div class="focus-side"><section><div class="section-head"><h3>The path</h3></div><ol class="mpath">${MONEY_STEPS.map((s) => `<li class="${f.steps[s.id].done ? 'done' : s.id === f.current ? 'now' : ''}"><span class="tick">${f.steps[s.id].done ? I.check : ''}</span><div><b>${s.name}</b><small>${stepStatus(f, s.id)}</small></div></li>`).join('')}</ol></section>${moneyStatsHTML(f)}${historyHTML(f)}</div></div>${moneyFine}</div>`;
@@ -4283,7 +4262,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.money, t: 'My way out and ways to own', run: openOwn },
     { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
     { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
-    { group: 'Actions', icon: I.money, t: 'Deal Radar: rentals worth aiming at', run: openRadar },
+    { group: 'Actions', icon: I.money, t: 'Your best deals: businesses and buildings for sale', run: openFinds },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Today' : 'Hide the quotes on Today', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
     { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (gotoPath(), askClaude()) : openProfile()) },
@@ -4543,7 +4522,7 @@ function splitPay(f, plan, each, share) {
 /* Money now: what you see */
 // Ideas for quick cash sit behind Way out, one tap away.
 const GROW_TABS = [['own', 'Way out'], ['plan', 'Plan'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth']];
-const growTab = () => (['ideas', 'deal', 'starts', 'radar'].includes(ui.moneyTab) ? 'own' : ui.moneyTab), inGrow = () => GROW_TABS.some(([k]) => k === growTab());
+const growTab = () => (['ideas', 'deal', 'starts', 'finds'].includes(ui.moneyTab) ? 'own' : ui.moneyTab), inGrow = () => GROW_TABS.some(([k]) => k === growTab());
 const dayText = (iso, o = { weekday: 'long', month: 'long', day: 'numeric' }) => dateOf(iso).toLocaleDateString(undefined, o), shortDay = (iso) => dayText(iso, { month: 'short', day: 'numeric' });
 const byDay = (iso) => { const n = daysBetween(todayStr(), iso); return n <= 0 ? 'today' : n === 1 ? 'by tomorrow' : n < 7 ? `by ${dayText(iso, { weekday: 'long' })}` : `by ${shortDay(iso)}`; };
 // A debt is paid for a due date when it was logged for it, or when this month's plan payment was already made.
@@ -5178,7 +5157,7 @@ async function acctCheck() {
   a.busy = true; a.err = ''; renderAccount();
   try { const d = await cloudCall('/auth/v1/verify', { method: 'POST', body: { type: 'email', email: a.email, token: code } }); await inTurn(async () => keepSession(d)); }
   catch (e) { return acctFail(e.code === 429 ? 'Too many tries. Wait a minute, then try again.' : e.code === 0 || e.code >= 500 ? 'Could not reach Outworth. Check your connection and try again.' : 'That code did not work. It may be mistyped, used or expired.', '#acct-code'); }
-  cloud.state = 'sync'; if (cloud.busy) await cloud.busy; await syncNow(); a.busy = false; if (ui.view === 'money' && ui.moneyTab === 'radar') render();
+  cloud.state = 'sync'; if (cloud.busy) await cloud.busy; await syncNow(); a.busy = false; if (ui.view === 'money' && ui.moneyTab === 'finds') render();
   if (ui.acct !== a) return; a.step = 'home';
   if (cloud.state === 'ok') { if (ui.modal === 'account') closeModal(); return toast('You are signed in. Your board now goes where you go.'); }
   ui.modal = 'account'; renderAccount();
@@ -6061,14 +6040,13 @@ document.addEventListener('click', (e) => {
       case 'goto-own': return openOwn();
       case 'goto-deal': return openDeal(actEl.dataset.kind, actEl.dataset.wait);
       case 'goto-starts': return openStarts();
-      case 'goto-radar': return openRadar();
-      case 'radar-place': { const id = actEl.dataset.id; if (!radarPlace(id)) return; money().radar = { county: id }; save(); return openRadar(); }
-      case 'radar-retry': radar.err = ''; return render();
-      case 'radar-more': { const n = $$('.rd-list button').length; ui.radarMore = (ui.radarMore || 0) + 1; render(); return $$('.rd-list button')[n]?.focus({ preventScroll: true }); }
-      case 'radar-open': ui.radarFrom = $('#view').scrollTop; ui.radarPick = actEl.dataset.id; ui.radarTerms = null; render(); $('#view').scrollTop = 0; return $('[data-action="radar-back"]')?.focus({ preventScroll: true });
-      case 'radar-back': { const id = ui.radarPick; ui.radarPick = ''; render(); $('#view').scrollTop = ui.radarFrom || 0; return $$('[data-action="radar-open"]').find((b) => b.dataset.id === id)?.focus({ preventScroll: true }); }
-      case 'radar-save': return radarSave();
-      case 'radar-copy': return radarCopy();
+      case 'goto-finds': return openFinds();
+      case 'finds-retry': deals.err = ''; return render();
+      case 'finds-kind': deals.kind = actEl.dataset.value; deals.ask = false; render(); return $(`[data-action="finds-kind"][data-value="${deals.kind}"]`)?.focus({ preventScroll: true });
+      case 'finds-next': return findNext();
+      case 'finds-ask': deals.ask = !deals.ask; return findDraw('finds-ask');
+      case 'finds-copy': return findCopy();
+      case 'finds-save': return findSave();
       case 'deal-save': return dealSave();
       case 'deal-set': { const { k, v } = actEl.dataset; if (!DEAL_PICKS[k]?.includes(v)) return; ui.dealMore = !!$('.dl-more[open]'); money().deal = { ...dealNow(), [k]: v }; save(); render(); $(`[data-action="deal-set"][data-k="${k}"][data-v="${v}"]`)?.focus({ preventScroll: true }); $$('.dl-max video').forEach((x) => { if (x.paused && !x.dataset.hold) roll(x); }); return; }
       case 'add-way': { const w = wayBy(actEl.dataset.way); if (!w || ideaItem(w.id)) return; const it = blankItem({ domain: w.domain, title: w.title, ...wayFields(w) }); commit(() => { state.items.unshift(it); log('created', it); }); $(`.td-mv[data-key="${w.id}"] .td-acts .btn`)?.focus({ preventScroll: true }); toast(`"${w.title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((a) => a.itemId !== it.id); }) }); return; }
@@ -6286,7 +6264,6 @@ document.addEventListener('input', (e) => {
   if (t.matches('[data-pay-date]') && ui.review) { ui.review.payDate = t.value; $('#review-pay-error').textContent = ''; return; }
   if (t.dataset.log) { ui.logDraft[t.dataset.log] = t.value; const e = $('#log-error'); if (e) e.textContent = ''; return; }
   if (t.dataset.move) { const m = movesNow().find((x) => x.id === t.dataset.move), x = Number(t.value); (ui.moveX ||= {})[t.dataset.move] = x; if (m) { $('.bm-gains').innerHTML = gainsHTML(m, x); $('#bm-text').innerHTML = slideText(m, x); t.setAttribute('aria-valuetext', `${fmtMoney(x)} a month`); } return; }
-  if (t.dataset.radar) return radarSlide(t);
   if (t.dataset.deal || t.dataset.dealSlide) return dealInput(t);
   if (t.dataset.wi) { const k = t.dataset.wi; ui.wi[k] = Number(t.value) || 0; ui.wiAsk = false; t.setAttribute('aria-valuetext', wiOut(k)); $(`output[for="wi-${k}"]`).textContent = wiOut(k); return wiRefresh(); }
   if (t.dataset.money) {
