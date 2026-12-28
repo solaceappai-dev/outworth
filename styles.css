@@ -1607,3 +1607,13 @@ section.lg-note, div.lg-note { display: flex; align-items: center; justify-conte
   .fd-nums { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 14px; align-self: start; } .fd-num b { display: inline; font-size: 16.5px; margin-right: 4px; } .fd-chev { display: none; } .fd-body { padding: 4px 14px 16px; } .fd-body .fd-pic { max-width: none; } .fd-body .fd-go .btn:first-child { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .fd-body { animation: none; } .fd-chev, .fd-row { transition: none; } }
+
+/* ---------- The Way Out: the doorway to the game city ---------- */
+.wo-door { position: relative; display: flex; align-items: flex-end; min-height: 270px; margin: 0 0 28px; border-radius: 14px; overflow: hidden; isolation: isolate; background: #14222e; color: #fbf1de; text-decoration: none; }
+.wo-door img { position: absolute; top: 0; right: 0; z-index: -2; width: 80%; height: 100%; object-fit: cover; animation: wo-drift 26s ease-in-out infinite alternate; }
+.wo-door::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #07140f 21%, rgba(7, 20, 15, 0.7) 38%, rgba(7, 20, 15, 0) 62%); }
+.wo-in { display: grid; justify-items: start; gap: 6px; max-width: 420px; padding: 26px 28px; } .wo-in small { font-size: 14px; font-weight: 600; color: #ffd27a; } .wo-in b { font: 700 32px/1.1 var(--serif); } .wo-in > span { font-size: 15.5px; line-height: 1.45; color: #ece3cf; }
+.wo-in i { margin-top: 10px; padding: 12px 22px; border-radius: 12px; background: linear-gradient(#ffd98a, #d99a35); color: #1d1405; font-style: normal; font-weight: 700; transition: transform 0.2s var(--ease); } .wo-door:hover i { transform: translateY(-2px); } .wo-door:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+@keyframes wo-drift { from { transform: scale(1.02); } to { transform: scale(1.12) translateX(-1.5%); } }
+@container (max-width: 620px) { .wo-door { min-height: 420px; } .wo-door img { width: 100%; height: 66%; } .wo-door::after { background: linear-gradient(0deg, #07140f 38%, rgba(7, 20, 15, 0.1) 68%); } .wo-in { max-width: none; padding: 20px; } .wo-in b { font-size: 28px; } }
+@media (prefers-reduced-motion: reduce) { .wo-door img { animation: none; } }
