@@ -1617,3 +1617,20 @@ section.lg-note, div.lg-note { display: flex; align-items: center; justify-conte
 @keyframes wo-drift { from { transform: scale(1.02); } to { transform: scale(1.12) translateX(-1.5%); } }
 @container (max-width: 620px) { .wo-door { min-height: 420px; } .wo-door img { width: 100%; height: 66%; } .wo-door::after { background: linear-gradient(0deg, #07140f 38%, rgba(7, 20, 15, 0.1) 68%); } .wo-in { max-width: none; padding: 20px; } .wo-in b { font-size: 28px; } }
 @media (prefers-reduced-motion: reduce) { .wo-door img { animation: none; } }
+
+/* ---------- One slim bar on every phone page ---------- */
+.nav-label::first-letter { text-transform: uppercase; }
+@media (max-width: 760px), (max-height: 480px) {
+  .topbar:has(> .pg-bar) { padding: 6px 16px; min-height: 0; } .topbar .pg-bar .search kbd, .bar-tools kbd { display: none; }
+  .topbar:has(> .pg-bar) { flex-wrap: wrap; row-gap: 8px; } .pg-bar { gap: 8px; min-height: 46px; } .pg-bar h1 { min-width: 0; font-size: 20px; }
+  .pg-bar > .segmented { flex: 1; min-width: 0; } .pg-bar > .segmented button { flex: 1; min-height: 40px; font-size: 14px; }
+  .pg-bar > .btn { flex: none; width: 46px; min-height: 46px; padding: 0; justify-content: center; } .fd-bar .bar-find { position: relative; flex: none; width: 46px; height: 46px; margin: 0; color: var(--text); } .bar-find.on::after { content: ""; position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+  .topbar .pg-bar .search { flex: 1 1 0; min-width: 0; width: auto; min-height: 46px; } .topbar .search input { font-size: 16px; } .topbar .search svg { width: 18px; height: 18px; }
+  .topbar .search input::-webkit-search-cancel-button { display: none; }
+  .bar-tools { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; padding-bottom: 6px; } .topbar .bar-tools .search { flex: 1 1 100%; width: 100%; min-height: 46px; } .bar-tools .segmented { flex: 1 1 100%; } .bar-tools .segmented button { flex: 1; min-height: 40px; font-size: 14px; } .bar-tools .filter-chips { display: flex; gap: 8px; width: 100%; } .bar-tools .chip-select { flex: 1; min-width: 0; } .bar-tools .chip-select select { width: 100%; min-height: 44px; font-size: 16px; }
+}
+/* A phone on its side: every menu button stays on screen. */
+@media (max-height: 480px) and (min-width: 721px) { .app .rail { padding: 6px 8px; overflow-y: auto; scrollbar-width: none; } .rail .brand, .nav-long, .rail .nav-kbd { display: none; } .rail .nav { gap: 0; } .rail .nav-ritual { margin: 0; padding: 0; border: 0; } .app .rail > :not(.rail-more) .nav-btn { flex-direction: column; justify-content: center; gap: 1px; min-height: 46px; padding: 3px 2px; } .app .rail > :not(.rail-more) .nav-label { flex: none; font-size: 11px; line-height: 1.2; } .rail-more { max-height: calc(100vh - 16px); bottom: 8px; overflow-y: auto; } }
+@media (max-width: 480px) { .modal-head:has(> .steps) { padding: 10px 12px 6px 18px; gap: 10px; } .modal-head:has(> .steps) > :is(h2, .step-of) { white-space: nowrap; } .modal-head > .steps { flex: 0 1 72px; min-width: 0; } .modal-head > .steps i { flex: 1 1 0; min-width: 0; width: auto; } .modal-head > .steps + .icon-btn { flex: none; width: 44px; height: 44px; } }
+@media (max-width: 350px) { .modal-head > .steps { display: none; } }
+@media (max-width: 720px) { .nav-long { display: none; } .rail > :not(.rail-more) .nav-btn { min-height: 48px; } .rail-more { bottom: 66px; } }

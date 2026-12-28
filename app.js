@@ -844,7 +844,7 @@ function renderRail() {
     </div>
     <div class="nav nav-ritual">
       <button class="nav-btn" data-action="review" title="Weekly review (R)">
-        ${I.review}<span class="nav-label">Weekly review</span>${due ? '<span class="nav-dot" title="Review due"></span>' : '<span class="nav-kbd">R</span>'}
+        ${I.review}<span class="nav-label"><span class="nav-long">Weekly </span>review</span>${due ? '<span class="nav-dot" title="Review due"></span>' : '<span class="nav-kbd">R</span>'}
       </button>
     </div>
     <div class="rail-spacer"></div>
@@ -863,7 +863,7 @@ function renderRail() {
 }
 const navBtn = (v, on) => `
         <button class="nav-btn ${on ? 'active' : ''}" data-action="view" data-view="${v.id === 'plan' ? ui.planView : v.id}" ${on ? 'aria-current="page"' : ''} title="${v.name} (${v.key})">
-          ${v.icon}<span class="nav-label">${v.name}</span>
+          ${v.icon}<span class="nav-label">${v.name.replace('Freedom ', '<span class="nav-long">Freedom </span>')}</span>
           ${v.id === 'life' && lifeDue() ? '<span class="nav-dot" title="Three taps for this week"></span>' : `<span class="nav-kbd">${v.key}</span>`}
         </button>`;
 function closeMore() { ui.railMore = false; const el = $('#rail-more'); if (el) { if (el.contains(document.activeElement)) $('[data-action="rail-more"]').focus({ preventScroll: true }); el.hidden = true; $('[data-action="rail-more"]').setAttribute('aria-expanded', 'false'); } }
@@ -878,23 +878,41 @@ function renderTopbar() {
   // Sorting tools wait until there is a list worth sorting, or one of them is on.
   const many = state.items.length > 5, showFilters = isPlan(ui.view) && (many || Object.values(f).some((x) => x !== 'all'));
   if (ui.view === 'money' && moneyReady() && findSlim()) { $('#topbar').innerHTML = ui.moneyTab === 'finds' ? findBar() : moneyBar(); return; }
-  $('#topbar').innerHTML = `
-    <div class="topbar-title"><h1>${v.name}</h1><p>${v.sub()}</p></div>
-    <div class="topbar-grow"></div>
-    ${isPlan(ui.view) ? `<div class="segmented" role="group" aria-label="Show goals as">${[['board', 'List'], ['roadmap', 'Timeline']].map(([k, l]) => `<button class="${ui.view === k ? 'active' : ''}" data-action="view" data-view="${k}" aria-pressed="${ui.view === k}">${l}</button>`).join('')}</div>` : ''}
-    ${ui.view === 'board' && (many || ui.groupBy !== 'domain') ? `<div class="segmented" role="group" aria-label="Group by">
+  const search = `<label class="search">${I.search}<input id="search" type="search" placeholder="Search" value="${esc(ui.query)}" aria-label="Search items"><kbd>/</kbd></label>`;
+  const views = () => `<div class="segmented" role="group" aria-label="Show goals as">${[['board', 'List'], ['roadmap', 'Timeline']].map(([k, l]) => `<button class="${ui.view === k ? 'active' : ''}" data-action="view" data-view="${k}" aria-pressed="${ui.view === k}">${l}</button>`).join('')}</div>`;
+  const group = () => (ui.view === 'board' && (many || ui.groupBy !== 'domain') ? `<div class="segmented" role="group" aria-label="Group by">
         <button class="${ui.groupBy === 'domain' ? 'active' : ''}" data-action="group" data-group="domain">By domain</button>
-        <button class="${ui.groupBy === 'stage' ? 'active' : ''}" data-action="group" data-group="stage">By stage</button></div>` : ''}
-    ${ui.view === 'money' && moneyReady() ? moneyTabs() + moneySub() : ''}
-    ${showFilters ? `<div class="filter-chips">
+        <button class="${ui.groupBy === 'stage' ? 'active' : ''}" data-action="group" data-group="stage">By stage</button></div>` : '');
+  const chips = () => (showFilters ? `<div class="filter-chips">
         ${ui.view === 'roadmap' || ui.groupBy === 'stage' ? chip('domain', f.domain, areas(), 'All domains') : ''}
         ${ui.groupBy === 'domain' && ui.view === 'board' ? chip('stage', f.stage, STAGES, 'All stages') : ''}
         ${ui.view === 'board' ? chip('horizon', f.horizon, HORIZONS, 'All horizons') : ''}
-      </div>` : ''}
-    ${['money', 'life', 'play'].includes(ui.view) ? '' : `<label class="search">${I.search}<input id="search" type="search" placeholder="Search" value="${esc(ui.query)}" aria-label="Search items"><kbd>/</kbd></label>`}
+      </div>` : '');
+  if (slimBar()) { $('#topbar').innerHTML = pageBar(v, search, views, () => group() + chips()); return; }
+  $('#topbar').innerHTML = `
+    <div class="topbar-title"><h1>${v.name}</h1><p>${v.sub()}</p></div>
+    <div class="topbar-grow"></div>
+    ${isPlan(ui.view) ? views() + group() : ''}
+    ${ui.view === 'money' && moneyReady() ? moneyTabs() + moneySub() : ''}
+    ${chips()}
+    ${hasSearch() ? search : ''}
     <button class="btn btn-primary" data-action="new">${I.plus}New<kbd>N</kbd></button>`;
 }
 
+// The other pages on a phone: name, search, New. Plan keeps List and Timeline in reach; sorting and search open under one button.
+const hasSearch = () => ui.view === 'focus' || isPlan(ui.view);
+function pageBar(v, search, views, tools) {
+  const plan = isPlan(ui.view), open = hasSearch() && (ui.barOpen || !!ui.query), on = !open && plan && (ui.groupBy !== 'domain' || Object.values(ui.filters).some((x) => x !== 'all'));
+  const btn = hasSearch() ? `<button class="icon-btn bar-find ${on ? 'on' : ''}" data-action="bar-tools" aria-expanded="${open}" aria-label="${open ? 'Close search' : plan ? `Search and sort${on ? ', a filter is on' : ''}` : 'Search'}">${open ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' : I.search}</button>` : '';
+  const add = `<button class="btn btn-primary" data-action="new" aria-label="New">${I.plus}</button>`;
+  if (plan) return `<div class="fd-bar pg-bar"><h1 class="sr-only">${v.name}</h1>${views()}${btn}${add}</div>${open ? `<div class="bar-tools">${search}${tools()}</div>` : ''}`;
+  return `<div class="fd-bar pg-bar"><h1 class="${open ? 'sr-only' : ''}">${v.name}</h1>${open ? search : ''}${btn}${add}</div>`;
+}
+function barTools(open, type = !isPlan(ui.view)) { // on Plan the filters come first, so the keyboard stays down until you tap search
+  ui.barOpen = open; const had = ui.query; if (!open) ui.query = '';
+  if (had && !open) render(); else renderTopbar();
+  (open && type ? $('#search') : $('.bar-find'))?.focus({ preventScroll: true });
+}
 const moneyTabs = () => `<div class="segmented money-tabs" role="group" aria-label="Money">${[['now', 'Now', ui.moneyTab === 'now'], ['numbers', 'My numbers', ui.moneyTab === 'numbers'], ['grow', 'Own', inGrow()]].map(([k, l, on]) => `<button class="${on ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${on}">${l}</button>`).join('')}</div>`;
 const moneySub = () => `<div class="segmented money-tabs money-sub" role="group" aria-label="Own" ${inGrow() ? '' : 'hidden'}>${GROW_TABS.map(([k, l]) => `<button class="${growTab() === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${growTab() === k}">${l}</button>`).join('')}</div>`;
 // On a phone: one slim bar. The second row of tabs sits at the top of the page and scrolls away with it.
@@ -3029,9 +3047,11 @@ function moneyStartsHTML(f) {
 // The list is private: it comes only to someone signed in.
 const deals = { data: null, busy: false, err: '', who: '', kind: '', ask: '', open: '', all: false, chip: '', area: '', sort: '', n: 8 };
 const findReset = () => Object.assign(deals, { ask: '', open: '', chip: '', area: '', sort: '', n: deals.all ? 20 : 8 });
-// On a phone the Money pages swap their menus for one slim bar, so the page itself gets the screen.
+// On a phone every page swaps its header for one slim bar, so the page itself gets the screen.
 const slimMedia = matchMedia('(max-width: 760px)'), findSlim = () => slimMedia.matches;
-slimMedia.addEventListener('change', () => { if (ui.view === 'money') render(); });
+slimMedia.addEventListener('change', () => render());
+const shortMedia = matchMedia('(max-height: 480px)'), slimBar = () => slimMedia.matches || (shortMedia.matches && !(ui.view === 'money' && moneyReady())); // a phone on its side counts too
+shortMedia.addEventListener('change', () => render());
 const findKinds = () => (deals.data?.biz && deals.data.home && session() ? `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings']].map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === deals.kind}">${l}</button>`).join('')}</span>` : '');
 const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="goto-own" aria-label="Back to ways to own"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Best deals</h1>${findKinds()}</div>`;
 async function dealsLoad() {
@@ -5541,7 +5561,7 @@ async function resetAll() {
 /* ---------- Navigation helpers ---------- */
 // Leaving Ideas for Money before the numbers exist should land on the setup page.
 function goView(v) { if (v === 'plan') v = ui.planView; if (v === 'money' && !moneyReady()) ui.moneyTab = 'now'; switchView(v); }
-function switchView(v) { ui.view = v; ui.railMore = false; if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); wakeMax(true); }
+function switchView(v) { if (!(isPlan(v) && isPlan(ui.view))) ui.barOpen = false; ui.view = v; ui.railMore = false; if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); wakeMax(true); }
 function openItem(id) { ui.selectedId = id; render(); }
 function toggleTheme() { commit(() => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; }); }
 
@@ -6105,6 +6125,7 @@ document.addEventListener('click', (e) => {
     switch (action) {
       case 'view': return goView(actEl.dataset.view);
       case 'new': return createItem(actEl.dataset.domain ? { domain: actEl.dataset.domain } : {});
+      case 'bar-tools': return barTools(actEl.getAttribute('aria-expanded') !== 'true');
       case 'group': ui.groupBy = actEl.dataset.group; return render();
       case 'review': return openReview();
       case 'theme': return toggleTheme();
@@ -6438,8 +6459,9 @@ document.addEventListener('keydown', (e) => {
     if (ui.modal === 'welcome') return finishWelcome();
     if (ui.modal) return closeModal();
     if (ui.editingNorthStar) { ui.editingNorthStar = false; return renderView(); }
-    if (typing) { t.blur(); if (t.id === 'search' && ui.query) { ui.query = ''; render(); } return; }
+    if (typing) { if (t.id === 'search' && slimBar()) return barTools(false); t.blur(); if (t.id === 'search' && ui.query) { ui.query = ''; render(); } return; }
     if (ui.selectedId) { ui.selectedId = null; return render(); }
+    if (ui.barOpen && slimBar()) return barTools(false);
     return;
   }
   if (t.id === 'w-northstar' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('[data-action="welcome-save-northstar"]')?.click(); return; }
@@ -6464,7 +6486,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && t.dataset?.id && t.closest('#view')) return openItem(t.dataset.id);
   const k = e.key.toLowerCase();
   if (k === 'n') { e.preventDefault(); return createItem(); }
-  if (k === '/') { e.preventDefault(); return $('#search')?.focus(); }
+  if (k === '/') { e.preventDefault(); if (slimBar() && hasSearch() && !$('#search')) return barTools(true, true); return $('#search')?.focus(); }
   if (k === 'r') return openReview();
   if (k === 't') return toggleTheme();
   if (e.key === '?') return openHelp();
