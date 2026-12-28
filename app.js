@@ -877,6 +877,7 @@ function renderTopbar() {
     </select></span>`;
   // Sorting tools wait until there is a list worth sorting, or one of them is on.
   const many = state.items.length > 5, showFilters = isPlan(ui.view) && (many || Object.values(f).some((x) => x !== 'all'));
+  if (ui.view === 'money' && ui.moneyTab === 'finds' && moneyReady() && findSlim()) { $('#topbar').innerHTML = findBar(); return; }
   $('#topbar').innerHTML = `
     <div class="topbar-title"><h1>${v.name}</h1><p>${v.sub()}</p></div>
     <div class="topbar-grow"></div>
@@ -3024,6 +3025,11 @@ function moneyStartsHTML(f) {
 // The list is private: it comes only to someone signed in.
 const deals = { data: null, busy: false, err: '', who: '', kind: '', ask: '', open: '', all: false, chip: '', area: '', sort: '', n: 8 };
 const findReset = () => Object.assign(deals, { ask: '', open: '', chip: '', area: '', sort: '', n: deals.all ? 20 : 8 });
+// On a phone this page swaps the menus for one slim bar, so the listings get the screen.
+const slimMedia = matchMedia('(max-width: 760px)'), findSlim = () => slimMedia.matches;
+slimMedia.addEventListener('change', () => { if (ui.view === 'money' && ui.moneyTab === 'finds') render(); });
+const findKinds = () => (deals.data?.biz && deals.data.home && session() ? `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings']].map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === deals.kind}">${l}</button>`).join('')}</span>` : '');
+const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="goto-own" aria-label="Back to ways to own"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Best deals</h1>${findKinds()}</div>`;
 async function dealsLoad() {
   if (deals.busy) return; deals.busy = true; deals.err = ''; let err = '';
   try {
@@ -3066,16 +3072,16 @@ function findWatch() {
 }
 const findGet = (id) => { const L = deals.data?.[deals.kind]; return L && [...L.list, ...L.rest].find((d) => d.id === id); };
 function moneyFindsHTML(f) {
-  const kind = deals.kind, top = (seg = '') => `<div class="fd-top"><h2 class="ow-h">Your best deals</h2>${seg}</div>`;
+  const kind = deals.kind, top = findSlim() ? '' : `${dealBack}<div class="fd-top"><h2 class="ow-h">Your best deals</h2>${findKinds()}</div>`;
   if (deals.data && !session()) deals.data = null; // signed out since
   if (!deals.data) {
     if (deals.err === 'out' && (session()?.refresh || '') !== deals.who) deals.err = ''; // a new sign-in since
     if (!deals.err) setTimeout(dealsLoad);
     const [h, t, b] = { out: ['Sign in to see your deals', 'We search real listings for you and keep the few worth a look. It is free.', '<button class="btn btn-primary" data-action="account">Sign in</button>'], web: ['Your deals are online', 'Open Outworth on the web and sign in to see them.', '<a class="btn btn-primary" href="https://outworth.app/app.html" target="_blank" rel="noopener">Open outworth.app</a>'], offline: ['You are offline', 'Your deals will show when you are back.', '<button class="btn" data-action="finds-retry">Try again</button>'], none: ['No deals to show right now', 'We look again every day.', '<button class="btn" data-action="finds-retry">Try again</button>'] }[deals.err] || ['Getting your deals', 'One moment.', ''];
-    return `<div class="ow">${dealBack}${top()}<article class="fd-card">${dealMax('biz')}<div class="fd-in" aria-live="polite"><h3>${h}</h3><p class="fd-why">${t}</p><div class="td-acts">${b}</div></div></article></div>`;
+    return `<div class="ow">${top}<article class="fd-card">${dealMax('biz')}<div class="fd-in" aria-live="polite"><h3>${h}</h3><p class="fd-why">${t}</p><div class="td-acts">${b}</div></div></article></div>`;
   }
-  const L = deals.data[kind], both = deals.data.biz && deals.data.home; setTimeout(findWatch);
-  return `<div class="ow">${dealBack}${top(both ? `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings']].map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === kind}">${l}</button>`).join('')}</span>` : '')}
+  const L = deals.data[kind]; setTimeout(findWatch);
+  return `<div class="ow${findSlim() ? ' fd-slim' : ''}">${top}
     <article class="fd-card">${dealMax(kind === 'biz' ? 'biz' : 'rent')}<div class="fd-in" id="fd-in">${findCardHTML(f)}</div></article>
     <section class="fd-more" id="fd-more" aria-label="More deals">${findListHTML(f)}</section>
     <p class="money-fine">${L.at ? `Updated ${new Date(L.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. ` : ''}Ideas to look into, not investment, legal or tax advice. You could lose money on any of these.</p></div>`;
@@ -3094,6 +3100,10 @@ function findMsg(d, x, f, top) {
 // The top pick: always one that passes every check.
 function findCardHTML(f = facts()) {
   const kind = deals.kind, d = deals.data[kind].list[0], x = findSays(kind, d, fmtMoney), biz = kind === 'biz';
+  if (findSlim()) return `<p class="fd-rank">Your top pick</p><div class="fd-cap"><h3>${esc(cut(d.title, 60))}</h3><p class="fd-where">${esc(biz ? [x.where, x.short].join(', ') : `${d.addr}, ${d.city}`)}</p><p class="fd-big"><b>${fmtMoney(d.left)}</b> could be left for you each month</p></div>
+    <div class="fd-mix">${biz ? '' : findPicHTML(d)}<div class="fd-two"><div><b>${fmtMoney(d.cash)}</b>${biz && !d.stated ? 'to start, if half down' : 'cash to start'}</div><div><b>${fmtMoney(d.price)}</b>price</div></div></div>
+    ${f.costlyDebt > 0 ? `<p class="fd-why">${findLock(f)}</p>` : ''}${findActs(d, true)}${findMsg(d, x, f, true)}
+    <details class="fd-how"><summary>${biz ? "Seller's figures, not checked" : 'An estimate, not a promise'}</summary><p>${esc(x.tags.join('. '))}.</p><p>${esc(x.why)}</p><p>${esc(x.foot)}</p></details>`;
   return `${biz ? '' : findPicHTML(d)}<p class="fd-rank">Your top pick</p><h3>${esc(cut(d.title, 70))}</h3><p class="fd-where">${esc(x.where)}</p><div class="fd-tags">${x.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
     <p class="fd-big"><b>${fmtMoney(d.left)}</b>could be left for you each month</p><div class="fd-two"><div><b>${fmtMoney(d.cash)}</b>${biz && !d.stated ? 'cash to start, if half down' : 'cash to start'}</div><div><b>${fmtMoney(d.price)}</b>price</div></div>
     <p class="fd-why">${esc(x.why)}${findLock(f)}</p>${findActs(d, true)}${findMsg(d, x, f, true)}
@@ -3101,18 +3111,19 @@ function findCardHTML(f = facts()) {
 }
 function findRow(d, f) {
   const kind = deals.kind, biz = kind === 'biz', open = deals.open === d.id, x = findSays(kind, d, fmtMoney), num = (v, l) => `<span class="fd-num"><b>${v}</b>${l}</span>`;
-  const nums = d.left === null ? num(fmtMoney(d.price), 'price') : findGood(d) || d.left >= 0 ? num(fmtMoney(d.left), 'left a month') + num(fmtMoney(d.cash), 'to start') : num(fmtMoney(-d.left), 'short a month') + num(fmtMoney(d.price), 'price');
-  return `<article class="fd-row${open ? ' open' : ''}"><button class="fd-hit" data-action="finds-open" data-id="${esc(d.id)}" aria-expanded="${open}">${findThumb(d)}<span class="fd-nm"><b>${esc(cut(d.title, 62))}</b><small>${esc(biz ? x.where : `${d.addr}, ${d.city}`)}</small><small class="fd-tag${findGood(d) ? '' : ' off'}">${esc(x.short)}</small></span><span class="fd-nums">${nums}</span><svg class="fd-chev" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 7l5 5 5-5"/></svg></button>
+  const nums = d.left === null ? num(fmtMoney(d.price), 'price') : findGood(d) || d.left >= 0 ? num(fmtMoney(d.left), findSlim() ? 'a month' : 'left a month') + num(fmtMoney(d.cash), 'to start') : num(fmtMoney(-d.left), 'short a month') + num(fmtMoney(d.price), 'price');
+  return `<article class="fd-row${open ? ' open' : ''}"><button class="fd-hit" data-action="finds-open" data-id="${esc(d.id)}" aria-expanded="${open}">${findThumb(d)}<span class="fd-nm${biz ? '' : ' hm'}"><b>${esc(cut(d.title, 62))}</b><small>${esc(biz ? x.where : `${d.addr}, ${d.city}`)}</small><small class="fd-tag${findGood(d) ? '' : ' off'}">${esc(x.short)}</small></span><span class="fd-nums">${nums}</span><svg class="fd-chev" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 7l5 5 5-5"/></svg></button>
     ${open ? `<div class="fd-body">${!biz && ['', 'fix'].includes(d.mark) ? findPicHTML(d) : ''}<p>${esc(x.why)}${findLock(f)}</p><p>Asking price <b>${fmtMoney(d.price)}</b>.${d.days ? ` Listed ${plural(d.days, 'day')}.` : ''}</p>${findActs(d)}${findMsg(d, x, f)}<p class="fd-foot">${esc(x.foot)}</p></div>` : ''}</article>`;
 }
 function findListHTML(f = facts()) {
   const kind = deals.kind, L = deals.data[kind], P = findPick(L, kind, deals), what = kind === 'biz' ? 'businesses' : 'buildings', total = L.list.length + L.rest.length, show = P.slice(0, deals.n), base = deals.all ? [...L.list, ...L.rest] : L.list.slice(1);
   if (total < 2) return ''; const chips = (deals.all ? FIND_ALL_CHIPS : FIND_CHIPS)[kind].filter((c) => base.some(c[2])), areas = [['jax', 'Jacksonville area'], ['tpa', 'Tampa area'], ['sfl', 'South Florida']].filter(([a]) => base.some((d) => findArea(d) === a)); let was = -1;
   const pick = (k, label, list) => `<select class="input" data-finds="${k}" aria-label="${label}">${list.map(([v, l]) => `<option value="${v}"${deals[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `<div class="fd-seg">${L.rest.length ? `<span class="segmented" role="group" aria-label="How many to show"><button data-action="finds-all" data-value="" class="${deals.all ? '' : 'active'}" aria-pressed="${!deals.all}">Best deals</button><button data-action="finds-all" data-value="1" class="${deals.all ? 'active' : ''}" aria-pressed="${deals.all}">See all ${total}</button></span>` : ''}</div>
-    <div class="fd-head"><h3 aria-live="polite">${deals.all ? `${plural(P.length, kind === 'biz' ? 'business' : 'building', what)} for sale` : `${P.length} more to look at`}</h3><span class="fd-picks">${areas.length > 1 ? pick('area', 'Where', [['', 'All areas'], ...areas]) : ''}${pick('sort', 'Order', [['', 'Best first'], ['cash', 'Least cash to start'], ['left', 'Most left a month'], ['price', 'Lowest price']])}</span></div>
-    ${deals.all ? `<p class="fd-note">Everything we hold, strongest first. Many ${kind === 'home' ? 'would cost you money each month' : 'have figures that need checking'}, so read the label.</p>` : ''}
-    ${chips.length > 1 ? `<div class="fd-chips" role="group" aria-label="Show">${[['', 'All'], ...chips].map(([v, l]) => `<button data-action="finds-chip" data-value="${v}" aria-pressed="${deals.chip === v}">${l}</button>`).join('')}</div>` : ''}
+  const slim = findSlim(), picks = `<span class="fd-picks">${areas.length > 1 ? pick('area', 'Where', [['', 'All areas'], ...areas]) : ''}${pick('sort', 'Order', [['', 'Best first'], ['cash', 'Least cash to start'], ['left', 'Most left a month'], ['price', 'Lowest price']])}</span>`, tags = chips.length > 1 ? [['', 'All'], ...chips].map(([v, l]) => `<button data-action="finds-chip" data-value="${v}" aria-pressed="${deals.chip === v}">${l}</button>`).join('') : '';
+  return `<div class="fd-seg">${L.rest.length ? `<span class="segmented" role="group" aria-label="How many to show"><button data-action="finds-all" data-value="" class="${deals.all ? '' : 'active'}" aria-pressed="${!deals.all}">Best deals${slim ? ` ${L.list.length}` : ''}</button><button data-action="finds-all" data-value="1" class="${deals.all ? 'active' : ''}" aria-pressed="${deals.all}">See all ${total}</button></span>` : ''}</div>
+    <div class="fd-head${slim ? ' sr-only' : ''}"><h3 aria-live="polite">${deals.all ? `${plural(P.length, kind === 'biz' ? 'business' : 'building', what)} for sale` : `${P.length} more to look at`}</h3>${slim ? '' : picks}</div>
+    ${deals.all ? `<p class="fd-note">${slim ? '' : 'Everything we hold, strongest first. '}Many ${kind === 'home' ? 'would cost you money each month' : 'have figures that need checking'}, so read the label.</p>` : ''}
+    ${slim || tags ? `<div class="fd-chips" role="group" aria-label="Show">${slim ? tags + picks : tags}</div>` : ''}
     <div class="fd-list">${show.map((d) => { const t = findTier(d), h = t !== was && (deals.all || t > 0) ? `<h4>${FIND_GROUPS[kind][t]}</h4>` : ''; was = t; return h + findRow(d, f); }).join('') || '<p class="fd-none">None right now. We look again every day.</p>'}</div>
     ${P.length > deals.n ? `<button class="btn fd-showm" data-action="finds-more">Show ${Math.min(deals.all ? 20 : 10, P.length - deals.n)} more</button>` : ''}`;
 }
@@ -6121,7 +6132,7 @@ document.addEventListener('click', (e) => {
       case 'goto-starts': return openStarts();
       case 'goto-finds': return openFinds();
       case 'finds-retry': deals.err = ''; return render();
-      case 'finds-kind': deals.kind = actEl.dataset.value; deals.all = false; findReset(); render(); return $(`[data-action="finds-kind"][data-value="${deals.kind}"]`)?.focus({ preventScroll: true });
+      case 'finds-kind': deals.kind = actEl.dataset.value; deals.all = false; findReset(); render(); $('#view').scrollTop = 0; return $(`[data-action="finds-kind"][data-value="${deals.kind}"]`)?.focus({ preventScroll: true });
       case 'finds-all': deals.all = !!actEl.dataset.value; findReset(); return findDraw(`[data-action="finds-all"][data-value="${actEl.dataset.value}"]`);
       case 'finds-chip': deals.chip = actEl.dataset.value; deals.open = deals.ask = ''; deals.n = deals.all ? 20 : 8; return findDraw(`[data-action="finds-chip"][data-value="${deals.chip}"]`);
       case 'finds-open': return findOpen(actEl.dataset.id);
