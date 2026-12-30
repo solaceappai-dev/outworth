@@ -945,7 +945,7 @@ function barTools(open, type = !isPlan(ui.view)) { // on Plan the filters come f
   if (had && !open) render(); else renderTopbar();
   (open && type ? $('#search') : $('.bar-find'))?.focus({ preventScroll: true });
 }
-const moneyTabs = () => `<div class="segmented money-tabs" role="group" aria-label="Money">${[['now', 'Now', ui.moneyTab === 'now'], ['numbers', 'My numbers', ui.moneyTab === 'numbers'], ['grow', 'Own', inGrow()]].map(([k, l, on]) => `<button class="${on ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${on}">${l}</button>`).join('')}</div>`;
+const moneyTabs = () => `<div class="segmented money-tabs" role="group" aria-label="Money">${[['now', 'Now', ui.moneyTab === 'now'], ['finds', 'Deals', ui.moneyTab === 'finds'], ['grow', 'Own', inGrow()], ['numbers', findSlim() ? 'Numbers' : 'My numbers', ui.moneyTab === 'numbers']].map(([k, l, on]) => `<button class="${on ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${on}">${l}</button>`).join('')}</div>`;
 const moneySub = () => `<div class="segmented money-tabs money-sub" role="group" aria-label="Own" ${inGrow() ? '' : 'hidden'}>${GROW_TABS.map(([k, l]) => `<button class="${growTab() === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${growTab() === k}">${l}</button>`).join('')}</div>`;
 // On a phone: one slim bar. The second row of tabs sits at the top of the page and scrolls away with it.
 const moneyBar = () => `<div class="fd-bar mn-bar"><h1 class="sr-only">Money</h1>${moneyTabs()}<button class="btn btn-primary" data-action="new" aria-label="New">${I.plus}</button></div>`;
@@ -2990,8 +2990,8 @@ function moneyOwnHTML(f) {
   const w = wayNow(f), key = ui.ownOpen === undefined ? WAYS[0].id : ui.ownOpen;
   return `<div class="ow"><div class="money-top"><section class="ow-card ow-hero"><h2>Your way out</h2>${w.need > 0 ? wayMeterHTML(w, true) : '<p>Add what your essentials cost to see how much of them your own things pay for.</p><button class="btn btn-primary" data-action="money-numbers">Add my numbers</button>'}</section>${pageMax('money')}</div>
     <p class="ow-lead">Your salary and side work are the <b>fuel</b>. The way out is what you turn it into: <b>things you own that pay you</b>.</p>
+    ${dealDoor(f)}
     <section class="bms td-list ow-list" aria-label="Five ways to own"><div><h2 class="ow-h">Five ways to own</h2><p class="ow-sub">${WAYS.some((x) => wayLock(x, f)) ? 'The first three take time, not much money. The last two can wait, but the first step is free.' : 'The first three take time, not much money. The last two take money, so go slowly.'}</p></div>${WAYS.map((x, i) => wayRowHTML(x, i + 1, x.id === key, f)).join('')}</section>
-    <section class="ow-card ow-next"><div><h2>Your best deals</h2><p>Real businesses and rental buildings in Florida, online businesses from anywhere, and unusual ways to own most people never hear about.</p></div><div class="td-acts"><button class="btn btn-primary" data-action="goto-finds">See my deals</button></div></section>
     <section class="ow-card ow-next"><div><h2>Thinking of buying something?</h2><p>Run a rental, a Section 8 home or a business through the numbers before you get excited. No cash yet? Most people don't have it. There are ways in that need less.</p></div><div class="td-acts"><button class="btn" data-action="goto-deal">Check a deal</button><button class="btn" data-action="goto-starts">Ways in with little cash</button></div></section>
     ${wayAskHTML()}${waySortHTML()}
     <p><button class="link-btn" data-action="goto-ideas">I need cash this month instead</button></p>
@@ -3001,7 +3001,7 @@ function moneyOwnHTML(f) {
 const dealNow = () => cleanDeal(money().deal);
 function openDeal(kind, wait) { if (ui.modal) closeModal(); if (DEAL_PICKS.kind.includes(kind)) { money().deal = { ...dealNow(), kind, ...(wait ? { seller: 'yes' } : {}) }; save(); } ui.moneyTab = 'deal'; switchView('money'); $('#view').scrollTop = 0; }
 function openStarts() { if (ui.modal) closeModal(); ui.moneyTab = 'starts'; switchView('money'); $('#view').scrollTop = 0; }
-const DEAL_CLIPS = { live: 2, rent: 3, biz: 10, net: 8, odd: 17 };
+const DEAL_CLIPS = { live: 2, rent: 3, biz: 10, net: 8, odd: 17, door: 15 };
 const dealMax = (kind) => (matchMedia('(prefers-reduced-motion: reduce)').matches ? '<span class="mascot page-max dl-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>' : `<span class="mascot page-max bm-max dl-max" data-max="deal-${kind}" aria-hidden="true"><video src="mascot-${DEAL_CLIPS[kind]}.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>`);
 const dealUnit = (k) => (['downLive', 'down', 'rate', 'insure', 'own', 'empty', 'fix', 'man', 'bdown', 'brate'].includes(k) ? '%' : k === 'units' ? '' : '$');
 const dealSays = (k, v) => (dealUnit(k) === '%' ? `${v}%` : k === 'units' ? plural(v, 'home') : fmtMoney(Number(v) || 0));
@@ -3087,7 +3087,7 @@ shortMedia.addEventListener('change', () => render());
 // Online and Unusual need no account, so their tabs are always there. The other two show once we know you have them.
 const isExtra = () => ['net', 'odd'].includes(deals.kind);
 const findKinds = () => `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings'], ['net', 'Online'], ['odd', 'Unusual']].filter(([k]) => ['net', 'odd'].includes(k) || !deals.data || deals.data[k]).map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === deals.kind}">${l}</button>`).join('')}</span>`;
-const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="goto-own" aria-label="Back to ways to own"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 class="sr-only">Best deals</h1>${findKinds()}</div>`;
+const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="finds-back" aria-label="Back to Money"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 class="sr-only">Best deals</h1>${findKinds()}</div>`;
 async function dealsLoad() {
   if (deals.busy) return; deals.busy = true; deals.err = ''; let err = '';
   try {
@@ -3096,9 +3096,22 @@ async function dealsLoad() {
     deals.data = d; if (!isExtra() && !d[deals.kind]) deals.kind = d.biz ? 'biz' : 'home';
   } catch (e) { err = e.code === 'web' ? 'web' : ['out', 'expired', 401].includes(e.code) ? 'out' : e.code === 0 ? 'offline' : 'none'; }
   deals.busy = false; deals.err = err; deals.who = session()?.refresh || ''; deals.day = todayStr();
-  if (ui.view === 'money' && ui.moneyTab === 'finds') render();
+  if (ui.view === 'money' && ui.moneyTab === 'finds') render(); else { const e = $('#deal-door .od-in'); if (e && !err && !e.contains(document.activeElement)) e.innerHTML = doorIn(); }
 }
-function openFinds() { if (ui.modal) closeModal(); ui.moneyTab = 'finds'; deals.all = false; findReset(); deals.err = ''; if (deals.day !== todayStr()) deals.data = null; if (net.day !== todayStr()) Object.assign(net, { rows: null, all: false }); net.err = ''; switchView('money'); $('#view').scrollTop = 0; }
+// The way in to Best deals, on Now and on Own. With an account it shows today's real top pick, asked for once a day.
+let doorDay = '';
+function dealDoor(f = facts()) {
+  if (cloudOn() && session() && !deals.busy && deals.day !== todayStr() && doorDay !== todayStr()) { doorDay = todayStr(); setTimeout(dealsLoad); }
+  return `<section class="ow-door" id="deal-door" aria-label="Your best deals">${dealMax('door')}<div class="od-in">${doorIn(f)}</div></section>`;
+}
+function doorIn(f = facts()) {
+  const data = session() ? deals.data : null, kind = data?.biz ? 'biz' : data?.home ? 'home' : '', d = kind && data[kind].list[0], go = (k, l, cls = '') => `<button class="btn${cls}" data-action="goto-finds" data-value="${k}">${l}</button>`;
+  const kinds = [['biz', 'Businesses'], ['home', 'Buildings'], ['net', 'Online'], ['odd', 'Unusual']].filter(([k]) => !data || data[k] || ['net', 'odd'].includes(k));
+  return `<h2>Your best deals</h2>${d ? `<p>Owning things that pay you is the way out. This is today's top pick.</p>
+    <div class="od-top"><h3>${esc(cut(d.title, 60))}</h3><small>${esc(kind === 'biz' ? d.place : `${d.addr}, ${d.city}`)}</small><p class="od-nums"><span><b>${fmtMoney(d.left)}</b> could be left a month</span><span><b>${fmtMoney(d.cash)}</b> to start${kind === 'biz' && !d.stated ? ', if half down' : ''}</span></p><p class="od-fine">${kind === 'biz' ? "Based on the seller's figures, not checked." : 'An estimate, not a promise.'}${findLock(f)}</p></div>` : `<p>Owning things that pay you is the way out. See real businesses and buildings for sale, and ways in most people never hear about.${findLock(f)}</p>`}
+    ${go(kind || 'net', d ? 'See this deal' : 'See deals', ' btn-primary')}<div class="od-kinds" role="group" aria-label="Go straight to">${kinds.map(([k, l]) => go(k, l)).join('')}</div>`;
+}
+function openFinds(kind = '') { if (ui.modal) closeModal(); if (['biz', 'home', 'net', 'odd'].includes(kind)) deals.kind = kind; ui.findsFrom = ui.view === 'money' && inGrow() ? 'own' : 'now'; ui.moneyTab = 'finds'; deals.all = false; findReset(); deals.err = ''; if (deals.day !== todayStr()) deals.data = null; if (net.day !== todayStr()) Object.assign(net, { rows: null, all: false }); net.err = ''; switchView('money'); $('#view').scrollTop = 0; }
 // A street photo of the building, asked for once per visit and kept only in memory. No photo, no gap: the card just has none.
 const findPics = new Map();
 async function findPic(d) {
@@ -3130,7 +3143,7 @@ function findWatch() {
 }
 const findGet = (id) => { if (isExtra()) return (deals.kind === 'net' ? net.rows || [] : ODD).find((d) => d.id === id); const L = deals.data?.[deals.kind]; return L && [...L.list, ...L.rest].find((d) => d.id === id); };
 function moneyFindsHTML(f) {
-  const kind = deals.kind, top = findSlim() ? '' : `${dealBack}<div class="fd-top"><h2 class="ow-h">Your best deals</h2>${findKinds()}</div>`;
+  const kind = deals.kind, top = findSlim() ? '' : `<div class="fd-top"><h2 class="ow-h">Your best deals</h2>${findKinds()}</div>`;
   if (deals.data && !session()) deals.data = null; // signed out since
   if (isExtra()) return extraHTML(f, top);
   if (!deals.data) {
@@ -4490,7 +4503,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
     { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
     { group: 'Actions', icon: I.spark, t: 'Play The Way Out: six missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
-    { group: 'Actions', icon: I.money, t: 'Your best deals: businesses, buildings, online and unusual', run: openFinds },
+    { group: 'Actions', icon: I.money, t: 'Your best deals: businesses, buildings, online and unusual', run: () => openFinds() },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Today' : 'Hide the quotes on Today', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
     { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (gotoPath(), askClaude()) : openProfile()) },
@@ -4750,7 +4763,7 @@ function splitPay(f, plan, each, share) {
 /* Money now: what you see */
 // Ideas for quick cash sit behind Way out, one tap away.
 const GROW_TABS = [['own', 'Way out'], ['plan', 'Plan'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth']];
-const growTab = () => (['ideas', 'deal', 'starts', 'finds'].includes(ui.moneyTab) ? 'own' : ui.moneyTab), inGrow = () => GROW_TABS.some(([k]) => k === growTab());
+const growTab = () => (['ideas', 'deal', 'starts'].includes(ui.moneyTab) ? 'own' : ui.moneyTab), inGrow = () => GROW_TABS.some(([k]) => k === growTab());
 const dayText = (iso, o = { weekday: 'long', month: 'long', day: 'numeric' }) => dateOf(iso).toLocaleDateString(undefined, o), shortDay = (iso) => dayText(iso, { month: 'short', day: 'numeric' });
 const byDay = (iso) => { const n = daysBetween(todayStr(), iso); return n <= 0 ? 'today' : n === 1 ? 'by tomorrow' : n < 7 ? `by ${dayText(iso, { weekday: 'long' })}` : `by ${shortDay(iso)}`; };
 // A debt is paid for a due date when it was logged for it, or when this month's plan payment was already made.
@@ -4845,8 +4858,8 @@ function nowSetupHTML(s) {
     <p class="lg-err" id="nw-err" role="alert"></p><p class="nw-note">This stays on your device. No account number and no bank login.</p></div>${pageMax('money')}</section>`;
 }
 function moneyNowHTML() {
-  const s = nowFacts(); if (s.state !== 'ok' || ui.nowEdit) return `<div class="nw">${nowSetupHTML(s)}${payAskHTML()}</div>`;
-  return `<div class="nw">${nowTop(s)}<div id="nw-rest" class="nw">${nowRestHTML(s)}</div>${payAskHTML()}</div>`;
+  const s = nowFacts(); if (s.state !== 'ok' || ui.nowEdit) return `<div class="nw">${ui.nowEdit ? '' : dealDoor()}${nowSetupHTML(s)}${payAskHTML()}</div>`;
+  return `<div class="nw">${nowTop(s)}${dealDoor()}<div id="nw-rest" class="nw">${nowRestHTML(s)}</div>${payAskHTML()}</div>`;
 }
 // Typing a balance updates everything around the field, never the field.
 function refreshNow() {
@@ -6274,7 +6287,8 @@ document.addEventListener('click', (e) => {
       case 'goto-own': return openOwn();
       case 'goto-deal': return openDeal(actEl.dataset.kind, actEl.dataset.wait);
       case 'goto-starts': return openStarts();
-      case 'goto-finds': return openFinds();
+      case 'goto-finds': return openFinds(actEl.dataset.value);
+      case 'finds-back': return ui.findsFrom === 'own' ? openOwn() : (ui.moneyTab = 'now', switchView('money'), $('#view').scrollTop = 0);
       case 'finds-retry': deals.err = net.err = ''; return render();
       case 'finds-clear': deals.f = { price: '250000' }; deals.open = ''; deals.n = 8; return findDraw('.fd-picks select');
       case 'finds-any': deals.f.price = ''; netMore(); return findDraw('[data-pick="price"]');
@@ -6326,7 +6340,7 @@ document.addEventListener('click', (e) => {
       }
       case 'goto-money': ui.moneyTab = 'plan'; return switchView('money');
       case 'money-update': ui.moneyTab = 'numbers'; return switchView('money');
-      case 'money-tab': if (inGrow()) ui.growTab = growTab(); ui.nowEdit = false; ui.nowDraft = null; ui.moneyTab = actEl.dataset.tab === 'grow' ? ui.growTab || 'own' : actEl.dataset.tab; render(); $('#view').scrollTop = 0; return;
+      case 'money-tab': if (actEl.dataset.tab === 'finds') return openFinds(); if (inGrow()) ui.growTab = growTab(); ui.nowEdit = false; ui.nowDraft = null; ui.moneyTab = actEl.dataset.tab === 'grow' ? ui.growTab || 'own' : actEl.dataset.tab; render(); $('#view').scrollTop = 0; return;
       case 'money-start': { const m = money(); const miss = m.pay === '' ? 'pay' : !Number(m.essentials) ? 'essentials' : ''; if (miss) { toast(miss === 'pay' ? 'Add your take-home pay. Zero is fine.' : 'Add what your essentials cost a month.'); $(`#view [data-money="${miss}"]`)?.focus(); return; } ui.moneyTab = 'now'; commit(() => { m.started = true; snapshotMoney(); }, { immediate: true }); $('#view').scrollTop = 0; return; }
       case 'money-method': return commit(() => { money().method = actEl.dataset.method; });
       case 'use-target': return commit(() => { money().extraDebt = Number(actEl.dataset.extra) || 0; });
