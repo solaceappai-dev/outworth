@@ -297,6 +297,38 @@ function findSays(kind, d, money = (v) => '$' + Math.round(v).toLocaleString('en
     msg: `Hi, is ${d.addr} in ${d.city} still for sale? Is each unit rented, and for how much? I would also like to know if the seller would consider financing it.`,
     foot: d.mark === 'none' ? 'Check the number of homes, the rent and the insurance before anything else.' : 'An estimate: 20% down at 7%, with typical rent for the ZIP. Check the real rent and get an insurance quote first.' };
 }
+// Online businesses, from Empire Flippers' public list. Only plain fields are kept, and links are built here, never taken from the feed.
+const NET_KINDS = { 'Amazon FBA': 'Amazon store', 'Amazon FBM': 'Amazon store', 'Amazon KDP': 'Book business', 'Amazon Merch': 'Print-on-demand shop', eCommerce: 'Online store', DropShipping: 'Dropshipping store', YouTube: 'YouTube channel', 'Display Advertising': 'Content site', Affiliate: 'Content site', 'Amazon Associates': 'Content site', Subscription: 'Subscription business', 'Digital Product': 'Digital products', SaaS: 'Software service', Application: 'App', Agency: 'Agency', Service: 'Service business', 'Info Product': 'Online courses', Newsletter: 'Newsletter' };
+function cleanNet(rows, now = Date.now()) {
+  const n = (v, a, b) => Number.isFinite(v) && v >= a && v <= b, s = (v, m) => String(v ?? '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, m), seen = new Set();
+  return (Array.isArray(rows) ? rows : []).filter((d) => d && d.listing_status === 'For Sale' && !d.unpriced && Number.isInteger(d.listing_number) && n(d.listing_price, 1000, 1e8) && n(d.average_monthly_net_profit, 1, 1e7) && !seen.has(d.listing_number) && seen.add(d.listing_number)).map((d) => {
+    const born = Date.parse(d.first_made_money_at), hours = n(d.hours_worked_per_week, 0, 168) ? Math.max(1, Math.round(d.hours_worked_per_week)) : 0, trend = n(d.net_profit_trend_percent, -100, 1e6) ? d.net_profit_trend_percent : null;
+    const niche = s(d.niches?.[0]?.niche, 40), risk = Array.isArray(d.risks) ? s(d.risks[0], 220) : '';
+    return { id: `net-${d.listing_number}`, url: `https://empireflippers.com/listing/${d.listing_number}/`, title: (NET_KINDS[d.monetizations?.[0]?.monetization] || 'Online business') + (niche ? `, ${/^[A-Z]+$/.test(niche) ? niche : niche.toLowerCase()}` : ''),
+      price: d.listing_price, left: d.average_monthly_net_profit, hours, trend, risk, since: born > 0 && born < now ? new Date(born).getUTCFullYear() : 0, mark: trend !== null && trend <= -10 ? 'fall' : !(now - born > 730 * 864e5) ? 'new' : hours > 20 ? 'job' : !hours || trend === null ? 'gap' : '' };
+  });
+}
+const netHours = (d) => (d.hours ? `${d.hours} hour${d.hours === 1 ? '' : 's'} a week` : 'Hours not stated');
+const netTrend = (d) => (d.trend === null ? 'Trend not stated' : d.trend >= 10 ? 'Profit growing' : d.trend > -10 ? 'Profit steady' : 'Profit falling');
+const netTag = (d) => ({ fall: 'Profit is falling', new: 'Under 2 years old', job: 'Over 20 hours a week' })[d.mark] || netTrend(d);
+const netWhy = (d) => `${d.hours ? `The owner spends about ${netHours(d)} on it. ` : ''}${d.trend === null ? '' : `Profit is ${d.trend >= 10 ? 'growing' : d.trend > -10 ? 'holding steady' : 'falling'}. `}${{ fall: 'Find out why before anything else.', new: 'It has little history, so the numbers may not last.', gap: 'The ad leaves something out, so ask about it first.' }[d.mark] || 'Check that sales do not depend on the owner or on one product.'}`;
+// Steady ones first, then the ones under $100,000, then the quickest to earn back their price.
+function netPick(rows, v) {
+  const by = { left: (d) => -d.left, price: (d) => d.price }[v.sort] || ((d) => (d.price <= 100000 ? 0 : 1e6) + d.price / d.left);
+  return rows.filter((d) => d.price <= (+v.price || Infinity) && (!v.time || (d.hours && d.hours <= +v.time)) && (!v.risk || !['fall', 'new'].includes(d.mark))).sort((a, b) => !!a.mark - !!b.mark || by(a) - by(b));
+}
+// Unusual ways to own. A guide, not listings: what it takes, what can go wrong, the first step and the official page.
+const ODD = [
+  { id: 'odd-parking', title: 'Rent ground to parking or storage', cash: 40000, time: 'few', pay: 'soon', risk: 'Medium', ic: 'sign', one: 'RVs, boats, trucks or trailers', why: 'You own or lease the ground and others pay to use it. Nobody lives there, and there is little to repair.', bad: 'The county or city may not allow it. Check zoning before you pay for anything.', step: 'Look up the zoning of one empty lot, then ask the county if outdoor storage is allowed there.', src: ['Hillsborough zoning lookup', 'https://hcfl.gov/businesses/development-services-records/zoning-records-searches'] },
+  { id: 'odd-leftover', title: 'Land nobody bid on', cash: 3000, time: 'few', pay: 'later', risk: 'Higher', ic: 'lot', one: 'Left over from county tax sales', why: 'In Florida, 90 days after a tax sale with no buyer, anyone can buy the land for the opening bid plus later taxes.', bad: 'Much of it is hard to use, and the title may need legal work before you can resell it.', step: 'Get the "List of Lands Available" from your county clerk and look up one parcel on the map.', src: ['Duval clerk guide', 'https://www.duvalclerk.gov/departments/county-services/tax-deed-files'] },
+  { id: 'odd-taxcert', title: 'Cover a late property tax bill', cash: 1000, time: 'none', pay: 'later', risk: 'Medium', ic: 'doc', one: 'Tax certificates, up to 18% interest', why: 'You pay the overdue tax and earn interest when the owner pays it back. The bidder who accepts the lowest rate wins.', bad: 'Bidding often pushes the rate far below 18%, and your money is stuck until the owner pays.', step: 'Read how your county runs its sale. They are held by June 1 each year.', src: ['Volusia tax collector guide', 'https://www.volusiatax.gov/taxes/tax-certificate-info.html'] },
+  { id: 'odd-surplus', title: 'Extra land the county sells', cash: 10000, time: 'few', pay: 'later', risk: 'Medium', ic: 'barn', one: 'Sealed bids and online auctions', why: 'Governments sell land they no longer need, and most people never see the notices.', bad: 'It is sold as it is, and bids usually need a deposit.', step: 'Open one county list and see what is for sale and what the deposit is.', src: ['Miami-Dade properties for sale', 'https://www.miamidade.gov/realestate/properties-for-sale.asp'] },
+  { id: 'odd-song', title: 'Own part of a song', cash: 5000, time: 'none', pay: 'soon', risk: 'Higher', ic: 'note', one: 'Paid when the music is played', why: 'You buy the right to future royalty checks. There is no work to do.', bad: 'Income usually fades as a song gets older, and it can be hard to resell.', step: "Look at three past sales and compare the price with last year's income.", src: ['Royalty Exchange questions', 'https://royaltyexchange.com/faq'] },
+  { id: 'odd-nasa', title: 'Build on a NASA invention', cash: 2000, time: 'job', pay: 'later', risk: 'Higher', ic: 'bulb', one: 'No upfront license fee for startups', why: 'NASA licenses its patents, and new companies can start with no upfront fee.', bad: 'Others can license the same idea, and you still have to build and sell the product. Most new products fail.', step: 'Search the NASA patent list for one software idea you could sell to businesses.', src: ['NASA licensing', 'https://technology.nasa.gov/license'] },
+  { id: 'odd-gov', title: 'Sell to the government', cash: 2000, time: 'job', pay: 'soon', risk: 'Medium', ic: 'doc', one: 'A steady customer for a business you own', why: 'Agencies buy cleaning, software, repairs and more, and some work is set aside for small firms.', bad: 'The paperwork is slow, and a first win can take months.', step: 'Search for one service in Florida and read what a winning bid has to include.', src: ['SAM.gov opportunities', 'https://sam.gov/opportunities'] },
+  { id: 'odd-liquor', title: 'Florida liquor license drawing', cash: 100, time: 'none', pay: 'later', risk: 'Long shot', ic: 'tick', one: 'A yearly drawing with a small entry fee', why: 'Winners earn the right to apply for a license that is limited in number. There were 63 in the 2026 drawing.', bad: 'It is a drawing, so expect to lose the fee. A winner still has to qualify and pay for the license.', step: 'Entries closed September 30 in 2026. Check the state page in August for the next one.', src: ['State announcement', 'https://www2.myfloridalicense.com/florida-dbpr-announces-quota-beverage-licenses-2026-entry-period/'] },
+];
+const oddPick = (v) => ODD.filter((d) => d.cash <= (+v.cash || Infinity) && (!v.time || d.time === 'none' || d.time === v.time) && (!v.pay || d.pay === v.pay) && (!v.risk || d.risk === 'Medium'));
 /* ---------- End of deals, pure part ---------- */
 /* ---------- Life: three taps a week. Pure part first. ---------- */
 // Six areas are asked about, three a week. Answers are 0 (poor), 1 or 2 (good). Money and progress are read from the app.
@@ -877,7 +909,7 @@ function renderTopbar() {
     </select></span>`;
   // Sorting tools wait until there is a list worth sorting, or one of them is on.
   const many = state.items.length > 5, showFilters = isPlan(ui.view) && (many || Object.values(f).some((x) => x !== 'all'));
-  if (ui.view === 'money' && moneyReady() && findSlim()) { $('#topbar').innerHTML = ui.moneyTab === 'finds' ? findBar() : moneyBar(); return; }
+  if (ui.view === 'money' && moneyReady() && findSlim()) { $('#topbar').innerHTML = ui.moneyTab === 'finds' ? findBar() : moneyBar(); const on = $('.fd-bar [aria-pressed="true"]'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 60; return; }
   const search = `<label class="search">${I.search}<input id="search" type="search" placeholder="Search" value="${esc(ui.query)}" aria-label="Search items"><kbd>/</kbd></label>`;
   const views = () => `<div class="segmented" role="group" aria-label="Show goals as">${[['board', 'List'], ['roadmap', 'Timeline']].map(([k, l]) => `<button class="${ui.view === k ? 'active' : ''}" data-action="view" data-view="${k}" aria-pressed="${ui.view === k}">${l}</button>`).join('')}</div>`;
   const group = () => (ui.view === 'board' && (many || ui.groupBy !== 'domain') ? `<div class="segmented" role="group" aria-label="Group by">
@@ -2959,7 +2991,7 @@ function moneyOwnHTML(f) {
   return `<div class="ow"><div class="money-top"><section class="ow-card ow-hero"><h2>Your way out</h2>${w.need > 0 ? wayMeterHTML(w, true) : '<p>Add what your essentials cost to see how much of them your own things pay for.</p><button class="btn btn-primary" data-action="money-numbers">Add my numbers</button>'}</section>${pageMax('money')}</div>
     <p class="ow-lead">Your salary and side work are the <b>fuel</b>. The way out is what you turn it into: <b>things you own that pay you</b>.</p>
     <section class="bms td-list ow-list" aria-label="Five ways to own"><div><h2 class="ow-h">Five ways to own</h2><p class="ow-sub">${WAYS.some((x) => wayLock(x, f)) ? 'The first three take time, not much money. The last two can wait, but the first step is free.' : 'The first three take time, not much money. The last two take money, so go slowly.'}</p></div>${WAYS.map((x, i) => wayRowHTML(x, i + 1, x.id === key, f)).join('')}</section>
-    <section class="ow-card ow-next"><div><h2>Your best deals</h2><p>Real businesses and small rental buildings for sale in Florida. We look every day and keep only the best few.</p></div><div class="td-acts"><button class="btn btn-primary" data-action="goto-finds">See my deals</button></div></section>
+    <section class="ow-card ow-next"><div><h2>Your best deals</h2><p>Real businesses and rental buildings in Florida, online businesses from anywhere, and unusual ways to own most people never hear about.</p></div><div class="td-acts"><button class="btn btn-primary" data-action="goto-finds">See my deals</button></div></section>
     <section class="ow-card ow-next"><div><h2>Thinking of buying something?</h2><p>Run a rental, a Section 8 home or a business through the numbers before you get excited. No cash yet? Most people don't have it. There are ways in that need less.</p></div><div class="td-acts"><button class="btn" data-action="goto-deal">Check a deal</button><button class="btn" data-action="goto-starts">Ways in with little cash</button></div></section>
     ${wayAskHTML()}${waySortHTML()}
     <p><button class="link-btn" data-action="goto-ideas">I need cash this month instead</button></p>
@@ -2969,7 +3001,7 @@ function moneyOwnHTML(f) {
 const dealNow = () => cleanDeal(money().deal);
 function openDeal(kind, wait) { if (ui.modal) closeModal(); if (DEAL_PICKS.kind.includes(kind)) { money().deal = { ...dealNow(), kind, ...(wait ? { seller: 'yes' } : {}) }; save(); } ui.moneyTab = 'deal'; switchView('money'); $('#view').scrollTop = 0; }
 function openStarts() { if (ui.modal) closeModal(); ui.moneyTab = 'starts'; switchView('money'); $('#view').scrollTop = 0; }
-const DEAL_CLIPS = { live: 2, rent: 3, biz: 10 };
+const DEAL_CLIPS = { live: 2, rent: 3, biz: 10, net: 8, odd: 17 };
 const dealMax = (kind) => (matchMedia('(prefers-reduced-motion: reduce)').matches ? '<span class="mascot page-max dl-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>' : `<span class="mascot page-max bm-max dl-max" data-max="deal-${kind}" aria-hidden="true"><video src="mascot-${DEAL_CLIPS[kind]}.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>`);
 const dealUnit = (k) => (['downLive', 'down', 'rate', 'insure', 'own', 'empty', 'fix', 'man', 'bdown', 'brate'].includes(k) ? '%' : k === 'units' ? '' : '$');
 const dealSays = (k, v) => (dealUnit(k) === '%' ? `${v}%` : k === 'units' ? plural(v, 'home') : fmtMoney(Number(v) || 0));
@@ -3045,26 +3077,28 @@ function moneyStartsHTML(f) {
 }
 /* ---------- Deals: the top pick, then a list to look through ---------- */
 // The list is private: it comes only to someone signed in.
-const deals = { data: null, busy: false, err: '', who: '', kind: '', ask: '', open: '', all: false, chip: '', area: '', sort: '', n: 8 };
-const findReset = () => Object.assign(deals, { ask: '', open: '', chip: '', area: '', sort: '', n: deals.all ? 20 : 8 });
+const deals = { data: null, busy: false, err: '', who: '', kind: '', ask: '', open: '', all: false, chip: '', area: '', sort: '', n: 8, f: { price: '250000' } };
+const findReset = () => Object.assign(deals, { f: { price: '250000' }, ask: '', open: '', chip: '', area: '', sort: '', n: deals.all ? 20 : 8 });
 // On a phone every page swaps its header for one slim bar, so the page itself gets the screen.
 const slimMedia = matchMedia('(max-width: 760px)'), findSlim = () => slimMedia.matches;
 slimMedia.addEventListener('change', () => render());
 const shortMedia = matchMedia('(max-height: 480px)'), slimBar = () => slimMedia.matches || (shortMedia.matches && !(ui.view === 'money' && moneyReady())); // a phone on its side counts too
 shortMedia.addEventListener('change', () => render());
-const findKinds = () => (deals.data?.biz && deals.data.home && session() ? `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings']].map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === deals.kind}">${l}</button>`).join('')}</span>` : '');
-const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="goto-own" aria-label="Back to ways to own"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Best deals</h1>${findKinds()}</div>`;
+// Online and Unusual need no account, so their tabs are always there. The other two show once we know you have them.
+const isExtra = () => ['net', 'odd'].includes(deals.kind);
+const findKinds = () => `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings'], ['net', 'Online'], ['odd', 'Unusual']].filter(([k]) => ['net', 'odd'].includes(k) || !deals.data || deals.data[k]).map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === deals.kind}">${l}</button>`).join('')}</span>`;
+const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="goto-own" aria-label="Back to ways to own"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 class="sr-only">Best deals</h1>${findKinds()}</div>`;
 async function dealsLoad() {
   if (deals.busy) return; deals.busy = true; deals.err = ''; let err = '';
   try {
     if (!cloudOn()) throw cloudErr('web'); if (!session()) throw cloudErr('out');
     const token = await inTurn(() => cloudToken()), d = cleanDeals(await cloudCall('/rest/v1/deals?select=kind,data,updated_at', { token })); if (!d.biz && !d.home) throw new Error('none');
-    deals.data = d; if (!d[deals.kind]) deals.kind = d.biz ? 'biz' : 'home';
+    deals.data = d; if (!isExtra() && !d[deals.kind]) deals.kind = d.biz ? 'biz' : 'home';
   } catch (e) { err = e.code === 'web' ? 'web' : ['out', 'expired', 401].includes(e.code) ? 'out' : e.code === 0 ? 'offline' : 'none'; }
   deals.busy = false; deals.err = err; deals.who = session()?.refresh || ''; deals.day = todayStr();
   if (ui.view === 'money' && ui.moneyTab === 'finds') render();
 }
-function openFinds() { if (ui.modal) closeModal(); ui.moneyTab = 'finds'; deals.all = false; findReset(); deals.err = ''; if (deals.day !== todayStr()) deals.data = null; switchView('money'); $('#view').scrollTop = 0; }
+function openFinds() { if (ui.modal) closeModal(); ui.moneyTab = 'finds'; deals.all = false; findReset(); deals.err = ''; if (deals.day !== todayStr()) deals.data = null; if (net.day !== todayStr()) Object.assign(net, { rows: null, all: false }); net.err = ''; switchView('money'); $('#view').scrollTop = 0; }
 // A street photo of the building, asked for once per visit and kept only in memory. No photo, no gap: the card just has none.
 const findPics = new Map();
 async function findPic(d) {
@@ -3094,10 +3128,11 @@ function findWatch() {
   findEye?.disconnect(); const T = $$('.fd-th[data-ask]'); if (!T.length || !window.IntersectionObserver) return;
   findEye = new IntersectionObserver((E) => E.forEach((e) => { if (!e.isIntersecting) return; findEye.unobserve(e.target); const d = deals.data?.home?.list.find((x) => x.id === e.target.dataset.pic); if (d) findAsk(d); }), { threshold: 0.5 }); T.forEach((e) => findEye.observe(e));
 }
-const findGet = (id) => { const L = deals.data?.[deals.kind]; return L && [...L.list, ...L.rest].find((d) => d.id === id); };
+const findGet = (id) => { if (isExtra()) return (deals.kind === 'net' ? net.rows || [] : ODD).find((d) => d.id === id); const L = deals.data?.[deals.kind]; return L && [...L.list, ...L.rest].find((d) => d.id === id); };
 function moneyFindsHTML(f) {
   const kind = deals.kind, top = findSlim() ? '' : `${dealBack}<div class="fd-top"><h2 class="ow-h">Your best deals</h2>${findKinds()}</div>`;
   if (deals.data && !session()) deals.data = null; // signed out since
+  if (isExtra()) return extraHTML(f, top);
   if (!deals.data) {
     if (deals.err === 'out' && (session()?.refresh || '') !== deals.who) deals.err = ''; // a new sign-in since
     if (!deals.err) setTimeout(dealsLoad);
@@ -3123,6 +3158,7 @@ function findMsg(d, x, f, top) {
 }
 // The top pick: always one that passes every check.
 function findCardHTML(f = facts()) {
+  if (isExtra()) return extraCard(f);
   const kind = deals.kind, d = deals.data[kind].list[0], x = findSays(kind, d, fmtMoney), biz = kind === 'biz';
   if (findSlim()) return `<p class="fd-rank">Your top pick</p><div class="fd-cap"><h3>${esc(cut(d.title, 60))}</h3><p class="fd-where">${esc(biz ? [x.where, x.short].join(', ') : `${d.addr}, ${d.city}`)}</p><p class="fd-big"><b>${fmtMoney(d.left)}</b> could be left for you each month</p></div>
     <div class="fd-mix">${biz ? '' : findPicHTML(d)}<div class="fd-two"><div><b>${fmtMoney(d.cash)}</b>${biz && !d.stated ? 'to start, if half down' : 'cash to start'}</div><div><b>${fmtMoney(d.price)}</b>price</div></div></div>
@@ -3134,12 +3170,14 @@ function findCardHTML(f = facts()) {
     <p class="fd-foot">${esc(x.foot)}</p>`;
 }
 function findRow(d, f) {
+  if (isExtra()) return extraRow(d, f);
   const kind = deals.kind, biz = kind === 'biz', open = deals.open === d.id, x = findSays(kind, d, fmtMoney), num = (v, l) => `<span class="fd-num"><b>${v}</b>${l}</span>`;
   const nums = d.left === null ? num(fmtMoney(d.price), 'price') : findGood(d) || d.left >= 0 ? num(fmtMoney(d.left), findSlim() ? 'a month' : 'left a month') + num(fmtMoney(d.cash), 'to start') : num(fmtMoney(-d.left), 'short a month') + num(fmtMoney(d.price), 'price');
   return `<article class="fd-row${open ? ' open' : ''}"><button class="fd-hit" data-action="finds-open" data-id="${esc(d.id)}" aria-expanded="${open}">${findThumb(d)}<span class="fd-nm${biz ? '' : ' hm'}"><b>${esc(cut(d.title, 62))}</b><small>${esc(biz ? x.where : `${d.addr}, ${d.city}`)}</small><small class="fd-tag${findGood(d) ? '' : ' off'}">${esc(x.short)}</small></span><span class="fd-nums">${nums}</span><svg class="fd-chev" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 7l5 5 5-5"/></svg></button>
     ${open ? `<div class="fd-body">${!biz && ['', 'fix'].includes(d.mark) ? findPicHTML(d) : ''}<p>${esc(x.why)}${findLock(f)}</p><p>Asking price <b>${fmtMoney(d.price)}</b>.${d.days ? ` Listed ${plural(d.days, 'day')}.` : ''}</p>${findActs(d)}${findMsg(d, x, f)}<p class="fd-foot">${esc(x.foot)}</p></div>` : ''}</article>`;
 }
 function findListHTML(f = facts()) {
+  if (isExtra()) return extraList(f);
   const kind = deals.kind, L = deals.data[kind], P = findPick(L, kind, deals), what = kind === 'biz' ? 'businesses' : 'buildings', total = L.list.length + L.rest.length, show = P.slice(0, deals.n), base = deals.all ? [...L.list, ...L.rest] : L.list.slice(1);
   if (total < 2) return ''; const chips = (deals.all ? FIND_ALL_CHIPS : FIND_CHIPS)[kind].filter((c) => base.some(c[2])), areas = [['jax', 'Jacksonville area'], ['tpa', 'Tampa area'], ['sfl', 'South Florida']].filter(([a]) => base.some((d) => findArea(d) === a)); let was = -1;
   const pick = (k, label, list) => `<select class="input" data-finds="${k}" aria-label="${label}">${list.map(([v, l]) => `<option value="${v}"${deals[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
@@ -3169,12 +3207,87 @@ function findAskFor(id) {
   if (top) { const c = $('#fd-in'); c.classList.add('still'); c.innerHTML = findCardHTML(); } findRows([deals.open], q);
 }
 async function findCopy() { try { await navigator.clipboard.writeText($('#fd-text').textContent); toast('Message copied.'); } catch (e) { const s = getSelection(), g = document.createRange(); g.selectNodeContents($('#fd-text')); s.removeAllRanges(); s.addRange(g); toast('Message selected. Copy it from here.'); } }
+function findPut(it, title) {
+  commit(() => { state.items.unshift(it); log('created', it); }); findDraw(findSel('open', it.id));
+  toast(`"${title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((a) => a.itemId !== it.id); }) });
+}
 function findSave(id) {
+  if (isExtra()) return extraSave(id);
   const d = findGet(id), biz = deals.kind === 'biz', x = d && findSays(deals.kind, d, fmtMoney); if (!d) return; const title = biz ? cut(d.title, 70) : `${d.title} at ${d.addr}`;
   const how = biz ? ['Send the message and ask for three years of tax returns', 'Ask what the seller wants down and the monthly payment', 'Visit it and meet whoever runs it', 'Have an accountant and a lawyer check it before you sign'] : ['Call the agent and ask the real rent', 'Ask if the seller would carry the loan', 'Get an insurance quote for the address', 'Have an inspector and a title company check it before you sign'];
   const it = blankItem({ domain: 'income', title, ideaId: `find:${d.id}`, stage: 'exploring', horizon: 'next', impact: 4, effort: 4, why: `Found ${fmtDate(todayStr())}: ${fmtMoney(d.price)}${findGood(d) && d.left !== null ? `, about ${fmtMoney(d.cash)} to start and ${fmtMoney(d.left)} a month left` : ''}. ${findGood(d) && d.mark !== 'fix' ? '' : x.short + '. '}${x.where}. ${x.foot}${biz ? ' ' + d.url : ''}`, nextAction: how[0], milestones: how.map((text) => ({ id: uid(), text, done: false })) });
-  commit(() => { state.items.unshift(it); log('created', it); }); findDraw(findSel('open', it.id));
-  toast(`"${title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((a) => a.itemId !== it.id); }) });
+  findPut(it, title);
+}
+/* ---------- Best deals: Online and Unusual ---------- */
+// The list of online businesses comes straight from Empire Flippers, and only when the tab is opened. Kept in memory for the day.
+const net = { rows: null, all: false, busy: false, err: '', day: '' };
+const netHost = () => (cloudHost.startsWith(location.origin + '/') ? cloudHost + '/ef' : 'https://api.empireflippers.com');
+async function netLoad(more = false) {
+  if (net.busy) return; net.busy = true; net.err = ''; let err = '';
+  try {
+    let rows = [], page = 1, count = 1;
+    while (rows.length < count && page <= 5) {
+      if (page > 1 || more) await new Promise((r) => setTimeout(r, 1100)); // they ask for no more than one request a second
+      const r = await fetch(`${netHost()}/api/v1/listings/list?limit=100&page=${page}&listing_status=For%20Sale&${more ? 'listing_price_from=250001' : 'listing_price_to=250000'}`, { credentials: 'omit', signal: AbortSignal.timeout(25000) });
+      if (!r.ok) throw new Error('feed'); const d = (await r.json())?.data; if (!Array.isArray(d?.listings)) throw new Error('feed'); if (!d.listings.length) break; rows = rows.concat(d.listings); count = d.count; page++;
+    }
+    const fresh = cleanNet(rows); if (!more && !fresh.length) throw new Error('feed');
+    net.rows = more ? [...(net.rows || []), ...fresh.filter((d) => !net.rows?.some((o) => o.id === d.id))] : fresh; if (more) net.all = true; else net.day = todayStr();
+  } catch (e) { err = navigator.onLine === false || e instanceof TypeError ? 'offline' : 'none'; }
+  net.busy = false; const here = ui.view === 'money' && ui.moneyTab === 'finds' && deals.kind === 'net';
+  if (more && err) { deals.f.price = '250000'; if (here) toast('Could not get the bigger ones. Try again in a minute.'); } else if (!more) net.err = err;
+  if (here) { if (more) findDraw(document.activeElement?.dataset?.pick ? '[data-pick="price"]' : ''); else render(); }
+}
+const netMore = () => { if (deals.kind === 'net' && !deals.f.price && !net.all) netLoad(true); };
+const extraPick = () => (deals.kind === 'net' ? netPick(net.rows || [], deals.f) : oddPick(deals.f));
+const netTop = () => netPick(net.rows || [], deals.f).find((d) => !d.mark);
+const EXTRA_ICONS = { lot: 'M4 20l5-14h6l5 14zM7 13h10M12 6v14', web: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', shop: 'M5 9h14l-1 11H6zM9 9V7a3 3 0 0 1 6 0v2', play: 'M4 5h16v14H4zM10 9l5 3-5 3z', sign: 'M4 4h16v9H4zM9 13v7M15 13v7', note: 'M9 18V6l10-2v12M4 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M14 16a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0', doc: 'M6 3h8l4 4v14H6zM9 12h6M9 16h6', bulb: 'M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 2H9s0-1-1-2z', tick: 'M4 8h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z', barn: 'M4 20V10l8-6 8 6v10zM9 20v-6h6v6' };
+const extraIcon = (d) => EXTRA_ICONS[d.ic || (/YouTube/.test(d.title) ? 'play' : /store|shop/.test(d.title) ? 'shop' : /^Book|courses|Newsletter/.test(d.title) ? 'doc' : 'web')];
+const NET_FOOT = "From Empire Flippers. Seller's figures, before tax and before paying yourself. Ask if the seller would take part of the price over time.";
+function extraActs(d) {
+  const on = findSaved(d), id = esc(d.id), link = (cls, t, u) => `<a class="btn${cls}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`, save = (cls, t) => (on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}On your board</button>` : `<button class="btn${cls}" data-action="finds-save" data-id="${id}">${I.plus}${t}</button>`);
+  return `<div class="fd-go">${deals.kind === 'net' ? link(' btn-primary', 'Open the listing', d.url) + save('', 'Save') : save(' btn-primary', 'Add to my board') + link('', esc(d.src[0]), d.src[1])}</div>`;
+}
+function extraCard(f) {
+  const slim = findSlim(), wrap = (h) => (slim ? `<div class="fd-cap">${h}</div>` : h);
+  if (deals.kind === 'odd') return `<p class="fd-rank">Off the usual path</p>${wrap(`<h3>Ways to own income most people never hear about</h3><p class="${slim ? 'fd-where' : 'fd-why'}">What each one takes, what can go wrong, and the first step.</p>`)}${slim ? '' : `<div class="fd-tags"><span>${ODD.length} ideas</span><span>${ODD.filter((d) => d.cash <= 5000).length} from about $5,000 or less</span></div>`}<p class="fd-why">Looking into any of these is free.${findLock(f)}</p><p class="fd-foot">Dollar amounts are rough starting points, not quotes.</p>`;
+  const d = netTop(); if (!d) return `<p class="fd-rank">Online businesses</p>${wrap('<h3>No steady one matches</h3><p class="fd-where">Loosen a filter to see more.</p>')}<div class="td-acts"><button class="btn" data-action="finds-clear">Clear filters</button></div>`;
+  const big = `<p class="fd-big"><b>${fmtMoney(d.left)}</b>${slim ? ' ' : ''}profit a month, before paying yourself</p>`, two = `<div class="fd-two"><div><b>${fmtMoney(d.price)}</b>price</div><div><b>${plural(Math.round(d.price / d.left), 'month')}</b>to earn the price back, if profit holds</div></div>`, risk = d.risk ? `<p class="fd-why"><b>A risk the ad names:</b> ${esc(d.risk)}</p>` : '';
+  if (slim) return `<p class="fd-rank">Your top pick</p>${wrap(`<h3>${esc(d.title)}</h3><p class="fd-where">${netHours(d)}, ${netTrend(d).toLowerCase()}</p>${big}`)}${two}${f.costlyDebt > 0 ? `<p class="fd-why">${findLock(f)}</p>` : ''}${extraActs(d)}<details class="fd-how"><summary>Seller's figures, not checked</summary><p>${netWhy(d)}</p>${risk}<p>${NET_FOOT}</p></details>`;
+  return `<p class="fd-rank">Your top pick</p><h3>${esc(d.title)}</h3><div class="fd-tags">${[netTrend(d), netHours(d), d.since ? `Since ${d.since}` : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('')}</div>${big}${two}<p class="fd-why">${netWhy(d)}${findLock(f)}</p>${risk}${extraActs(d)}<p class="fd-foot">${NET_FOOT}</p>`;
+}
+function extraRow(d, f) {
+  const web = deals.kind === 'net', open = deals.open === d.id, num = (v, l) => `<span class="fd-num"><b>${v}</b>${l}</span>`, risky = web ? ['fall', 'new', 'job'].includes(d.mark) : d.risk !== 'Medium';
+  const tag = web ? netTag(d) : `${d.pay === 'soon' ? 'Could pay soon' : 'Pays later'}, ${d.risk === 'Long shot' ? 'a long shot' : d.risk.toLowerCase() + ' risk'}`;
+  const body = web ? `<p>${netWhy(d)}${findLock(f)}</p><p>At this profit it would take about <b>${plural(Math.round(d.price / d.left), 'month')}</b> to earn the price back.</p>${d.risk ? `<p><b>A risk the ad names:</b> ${esc(d.risk)}</p>` : ''}${extraActs(d)}<p class="fd-foot">${NET_FOOT}</p>`
+    : `<p>${d.why}${findLock(f)}</p><p><b>What can go wrong:</b> ${d.bad}</p><p><b>First step:</b> ${d.step}</p>${extraActs(d)}<p class="fd-foot">A general guide. Rules differ by county and change, so check the official page.</p>`;
+  return `<article class="fd-row${open ? ' open' : ''}"><button class="fd-hit" data-action="finds-open" data-id="${esc(d.id)}" aria-expanded="${open}"><span class="fd-th"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${extraIcon(d)}"/></svg></span><span class="fd-nm"><b>${esc(d.title)}</b><small>${web ? netHours(d) + (d.since ? `, since ${d.since}` : '') : d.one}</small><small class="fd-tag${risky ? ' off' : ''}">${tag}</small></span><span class="fd-nums">${web ? num(fmtMoney(d.left), 'profit a month') + num(fmtMoney(d.price), 'price') : num(fmtMoney(d.cash), d.cash === 100 ? 'or so to enter' : 'or so to start')}</span><svg class="fd-chev" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 7l5 5 5-5"/></svg></button>
+    ${open ? `<div class="fd-body">${body}</div>` : ''}</article>`;
+}
+function extraList(f) {
+  const web = deals.kind === 'net', top = web && netTop(), P = extraPick().filter((d) => d !== top), F = deals.f, slim = findSlim();
+  const pick = (k, label, list) => `<select class="input" data-pick="${k}" aria-label="${label}">${list.map(([v, l]) => `<option value="${v}"${(F[k] || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  const picks = `<span class="fd-picks">${web ? pick('price', 'Price', [['50000', 'Under $50,000'], ['100000', 'Under $100,000'], ['250000', 'Under $250,000'], ['', 'Any price']]) + pick('time', 'Your time', [['', 'Any hours'], ['5', '5 hours a week or less'], ['20', '20 hours a week or less']]) : pick('cash', 'Cash to start', [['', 'Any cash'], ['1000', 'Up to $1,000'], ['5000', 'Up to $5,000'], ['10000', 'Up to $10,000']]) + pick('time', 'Your time', [['', 'Any time'], ['none', 'Mostly hands-off'], ['few', 'A few hours a week']]) + pick('pay', 'When it pays', [['', 'Pays any time'], ['soon', 'Could pay soon'], ['later', 'Pays later']])}${pick('risk', 'Risk', [['', 'Any risk'], ['m', 'Hide the riskiest']])}${web ? pick('sort', 'Order', [['', 'Best first'], ['left', 'Most profit'], ['price', 'Lowest price']]) : ''}</span>`;
+  const wait = web && net.busy && !F.price, none = !P.length && !top;
+  return `<div class="fd-head"><h3 aria-live="polite">${wait ? 'Getting the bigger ones' : none ? 'Nothing matches' : web && !P.length ? 'That is the only match' : web ? `${P.length} more to look at` : `${P.length} to explore`}</h3>${slim ? '' : picks}</div>${slim ? `<div class="fd-chips" role="group" aria-label="Filters">${picks}</div>` : ''}
+    <div class="fd-list">${P.slice(0, deals.n).map((d) => extraRow(d, f)).join('') || (none && !wait ? '<div class="fd-none"><p>Nothing fits all of those filters.</p><button class="btn" data-action="finds-clear">Clear filters</button></div>' : '')}</div>
+    ${P.length > deals.n ? `<button class="btn fd-showm" data-action="finds-more">Show ${Math.min(10, P.length - deals.n)} more</button>` : web && F.price === '250000' ? '<button class="btn fd-showm" data-action="finds-any">See the bigger ones too</button>' : ''}`;
+}
+function extraHTML(f, top) {
+  const web = deals.kind === 'net', shell = `<div class="ow${findSlim() ? ' fd-slim' : ''}">${top}`;
+  if (web && !net.rows) {
+    if (!net.err) setTimeout(netLoad);
+    const [h, t] = { offline: ['We could not reach the list', 'Check your connection, then try again.'], none: ['No list right now', 'Empire Flippers did not send it. Try again in a few minutes.'] }[net.err] || ['Getting online businesses for sale', 'One moment.'];
+    return `<div class="ow">${top}<article class="fd-card">${dealMax('net')}<div class="fd-in" aria-live="polite"><h3>${h}</h3><p class="fd-why">${t}</p>${net.err ? '<div class="td-acts"><button class="btn" data-action="finds-retry">Try again</button></div>' : ''}</div></article></div>`;
+  }
+  return `${shell}<article class="fd-card">${dealMax(deals.kind)}<div class="fd-in" id="fd-in">${extraCard(f)}</div></article><section class="fd-more" id="fd-more" aria-label="${web ? 'More online businesses' : 'Unusual ways to own'}">${extraList(f)}</section>
+    <p class="money-fine">${web ? 'Listings by <a href="https://empireflippers.com/marketplace/" target="_blank" rel="noopener noreferrer">Empire Flippers</a>, loaded today. ' : ''}Ideas to look into, not investment, legal or tax advice. You could lose money on any of these.</p></div>`;
+}
+function extraSave(id) {
+  const d = findGet(id); if (!d || findSaved(d)) return; const web = deals.kind === 'net';
+  const how = web ? ['Open the listing and read all of it', 'Ask for proof of the profit, month by month', 'Ask why they are selling and if they would take part of the price over time', 'Have an accountant and a lawyer check it before you sign'] : [d.step, 'Write down the full cost, including fees and taxes', 'Talk to someone who has done it', 'Decide: go ahead, or let it go'];
+  const why = web ? `Found ${fmtDate(todayStr())}: ${fmtMoney(d.price)}, about ${fmtMoney(d.left)} profit a month before paying yourself. ${netTag(d)}. Seller's figures, not checked. ${d.url}` : `${d.why} What can go wrong: ${d.bad} ${d.src[1]}`;
+  findPut(blankItem({ domain: 'income', title: d.title, ideaId: `find:${d.id}`, stage: 'exploring', horizon: 'next', impact: 4, effort: 4, why, nextAction: how[0], milestones: how.map((text) => ({ id: uid(), text, done: false })) }), d.title);
 }
 /* ---------- Money: views ---------- */
 function moneyCoverHTML(f) {
@@ -4377,7 +4490,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
     { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
     { group: 'Actions', icon: I.spark, t: 'Play The Way Out: six missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
-    { group: 'Actions', icon: I.money, t: 'Your best deals: businesses and buildings for sale', run: openFinds },
+    { group: 'Actions', icon: I.money, t: 'Your best deals: businesses, buildings, online and unusual', run: openFinds },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Today' : 'Hide the quotes on Today', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
     { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (gotoPath(), askClaude()) : openProfile()) },
@@ -6162,7 +6275,9 @@ document.addEventListener('click', (e) => {
       case 'goto-deal': return openDeal(actEl.dataset.kind, actEl.dataset.wait);
       case 'goto-starts': return openStarts();
       case 'goto-finds': return openFinds();
-      case 'finds-retry': deals.err = ''; return render();
+      case 'finds-retry': deals.err = net.err = ''; return render();
+      case 'finds-clear': deals.f = { price: '250000' }; deals.open = ''; deals.n = 8; return findDraw('.fd-picks select');
+      case 'finds-any': deals.f.price = ''; netMore(); return findDraw('[data-pick="price"]');
       case 'finds-kind': deals.kind = actEl.dataset.value; deals.all = false; findReset(); render(); $('#view').scrollTop = 0; return $(`[data-action="finds-kind"][data-value="${deals.kind}"]`)?.focus({ preventScroll: true });
       case 'finds-all': deals.all = !!actEl.dataset.value; findReset(); return findDraw(`[data-action="finds-all"][data-value="${actEl.dataset.value}"]`);
       case 'finds-chip': deals.chip = actEl.dataset.value; deals.open = deals.ask = ''; deals.n = deals.all ? 20 : 8; return findDraw(`[data-action="finds-chip"][data-value="${deals.chip}"]`);
@@ -6427,6 +6542,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset.debtType) return commit(() => { const d = byId(money().debts, t.dataset.debtType); if (d) { d.type = t.value; snapshotMoney(); } });
   if (t.matches('[data-money-currency]')) return commit(() => { money().currency = t.value; });
   if (t.matches('[data-money-share]')) { money().shareAI = t.checked; return save(); }
+  if (t.dataset.pick) { deals.f[t.dataset.pick] = t.value; deals.open = ''; deals.n = 8; netMore(); return findDraw(`[data-pick="${t.dataset.pick}"]`); }
   if (t.dataset.finds) { deals[t.dataset.finds] = t.value; deals.open = deals.ask = ''; deals.n = deals.all ? 20 : 8; return findDraw(`[data-finds="${t.dataset.finds}"]`); }
   if (t.dataset.filter) { ui.filters[t.dataset.filter] = t.value; return render(); }
   if (t.id === 'resume-file') { loadResume(t.files[0]); t.value = ''; return; }
