@@ -1023,7 +1023,7 @@ function samplesNotice() {
     <button class="btn btn-sm" data-action="clear-samples">Clear examples</button></div>`;
 }
 function emptyState(title, body, cta = true) {
-  return `<div class="empty"><div><h3>${title}</h3><p>${body}</p>${cta === 'start' ? '<button class="btn btn-primary" data-action="welcome">Find my first move</button> <button class="btn" data-action="new">Add a goal myself</button>' : cta ? `<button class="btn btn-primary" data-action="new">${I.plus}Add your first ambition</button>` : ''}</div></div>`;
+  return `<div class="empty"><div><h3>${title}</h3><p>${body}</p>${cta === 'start' ? '<button class="btn btn-primary" data-action="welcome">Find my first move</button> <button class="btn" data-action="new-goal">Add a goal myself</button>' : cta ? `<button class="btn btn-primary" data-action="new-goal">${I.plus}Add your first ambition</button>` : ''}</div></div>`;
 }
 
 /* ---------- Board ---------- */
@@ -2249,7 +2249,7 @@ function todayHTML() {
     if (aside || skippedToday().length) return `<section class="bms td-list" aria-label="Today's moves"><article class="td-end"><div><h2>That is enough for today.</h2><p>What you set aside comes back tomorrow.</p><div class="td-acts">${back}</div></div></article></section>`;
     const pick = sortItems(activeItems())[0];
     return `<section class="bms td-list" aria-label="Today's moves"><article class="td-end"><div><h2>${pick ? 'Nothing has a next step yet.' : 'Nothing is in play right now.'}</h2><p>${pick ? `Give ${esc(pick.title || 'your first item')} one concrete step and it will sit here.` : 'Add a goal and give it one concrete step.'}</p>
-      <div class="td-acts">${pick ? `<button class="btn btn-primary" data-action="set-next" data-id="${pick.id}">Set a next step</button>` : `<button class="btn btn-primary" data-action="new">${I.plus}New</button>`}</div></div></article></section>`;
+      <div class="td-acts">${pick ? `<button class="btn btn-primary" data-action="set-next" data-id="${pick.id}">Set a next step</button>` : `<button class="btn btn-primary" data-action="new-goal">${I.plus}Add a goal</button>`}</div></div></article></section>`;
   }
   const key = show.some((e) => e.id === ui.todayOpen) || ui.todayOpen === '' ? ui.todayOpen : show[0]?.id, all = left === 0 || !list.length, count = ['', 'One move', 'Two moves', 'Three moves'][goal];
   const head = all ? `<b>${done >= DAY_MOVES ? (done === DAY_MOVES ? 'All three done' : `${done} done today`) : `${done} done`}</b>` : done ? `<b>${done} done</b>, ${goal - done} to go` : `<b>${count} today.</b>${goal > 1 ? ' Best one first.' : ''}`;
@@ -4591,7 +4591,8 @@ function toast(msg, opts = {}) {
 /* ---------- Command palette ---------- */
 function paletteCommands() {
   return [
-    { group: 'Actions', icon: I.plus, t: 'New goal', sub: 'N', run: () => createItem() },
+    { group: 'Actions', icon: I.plus, t: 'New: log a payment, income, a bill or a goal', sub: 'N', run: () => openNew() },
+    { group: 'Actions', icon: I.plus, t: 'New goal', run: () => createItem() },
     { group: 'Actions', icon: I.review, t: 'Start weekly review', sub: 'R', run: openReview },
     { group: 'Actions', icon: I.bell, t: 'Put a reminder on my calendar', run: openRemind },
     { group: 'Actions', icon: I.theme, t: `Switch to ${state.settings.theme === 'dark' ? 'light' : 'dark'} theme`, sub: 'T', run: toggleTheme },
@@ -4609,7 +4610,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.money, t: 'My way out: what you own now', run: () => { ui.moneyTab = 'hold'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
     { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
-    { group: 'Actions', icon: I.spark, t: 'Play The Way Out: six missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
+    { group: 'Actions', icon: I.spark, t: 'Play The Way Out: seven missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
     { group: 'Actions', icon: I.money, t: 'Your best deals: businesses, buildings, online and unusual', run: () => openFinds() },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Do' : 'Hide the quotes on Do', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
@@ -4697,9 +4698,232 @@ document.addEventListener('keydown', (e) => {
 }, true);
 function closeModal() { const was = ui.modal; const root = $('#modal'); root.hidden = true; root.innerHTML = ''; leaveModal(); ui.modal = null; ui.review = null; ui.resume = null; ui.gaps = null; if (was === 'profile') render(); setTimeout(playMoments, 400); if (was === 'account' && !state.settings.onboarded) openWelcome(); }
 
+/* ---------- New: one box for anything that happened or anything you want. The reader is pure. ---------- */
+const NB_WEAK = new Set(['card', 'loan', 'credit', 'account', 'bank', 'payment', 'income', 'stream', 'business', 'bill', 'monthly']);
+const NB_SKIP = new Set(['the', 'my', 'and', 'for', 'from', 'with', 'on', 'of', 'to', 'in', 'at', 'an', 'new', 'one', 'paid', 'made', 'got', 'owe', 'spent', 'month', 'side', 'was', 'is']);
+const nbWords = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, '').match(/[\p{L}\d]+/gu) || [];
+// Which of these the text names. More than one when it cannot tell them apart, so it is asked and never guessed.
+function nbMatch(list, words) {
+  const has = new Set(words), score = (o) => { const w = [...new Set(nbWords(o.name))], hit = w.filter((x) => x.length > 1 && !NB_SKIP.has(x) && has.has(x)); return hit.reduce((n, x) => n + (NB_WEAK.has(x) ? 0.4 : 1), 0); };
+  const all = list.map((o) => ({ o, n: score(o) })), top = Math.max(0, ...all.map((x) => x.n));
+  if (top >= 1) return all.filter((x) => x.n === top).map((x) => x.o);
+  const kinds = list.filter((o) => (has.has('card') && o.type === 'card') || (has.has('car') && o.type === 'car') || (has.has('mortgage') && o.type === 'mortgage') || (has.has('student') && o.type === 'student') || (has.has('loan') && !has.has('car') && !has.has('student') && o.type && o.type !== 'card'));
+  return kinds.length ? kinds : top > 0 ? all.filter((x) => x.n > 0).map((x) => x.o) : [];
+}
+const NB_COINS = { btc: 'BTC', bitcoin: 'BTC', eth: 'ETH', ethereum: 'ETH', xrp: 'XRP', sol: 'SOL', solana: 'SOL', doge: 'DOGE', dogecoin: 'DOGE', pepe: 'PEPE', ada: 'ADA', cardano: 'ADA', ltc: 'LTC', litecoin: 'LTC' };
+const nbCap = (s) => { const t = String(s).trim().replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '').slice(0, 80); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
+const NB_NUM = /(^|[^\p{L}\d.,])([-−]?\s?[$€£]?\s?)(\d[\d.,]*)(\s?k)?(?![\p{L}\d]|\s?%)/giu; // no lookbehind: older Safari cannot read it
+// c: { debts: [{ id, name, type, balance }], streams: [{ id, name }], bills: [{ id, name }] }.
+// Returns null, { k, ... } to confirm, { ask, opts: [[label, result]] } when unsure, or { look } for a question.
+function readNew(raw, c, depth = 0) {
+  const s = String(raw ?? '').replace(/\s+/g, ' ').trim(), t = s.toLowerCase().replace(/[’]/g, "'"); if (t.length < 3 || !/[\p{L}\d]/u.test(t)) return null;
+  if (/\?$|^(how|what|when|where|why|who|can|could|should|is|are|do|does)\b/.test(t)) return { look: true };
+  const goal = { k: 'goal', name: nbCap(s.replace(/^i(?:'d| would)? ?(?:want|need|like|plan|hope) to /i, '').replace(/^goal:? /i, '')) };
+  if (/^(goal:? |i(?:'d| would)? ?(want|need|like|plan|hope) to |i want an? )/.test(t) || /^(become|get|learn|start|launch|build|make|earn|save|buy|find|finish|pay|grow|move|land|open|sell|write|quit|run|be|go|lose|double|reach|hit)\b/.test(t) && !/^pay (?!off\b).*\d/.test(t)) return goal;
+  const words = nbWords(t), d = nbMatch(c.debts, words), i = nbMatch(c.streams, words), b = nbMatch(c.bills, words);
+  // A number in a matched name, like a card's last four digits, is not an amount. Nor is a day, a rate or a year with "by".
+  let m = s.replace(/\bby .*$/i, ''); [...d, ...i, ...b].forEach((o) => nbWords(o.name).filter((w) => /\d/.test(w) && words.includes(w)).forEach((w) => { m = m.replace(new RegExp(`\\b${w}\\b`, 'gi'), ' '); }));
+  const day = Number((t.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/) || [])[1]) || 0, rate = (t.match(/(\d+(?:[.,]\d+)?)\s?(?:%|percent)/) || [])[1]; m = m.replace(/\d+(?:[.,]\d+)?\s?percent/gi, ' ');
+  const nums = [...m.matchAll(NB_NUM)].map((x) => ({ text: `${x[2]}${x[3].replace(/[.,]+$/, '')}${x[4] || ''}`.trim(), n: parseAmount(x[3].replace(/[.,]+$/, '') + (x[4] ? 'k' : '')), minus: /^[-−]/.test(x[2].trim()) })).filter((x) => typeof x.n === 'number');
+  // What you own is counted in ounces, shares or coins, so it is read before money is.
+  const metal = (t.match(/\b(gold|silver)\b/) || [])[1], q = (re) => { const x = m.match(re); return x ? parseQty(x[1]) : 0; };
+  if (metal) { const oz = q(/([\d.,]+)\s*(?:troy )?(?:oz|ozt|ounces?)\b/i); return oz > 0 ? { k: 'thing', type: metal, qty: oz } : { form: 'thing', r: { type: metal } }; }
+  const share = m.match(/([\d.,]+)\s*shares?\s*(?:(?:of|in)\s+)?([a-z][a-z.\-]{0,9})?/i); if (share && parseQty(share[1]) > 0) return share[2] ? { k: 'thing', type: 'stock', qty: parseQty(share[1]), symbol: cleanSymbol(share[2]) } : { form: 'thing', r: { type: 'stock', qty: parseQty(share[1]) } };
+  const coin = words.find((w) => Object.hasOwn(NB_COINS, w)); if (coin && !i.length) { const x = m.match(new RegExp(`(\\$?)\\s?([\\d.,]+)\\s*${coin}\\b`, 'i')); return x && !x[1] && parseQty(x[2]) > 0 ? { k: 'thing', type: 'crypto', qty: parseQty(x[2]), symbol: NB_COINS[coin] } : { form: 'thing', r: { type: 'crypto', symbol: NB_COINS[coin] } }; }
+  if (!nums.length) return goal;
+  if (nums.length > 1 && !depth) return { ask: 'Which amount?', opts: nums.slice(0, 4).map((x) => { let z = s; nums.forEach((o) => { if (o !== x) z = z.replace(o.text, ' '); }); return [x.text, readNew(z, c, 1)]; }) };
+  const { n, minus } = nums[0], pickOne = (list, k, ask, more = []) => (list.length === 1 ? { k, id: list[0].id, n } : { ask, opts: [...list.slice(0, 7).map((o) => [o.name, { k, id: o.id, n }]), ...more] });
+  if (/\b(checking|bank|account)\b/.test(t) && !d.length && !/\b(paid|made|got|earned|spent)\b/.test(t) || (/\bbalance\b/.test(t) && !d.length)) return { k: 'bal', n: minus ? -n : n };
+  if (/\bsavings?\b/.test(t) && !d.length && !i.length && !/\b(paid|spent)\b/.test(t)) return { k: 'cash', n };
+  if (/^(i )?saved\b/.test(t) && n > 0) return { k: 'cash', n, add: true };
+  const owe = /\b(owe|owed|owing|balance|debt)\b/.test(t); if (owe && d.length) return pickOne(d, 'owe', 'Which one?');
+  if (owe) { const name = nbCap(m.replace(/^.*?\bowe[ds]?\b/i, '').replace(NB_NUM, ' ').replace(/\d+(?:[.,]\d+)?\s?%/g, ' ').replace(/\b(on|to|my|the|at|a|for)\b/gi, ' ').replace(/\s+/g, ' ')); return n > 0 ? { k: 'newdebt', name, n, rate: rate ? parseAmount(rate, true) : '' } : null; }
+  if (!(n > 0)) return null;
+  const from = nbCap((m.replace(NB_NUM, ' ').match(/\b(?:from|for|on|selling)\s+(?:my |the |a )?(.+)$/i) || [])[1] || ''), other = [['Something new', { form: 'paid', r: { n, fresh: true, name: from } }]];
+  const got = /\b(made|earned|received|sold|got|came in)\b/.test(t);
+  if (/\b(paid|payed|sent|put)\b/.test(t) && !/\b(got|was|were|been|get) paid\b|\bpaid me\b/.test(t)) {
+    if (d.length) return pickOne(d, 'debt', `${fmtExact(n)} toward which one?`);
+    if (b.length === 1) return { k: 'spend', n, name: b[0].name, bill: b[0].id };
+    if (i.length) return pickOne(i, 'cost', `${fmtExact(n)} spent on which one?`);
+    return { ask: `What did the ${fmtExact(n)} go to?`, opts: [...c.debts.slice(0, 7).map((o) => [o.name, { k: 'debt', id: o.id, n }]), ['Something else', { k: 'spend', n, name: from }]] };
+  }
+  if (/\b(a|per|every|each) month\b|\bmonthly\b|\/\s?mo(nth)?\b/.test(t) && !got && !d.length) return { k: 'bill', n, day: day >= 1 && day <= 31 ? day : '', name: b.length === 1 ? b[0].name : nbCap(m.replace(NB_NUM, ' ').replace(/\b(a|per|every|each) month\b|\bmonthly\b|\/\s?mo(nth)?\b|\b(on|due)?\s?(the )?\d{1,2}(st|nd|rd|th)\b|\b(is|for|my|costs?|due|on)\b/gi, ' ').replace(/\s+/g, ' ')) };
+  if (/\bspent\b|\bcost\b/.test(t)) return i.length ? pickOne(i, 'cost', `${fmtExact(n)} spent on which one?`) : { k: 'spend', n, name: from };
+  if (got || /\bpaid\b/.test(t)) return i.length ? pickOne(i, 'paid', `${fmtExact(n)} from which one?`) : { ask: `Where did the ${fmtExact(n)} come from?`, opts: [...c.streams.slice(0, 6).map((o) => [o.name, { k: 'paid', id: o.id, n }]), [from && nbWords(from).length < 5 ? `New: ${from}` : 'Something new', other[0][1]], ['My paycheck', { form: 'bal', r: {} }]] };
+  const place = (t.match(/\b(house|home|condo|apartment|land|car|truck|boat)\b/) || [])[1]; if (place && /\bworth\b/.test(t)) return { k: 'thing', type: /car|truck/.test(place) ? 'car' : /land|boat/.test(place) ? 'other' : 'home', name: nbCap(place), n };
+  if (d.length === 1) return { ask: `What is ${fmtExact(n)} on ${d[0].name}?`, opts: [['I paid it', { k: 'debt', id: d[0].id, n }], ['It’s what I owe now', { k: 'owe', id: d[0].id, n }]] };
+  if (d.length) return { ask: 'Which one?', opts: d.slice(0, 7).map((o) => [o.name, { ask: `What is ${fmtExact(n)} on ${o.name}?`, opts: [['I paid it', { k: 'debt', id: o.id, n }], ['It’s what I owe now', { k: 'owe', id: o.id, n }]] }]) };
+  if (i.length) return { ask: `What is ${fmtExact(n)}?`, opts: [['Money in', pickOne(i, 'paid', 'From which one?')], ['A cost', pickOne(i, 'cost', 'On which one?')]] };
+  return { ask: `What is ${fmtExact(n)}?`, opts: [['My balance', { k: 'bal', n: minus ? -n : n }], ...(c.debts.length ? [['A debt payment', { form: 'debt', r: { n } }]] : []), ['Side income', { form: 'paid', r: { n } }], ['A monthly bill', { form: 'bill', r: { n, name: nbCap(m.replace(NB_NUM, ' ')) } }], ...(/[\p{L}]{3}/u.test(s) ? [['A goal', goal]] : [])] };
+}
+/* ---------- End of the New reader ---------- */
+const NB_ICON = Object.fromEntries(Object.entries({ debt: '<path d="M3 7h18v11H3zM3 11h18"/>', paid: '<path d="M12 4v13M6 11l6 6 6-6M5 21h14"/>', bal: '<path d="M3 21h18M5 21V10M10 21V10M14 21V10M19 21V10M3 10l9-6 9 6z"/>', thing: '<path d="M6 4h12l3 5-9 11L3 9zM3 9h18"/>', bill: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>', goal: '<path d="M6 21V4h12l-3 4 3 4H6"/>', calc: '<path d="M5 3h14v18H5zM8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>', back: '<path d="M15 5l-7 7 7 7"/>' }).map(([k, d]) => [k, `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`]));
+const NB_KEYS = { debt: ['I paid a debt', 'Card, car or loan'], paid: ['I got paid', 'Side income, or a cost'], bal: ['Update my balance', 'Keeps Safe to spend right'], thing: ['Something I own', 'Gold, shares, crypto, property'], bill: ['A bill or a new debt', 'Rent, phone, a new loan'], goal: ['A goal', 'Career, skill, income, venture'], calc: ['Run the numbers', 'On a rental or a business'] };
+const NB_ORDER = { do: ['goal', 'debt', 'paid', 'bal', 'bill', 'thing'], own: ['thing', 'calc', 'paid', 'goal', 'debt', 'bill'], see: ['bal', 'debt', 'bill', 'paid', 'thing', 'goal'] };
+const NB_THINGS = [['gold', 'Gold'], ['silver', 'Silver'], ['stock', 'Shares'], ['crypto', 'Crypto'], ['home', 'Home'], ['car', 'Vehicle'], ['other', 'Something else']];
+const nbDebtName = (d) => d.name.trim() || debtType(d).name, nbOwed = () => money().debts.filter((d) => Number(d.balance) > 0), nbStreams = () => payStreams().filter((it) => it.title.trim());
+const nbCtx = () => ({ debts: nbOwed().map((d) => ({ id: d.id, name: nbDebtName(d), type: d.type, balance: Number(d.balance) })), streams: nbStreams().map((it) => ({ id: it.id, name: it.title.trim() })), bills: money().bills.filter((b) => b.name.trim()).map((b) => ({ id: b.id, name: b.name.trim() })) });
+// The card or loan due now, soonest first, with what its minimum comes to.
+function nbDue() { const x = nbOwed().map((d) => ({ d, at: debtDue(d) })).filter((o) => o.at).sort((a, b) => (a.at < b.at ? -1 : 1))[0]; return x && { ...x, n: Math.min(Number(x.d.balance), Math.ceil(debtMin(x.d))) }; }
+const nbDay = (at) => { const n = daysUntil(at); return n < 0 ? `Was due ${shortDay(at)}` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due ${dayText(at, { weekday: 'long' })}`; };
+const nbHead = (t, back) => `<div class="nb-head">${back ? `<button class="icon-btn" data-nb="back" aria-label="Back">${NB_ICON.back}</button>` : ''}<h2>${t}</h2><button class="icon-btn" data-action="close-modal">${I.x}</button></div>`;
+const nb = { r: null, k: '', text: '', opts: [] }; let nbWait = 0;
+function openNew(text = '') {
+  if (ui.palette) closePalette(); ui.modal = 'new'; const first = nbOwed()[0];
+  openModal(`<div class="nb">${nbHead('What’s new?')}<div class="nb-body"><input class="input nb-say" id="nb-say" aria-label="What happened, or what you want" placeholder="What happened, or what you want" value="${esc(text)}" autocomplete="off" enterkeyhint="go" maxlength="200">
+    <p class="nb-hint" id="nb-hint">Like “${first ? `paid 200 on ${esc(cut(nbDebtName(first), 24))}` : 'phone 60 a month'}” or “${nbStreams().length ? `made 150 from ${esc(cut(nbStreams()[0].title.trim(), 24))}` : 'become a manager by June'}”.</p><div id="nb-out" aria-live="polite"></div></div></div>`);
+  nbRead(); if (!matchMedia('(pointer: coarse)').matches || text) $('#nb-say').focus({ preventScroll: true });
+}
+function nbRead() {
+  const el = $('#nb-say'); if (!el) return; nb.text = el.value; const r = readNew(el.value, nbCtx()); $('#nb-hint').hidden = !!r; r ? nbShow(r) : nbTiles();
+}
+function nbTiles() {
+  const due = moneyReady() && nbDue(), keys = NB_ORDER[placeOf()].filter((k) => !(due && k === 'debt' && nbOwed().length === 1));
+  $('#nb-out').innerHTML = `<div class="nb-six">${due ? `<button class="due" data-nb="due"><i>${NB_ICON.debt}</i><span><b>I paid ${esc(cut(nbDebtName(due.d), 26))}, ${fmtExact(due.n)}</b><small>${nbDay(due.at)}</small></span></button>` : ''}${keys.map((k) => `<button data-nb="form" data-k="${k}"><i>${NB_ICON[k]}</i><span><b>${NB_KEYS[k][0]}</b><small>${NB_KEYS[k][1]}</small></span></button>`).join('')}</div>`;
+}
+const nbCard = (h, p, foot) => { $('#nb-out').innerHTML = `<div class="nb-got"><h3>${h}</h3>${p ? `<p>${p}</p>` : ''}<div class="nb-bs">${foot}</div></div>`; };
+const nbAsk = (ask, opts, p = '') => { nb.opts = opts; nbCard(esc(ask), p, opts.map(([l], i) => `<button class="btn" data-nb="opt" data-i="${i}">${esc(cut(l, 40))}</button>`).join('')); };
+const nbGoal = (r) => {
+  const it = blankItem({ title: r.name, ...(r.domain ? { domain: r.domain } : {}), auto: AUTO.filter((k) => k !== 'domain' || !r.domain) }); fillItem(it, true);
+  // The date moves out of the name and into its own field, once it has been read.
+  if (it.targetDate) for (const at of [...r.name.matchAll(/[\s,]+(?=(?:by|before|until|within|in|this|next)\s)/gi)].map((x) => x.index).reverse()) { const bare = r.name.slice(0, at).trim(); if (bare && goalDate(r.name.slice(at)) === it.targetDate && !goalDate(bare)) { it.title = bare; it.auto = it.auto.filter((k) => k !== 'targetDate'); break; } }
+  return it;
+};
+const nbSame = (r) => money().assets.find((a) => a.type === r.type && (['gold', 'silver'].includes(r.type) ? a.unit === 'ozt' && a.purity === cleanAsset({ type: r.type }).purity : ['stock', 'crypto'].includes(r.type) && a.symbol === r.symbol));
+const nbPriced = (r) => { const a = nbSame(r) || cleanAsset({ type: r.type, symbol: r.symbol }); return priceOf(a, money().market, money().currency).price !== null; };
+// Shares need a price key, the rest are looked up free once live prices are on.
+const nbLive = (r) => money().market.on && (r.type !== 'stock' || !!money().market.key);
+const nbBill = (r) => money().bills.find((b) => b.name.trim().toLowerCase() === String(r.name).trim().toLowerCase());
+const nbQty = (r) => `${plainQty(r.qty)} ${['gold', 'silver'].includes(r.type) ? `oz of ${r.type}` : r.type === 'stock' ? `${r.qty === 1 ? 'share' : 'shares'} of ${esc(r.symbol)}` : esc(r.symbol)}`;
+// Owing again on something already listed updates it, so there is never a second one.
+const nbAgain = (r) => { const d = r.k === 'newdebt' && r.name && money().debts.find((x) => nbDebtName(x).toLowerCase() === r.name.trim().toLowerCase()); return d ? { k: 'owe', id: d.id, n: r.n } : r; };
+function nbShow(r) {
+  r = nbAgain(r);
+  if (r.look) return nbCard('This box is for telling, not asking.', 'Your numbers are on See: safe to spend, what you owe and what you own.', '<button class="btn btn-primary" data-nb="see">Open See</button>');
+  if (r.ask) return nbAsk(r.ask, r.opts);
+  if (r.form) return nbForm(r.form, r.r);
+  nb.r = r; const m = money(), d = byId(m.debts, r.id), it = item(r.id), say = (h, p, yes = 'Save') => nbCard(h, p, `<button class="btn btn-primary" data-nb="save">${yes}</button><button class="btn" data-nb="change">Change</button>`);
+  if (r.k !== 'goal' && !moneyReady()) return nbSetup();
+  if (r.k === 'thing' && r.qty && !nbPriced(r) && !nbLive(r)) return nbForm('thing', r);
+  if (['bill', 'newdebt'].includes(r.k) && !r.name) return nbForm('bill', r);
+  if (r.k === 'debt' && r.n > Number(d.balance) + 0.004) return nbAsk(`${fmtExact(r.n)} is more than you owe on ${nbDebtName(d)}.`, [[`I cleared it, ${fmtExact(Number(d.balance))}`, { k: 'debt', id: d.id, n: Number(d.balance) }], ['Change it', { form: 'debt', r }]]);
+  const log = it && statsOf(it).month(thisMonth()), bill = r.k === 'bill' && nbBill(r), was = bill ? Number(bill.amount) || 0 : 0, total = Number(m.essentials) || 0;
+  ({ debt: () => say(`Log ${fmtExact(r.n)} paid on ${esc(nbDebtName(d))}?`, r.n >= Number(d.balance) - 0.004 ? 'That clears it.' : `That leaves ${fmtExact(Math.round((Number(d.balance) - r.n) * 100) / 100)}.`),
+    owe: () => say(`You owe ${fmtExact(r.n)} on ${esc(nbDebtName(d))}?`, `It was ${fmtExact(Number(d.balance))}.`),
+    paid: () => say(`Add ${fmtExact(r.n)} from ${esc(it ? nameOf(it) : r.name)}?`, it ? (log.in > 0 ? `That makes ${fmtExact(log.in + r.n)} this month.` : 'The first this month.') : 'It joins your board as a new income stream.'),
+    cost: () => say(`Log ${fmtExact(r.n)} spent on ${esc(it ? nameOf(it) : r.name)}?`, 'It comes off what that stream made.'),
+    spend: () => (m.checking === '' ? say('What’s in checking now?', 'With your balance here, spending can come off it.', 'Add my balance') : say(`Take ${fmtExact(r.n)} off checking?`, `${r.name ? `${esc(cut(r.name, 40))}. ` : ''}That leaves ${fmtExact(Math.round((m.checking - r.n) * 100) / 100)}.`)),
+    bal: () => say(`Checking is ${fmtExact(r.n)} now?`, m.checking === '' ? 'Safe to spend works from this.' : `It was ${fmtExact(m.checking)}. Safe to spend updates with it.`),
+    cash: () => say(r.add ? `Add ${fmtExact(r.n)} to savings?` : `Savings are ${fmtExact(r.n)} now?`, r.add ? `That makes ${fmtExact((Number(m.cash) || 0) + r.n)}.` : m.cash === '' ? '' : `They were ${fmtExact(Number(m.cash))}.`),
+    bill: () => nbCard(bill ? `Change ${esc(bill.name)} to ${fmtExact(r.n)} a month?` : `Add ${esc(r.name)}, ${fmtExact(r.n)} a month${r.day ? `, on the ${ordinal(r.day)}` : ''}?`, `Your monthly bills go from ${fmtMoney(total)} to ${fmtMoney(Math.max(0, total + r.n - was))}.`, `<button class="btn btn-primary" data-nb="save">Save</button><button class="btn" data-nb="change">Change</button><button class="btn btn-ghost" data-nb="counted">It’s already in the ${fmtMoney(total)}</button>`),
+    newdebt: () => say(`Add ${esc(r.name)}, ${fmtExact(r.n)} owed${r.rate ? ` at ${plainNum(r.rate)}%` : ''}?`, r.rate ? 'Your payoff plan works it in.' : 'Add the rate with Change, and your plan can rank it.'),
+    thing: () => { const same = r.qty && nbSame(r); say(r.qty ? `Add ${nbQty(r)}?` : `Add ${esc(r.name)}, worth ${fmtExact(r.n)}?`, same && Number(same.qty) > 0 ? `You have ${plainQty(same.qty)} already, so that makes ${plainQty(Math.round((Number(same.qty) + r.qty) * 1e8) / 1e8)}.` : r.qty && !r.price && !nbPriced(r) ? 'It counts toward your net worth once its price is found.' : 'It counts toward your net worth.'); },
+    goal: () => { const g = nbGoal(r); say(`Add the goal “${esc(cut(g.title, 80))}”?`, `${domainOf(g).name}${g.targetDate ? `, by ${fmtDate(g.targetDate)}` : ''}.${g.nextAction ? ` First step: ${esc(g.nextAction)}.` : ''}`); } })[r.k]();
+}
+const nbSetup = () => nbCard('First, a few rough numbers', 'Money needs a starting point. Rough guesses are enough, and it takes about a minute.', '<button class="btn btn-primary" data-nb="setup">Add my numbers</button>');
+/* The same saves as a short form. Chips redraw it and keep what was typed. */
+function nbForm(k, r = {}) {
+  if (k === 'calc') { closeModal(); return openDeal(); }
+  if (k !== 'goal' && !moneyReady()) return nbSetup();
+  const m = money(), owed = nbOwed(), streams = nbStreams(), pick = (f, l, list, on) => `<div role="group" aria-label="${l}"><span class="nb-l">${l}</span><div class="nb-pick">${list.map(([v, t]) => `<button class="btn" type="button" data-nb="pick" data-f="${f}" data-v="${esc(v)}" aria-pressed="${String(v) === String(on)}">${esc(cut(t, 34))}</button>`).join('')}</div></div>`;
+  const num = (f, l, v, ph = '0', sub = '') => `<label class="nb-f"><span class="nb-l">${l}</span><input class="input" data-nbf="${f}" inputmode="decimal" autocomplete="off" value="${esc(typeof v === 'number' ? (f === 'qty' ? plainQty(v) : plainNum(v)) : v || '')}" placeholder="${ph}">${sub ? `<small>${sub}</small>` : ''}</label>`, txt = (f, l, v, ph) => `<label class="nb-f"><span class="nb-l">${l}</span><input class="input" data-nbf="${f}" autocomplete="off" maxlength="120" value="${esc(v || '')}" placeholder="${ph}"></label>`;
+  if (k === 'debt') { if (!owed.length) return nbForm('bill', { ...r, k: 'newdebt' }); if (!byId(owed, r.id)) r = { ...r, id: (nbDue()?.d || firstOwed() || owed[0]).id }; }
+  if (k === 'paid') { if (!streams.length) r = { ...r, fresh: true }; else if (!r.fresh && !byId(streams, r.id)) r = { ...r, id: streams[0].id }; r = { ...r, k: r.k === 'cost' ? 'cost' : 'paid' }; }
+  if (k === 'bill') r = { ...r, k: r.k === 'newdebt' ? 'newdebt' : 'bill' }; if (k === 'thing') r = { ...r, type: r.type || 'gold' };
+  const metal = ['gold', 'silver'].includes(r.type), counted = metal || ['stock', 'crypto'].includes(r.type);
+  const body = { debt: () => pick('id', 'Which one?', owed.map((d) => [d.id, nbDebtName(d)]), r.id) + num('n', 'How much?', r.n, plainNum(Math.min(Number(byId(owed, r.id).balance), Math.ceil(debtMin(byId(owed, r.id))))), `You owe ${fmtExact(Number(byId(owed, r.id).balance))}.`),
+    paid: () => pick('k', 'What was it?', [['paid', 'Money in'], ['cost', 'A cost']], r.k) + (streams.length ? pick('id', 'Which one?', [...streams.map((it) => [it.id, it.title.trim()]), ['new', 'Something new']], r.fresh ? 'new' : r.id) : '') + (r.fresh ? txt('name', 'What’s it called?', r.name, 'Newsletter') : '') + num('n', 'How much?', r.n),
+    bal: () => num('n', 'What’s in checking now?', r.n, m.checking === '' ? '1,240' : plainNum(m.checking)),
+    cash: () => num('n', r.add ? 'How much did you save?' : 'What’s in savings now?', r.n),
+    thing: () => pick('type', 'What is it?', NB_THINGS, r.type) + (counted ? (metal ? '' : txt('symbol', 'Its symbol', r.symbol, r.type === 'crypto' ? 'BTC' : 'VTI')) + num('qty', metal ? 'How many ounces?' : r.type === 'stock' ? 'How many shares?' : 'How much of it?', r.qty, metal ? '1' : '10') + (nbPriced(r) && (metal || r.symbol) ? '' : num('price', metal ? 'Price of one ounce today' : r.type === 'stock' ? 'Price of one share today' : 'Price of one today', r.price, '0', nbLive(r) ? 'Leave it empty to look it up live.' : m.market.on ? '' : 'Live prices are off. You can turn them on under See, Worth.')) : txt('name', 'What’s it called?', r.name, r.type === 'car' ? 'My car' : r.type === 'home' ? 'My home' : 'A boat') + num('n', 'What would it sell for?', r.n, '0', 'A fair guess is fine.')),
+    bill: () => pick('k', 'Which is it?', [['bill', 'A monthly bill'], ['newdebt', 'A debt']], r.k) + txt('name', 'What’s it called?', r.name, r.k === 'bill' ? 'Phone' : 'Car loan') + num('n', r.k === 'bill' ? 'How much a month?' : 'How much do you owe?', r.n) + (r.k === 'bill' ? num('day', 'Day of the month it’s due', r.day, 'Optional') : num('rate', 'Interest rate, % a year', r.rate, 'Optional')),
+    goal: () => txt('name', 'What do you want?', r.name, 'Become a manager by June') + pick('domain', 'What kind?', [['', 'Work it out for me'], ...DOMAINS.map((d) => [d.id, d.name])], r.domain || '') }[k]();
+  nb.k = k; nb.r = r; ui.modal = 'new';
+  openModal(`<div class="nb">${nbHead({ ...NB_KEYS, cash: ['Update my savings'] }[k][0], true)}<div class="nb-body nb-form">${body}<p class="lg-err" id="nb-err" role="alert"></p><div class="nb-bs"><button class="btn btn-primary" data-nb="form-save">Save</button>${k === 'goal' ? '<button class="btn" data-nb="more">Save and add details</button>' : ''}</div></div></div>`);
+  if (!matchMedia('(pointer: coarse)').matches) $$('#modal [data-nbf]').find((x) => !x.value)?.focus({ preventScroll: true });
+}
+const nbTyped = () => { const r = { ...nb.r }; $$('#modal [data-nbf]').forEach((x) => { r[x.dataset.nbf] = x.value; }); return r; };
+function nbCheck() {
+  const r = nbTyped(), k = nb.k, bad = (f, why) => { const x = $(`#modal [data-nbf="${f}"]`); $$('#modal [data-nbf]').forEach((o) => o.removeAttribute('aria-invalid')); $('#nb-err').textContent = why; x?.setAttribute('aria-invalid', 'true'); x?.focus(); return null; }, amt = (f, zero) => { const v = f === 'n' && k === 'bal' ? parseBalance(r[f]) : f === 'qty' ? parseQty(r[f]) : parseAmount(r[f], f === 'rate'); return typeof v === 'number' && Number.isFinite(v) && (zero || v > 0) ? v : null; };
+  if ('name' in r) r.name = nbCap(r.name || '');
+  if (k === 'goal') return r.name ? { k: 'goal', name: r.name, domain: r.domain || '' } : bad('name', 'Say what you want, in a few words.');
+  if (k === 'thing') {
+    if (['gold', 'silver', 'stock', 'crypto'].includes(r.type)) {
+      const o = { k: 'thing', type: r.type, symbol: ['stock', 'crypto'].includes(r.type) ? NB_COINS[String(r.symbol || '').trim().toLowerCase()] || cleanSymbol(r.symbol) : '' }; if (['stock', 'crypto'].includes(r.type) && !o.symbol) return bad('symbol', 'Add its symbol, like the one on your account.');
+      if ((o.qty = amt('qty')) === null) return bad('qty', 'How many do you have? A number, like 2 or 0.5.');
+      if ($('#modal [data-nbf="price"]')) { const p = parseQty(r.price); if (typeof p === 'number' && p > 0) o.price = p; else if (!nbPriced(o) && (!nbLive(o) || String(r.price || '').trim())) return bad('price', 'Add today’s price of one, so it counts toward your net worth.'); } return o;
+    }
+    if (!r.name) return bad('name', 'Give it a name, so you know it later.'); const n = amt('n', true); return n === null ? bad('n', 'What would it sell for? A number, like 12,000.') : { k: 'thing', type: r.type, name: r.name, n };
+  }
+  if ((k === 'bill' || r.fresh) && !r.name) return bad('name', 'Give it a name first.');
+  const n = amt('n', k === 'bal' || (k === 'cash' && !r.add)); if (n === null) return bad('n', 'Enter an amount, like 250.');
+  if (k === 'debt') { const d = byId(money().debts, r.id); if (n > Number(d.balance) + 0.004) return bad('n', `That is more than you owe. Enter ${fmtExact(Number(d.balance))} to clear it.`); return { k: 'debt', id: d.id, n }; }
+  if (k === 'paid') return { k: r.k, n, ...(r.fresh ? { name: r.name } : { id: r.id }) };
+  if (k === 'bill' && r.k === 'newdebt') { if (String(r.rate || '').trim() && amt('rate', true) === null) return bad('rate', 'The rate should be a number, like 24.'); return { k: 'newdebt', name: r.name, n, rate: String(r.rate || '').trim() ? amt('rate', true) : '' }; }
+  if (k === 'bill') { const t = String(r.day || '').trim(), day = t ? Number(t.replace(/(st|nd|rd|th)$/i, '')) : ''; return day !== '' && !(Number.isInteger(day) && day >= 1 && day <= 31) ? bad('day', 'A day of the month, 1 to 31.') : { k: 'bill', name: r.name, n, day }; }
+  return { k, n, add: r.add };
+}
+// Max plays for money in, a payment, something owned and a goal. The rest is routine: a short message with Undo.
+function nbDone(text, undo, make) {
+  const after = () => toast(typeof text === 'function' ? text() : text, { action: 'Undo', onAction: () => commit(undo, { immediate: true }) }); if (!make) return paidQueue.size ? celebrate(null, after) : after();
+  if (moneyReady() && state.settings.onboarded) return celebrate(make, after); setTimeout(() => { const o = make(); if (!o) return after(); afterMoment = after; showMoment(o); }, 260);
+}
+function nbSave(r, more = false) {
+  r = nbAgain(r); const m = money(), now = { immediate: true }, d = byId(m.debts, r.id), was = {}; closeModal(); ui.planUndo = null; ui.todayOpen = undefined;
+  if (r.k === 'spend' && m.checking === '') return openNewForm('bal');
+  if (r.k === 'debt') { const at = debtDue(d); return logDebtPay(d, r.n, at && r.n >= Math.min(debtMin(d), Number(d.balance)) - 0.5 ? { at } : {}); }
+  if (r.k === 'owe') { ['balance', 'was', 'paidAt'].forEach((k) => { was[k] = d[k]; }); commit(() => { d.balance = r.n; debtChanged(d.id); snapshotMoney(); }, now); return nbDone(`${cut(nbDebtName(d), 30)} is ${fmtExact(r.n)} now`, () => { Object.assign(d, was); paidQueue.delete(d.id); snapshotMoney(); }); }
+  if (r.k === 'paid' || r.k === 'cost') {
+    let it = item(r.id), made; const fresh = !it; if (fresh) { it = blankItem({ domain: 'income', title: r.name, auto: AUTO.filter((k) => k !== 'domain') }); fillItem(it, true); }
+    commit(() => { if (fresh) { state.items.unshift(it); log('created', it); } made = addPay(it.id, todayStr(), [{ kind: r.k === 'cost' ? 'cost' : 'in', amount: r.n, hours: 0 }]); if (fresh) fillItem(it); snapshotMoney(); }, now);
+    const undo = () => { const ids = new Set(made.map((e) => e.id)); m.log = m.log.filter((e) => !ids.has(e.id)); if (fresh && !m.log.some((e) => e.stream === it.id)) nbDrop(it.id); snapshotMoney(); }, text = `${fmtExact(r.n)} ${r.k === 'cost' ? 'spent on' : 'from'} ${cut(nameOf(it), 30)}`, after = () => toast(text, { action: 'Undo', onAction: () => commit(undo, now) });
+    if (r.k === 'cost') return nbDone(text, undo); if (firstPay(it, made, after)) return;
+    return nbDone(text, undo, () => (m.log.some((e) => e.id === made[0].id) ? { kind: '', clip: 6, stay: 5500, eyebrow: 'Money in', title: `${fmtExact(r.n)} from ${esc(cut(nameOf(it), 40))}`, text: 'Money that did not come from your paycheck.', stats: mStat('This month', fmtExact(statsOf(it).month(thisMonth()).in)) } : null));
+  }
+  if (r.k === 'spend') { let back; const b = byId(m.bills, r.bill), paidFor = b?.paidFor || '', at = b?.day ? duesIn(b.day, addDays(todayStr(), -7), addDays(todayStr(), 15)).find((x) => paidFor < x) || '' : ''; commit(() => { if (at) b.paidFor = at; back = offChecking(r.n, at, true); }, now); return nbDone(`${fmtExact(r.n)} came off checking`, () => { if (at) b.paidFor = paidFor; back(); }); }
+  if (r.k === 'bal') { was.a = m.checking; was.b = m.checkingAt; commit(() => { m.checking = r.n; m.checkingAt = todayStr(); }, now); return nbDone(`Checking is ${fmtExact(r.n)}`, () => { m.checking = was.a; m.checkingAt = was.b; }); }
+  if (r.k === 'cash') { was.a = m.cash; commit(() => { m.cash = r.add ? Math.round(((Number(m.cash) || 0) + r.n) * 100) / 100 : r.n; snapshotMoney(); }, now); return nbDone(`Savings are ${fmtExact(m.cash)}`, () => { m.cash = was.a; snapshotMoney(); }); }
+  if (r.k === 'bill') {
+    const old = nbBill(r), b = old || { id: uid(), name: r.name, amount: '', day: '', paidFor: '' }, amount = Number(b.amount) || 0, day = b.day, paid = b.paidFor, total = m.essentials;
+    commit(() => { b.amount = r.n; if (r.day) { b.day = r.day; if (r.day !== day) b.paidFor = ''; } if (!old) m.bills.push(b); if (!r.counted) m.essentials = Math.max(0, Math.round(((Number(total) || 0) + r.n - amount) * 100) / 100); snapshotMoney(); }, now);
+    return nbDone(`${cut(b.name, 30)} is ${fmtExact(r.n)} a month`, () => { if (old) { b.amount = amount; b.day = day; b.paidFor = paid; } else m.bills = m.bills.filter((x) => x !== b); m.essentials = total; snapshotMoney(); });
+  }
+  if (r.k === 'newdebt') { const o = cleanMoney({ debts: [{ id: uid(), name: r.name, balance: r.n, rate: r.rate ?? '' }] }).debts[0]; commit(() => { m.debts.push(o); snapshotMoney(); }, now); return nbDone(`${cut(r.name, 30)} added to what you owe`, () => { m.debts = m.debts.filter((x) => x !== o); snapshotMoney(); }); }
+  if (r.k === 'thing') {
+    const old = r.qty && nbSame(r), a = old || cleanAsset({ type: r.type, symbol: r.symbol, name: r.name || '', value: r.qty ? '' : r.n, qty: r.qty ? 0 : '' }), qty = a.qty, price = a.price;
+    commit(() => { if (r.qty) a.qty = Math.round(((Number(a.qty) || 0) + r.qty) * 1e8) / 1e8; if (r.price) a.price = r.price; if (!old) m.assets.push(a); snapshotMoney(); }, now); if (m.market.on && r.qty) refreshPrices();
+    const label = r.qty ? nbQty(r) : esc(cut(r.name, 40)); const added = r.qty ? nbQty(r).replace(/&amp;/g, '&') : cut(r.name, 30);
+    return nbDone(() => (r.qty && !nbPriced(r) ? `${added} added, but no price found yet. Type one under See, Worth.` : `${added} added to what you own`), () => { if (old) { a.qty = qty; a.price = price; } else m.assets = m.assets.filter((x) => x !== a); snapshotMoney(); }, () => (m.assets.includes(a) ? { kind: '', clip: 10, stay: 5500, eyebrow: 'In the vault', title: `${label[0].toUpperCase()}${label.slice(1)}`, text: 'It is yours, and it is on the board.', stats: worth().missing.length ? '' : mStat('What you own', fmtMoney(worth().own)) } : null));
+  }
+  const g = nbGoal(r); commit(() => { state.items.unshift(g); log('created', g); if (more) ui.selectedId = g.id; }, now); if (more) return requestAnimationFrame(() => $('.title-input')?.focus());
+  nbDone(`Added “${cut(g.title, 40)}”`, () => nbDrop(g.id), () => (item(g.id) ? { kind: '', clip: 9, stay: 5500, eyebrow: 'On the map', title: esc(cut(g.title, 60)), text: g.nextAction ? `First step: ${esc(g.nextAction)}.` : 'Now it has a place to go.', stats: g.targetDate ? mStat('By', fmtDate(g.targetDate)) : '' } : null));
+}
+const nbDrop = (id) => { state.items = state.items.filter((x) => x.id !== id); state.activity = state.activity.filter((a) => a.itemId !== id); if (ui.selectedId === id) ui.selectedId = null; };
+const openNewForm = (k) => { ui.modal = 'new'; nb.text = ''; nbForm(k); };
+document.addEventListener('input', (e) => { if (e.target.id !== 'nb-say') return; clearTimeout(nbWait); nbWait = setTimeout(nbRead, 160); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || ui.modal !== 'new' || e.isComposing) return;
+  if (e.target.id === 'nb-say') { e.preventDefault(); clearTimeout(nbWait); nbRead(); $('#modal [data-nb="save"], #modal .nb-got [data-nb="opt"], #modal [data-nbf]')?.focus(); } else if (e.target.dataset?.nbf) { e.preventDefault(); $('#modal [data-nb="form-save"]')?.click(); }
+}, true);
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-nb]'); if (!b || ui.modal !== 'new') return; const a = b.dataset.nb, text = nb.text; clearTimeout(nbWait);
+  if (a === 'save') return nbSave(nb.r); if (a === 'counted') return nbSave({ ...nb.r, counted: true });
+  if (a === 'due') { const x = nbDue(); return x && nbShow({ k: 'debt', id: x.d.id, n: x.n }); }
+  if (a === 'opt') return nbShow(nb.opts[Number(b.dataset.i)][1] || { form: 'goal', r: { name: nbCap(text) } });
+  if (a === 'form') return nbForm(b.dataset.k); if (a === 'back') return openNew(text);
+  if (a === 'change') return nbForm({ owe: 'bill', cost: 'paid', newdebt: 'bill', spend: 'bal' }[nb.r.k] || nb.r.k, nb.r.k === 'owe' ? { k: 'newdebt', name: nbDebtName(byId(money().debts, nb.r.id)), n: nb.r.n } : nb.r.k === 'spend' ? {} : nb.r);
+  if (a === 'pick') { const r = nbTyped(), f = b.dataset.f, v = b.dataset.v; if (f === 'id' && v === 'new') r.fresh = true; else { if (f === 'id') r.fresh = false; r[f] = v; } nbForm(nb.k, r); return $(`#modal [data-nb="pick"][data-f="${f}"][data-v="${CSS.escape(v)}"]`)?.focus({ preventScroll: true }); }
+  if (a === 'form-save' || a === 'more') { const r = nbCheck(); return r && (r.k === 'bill' ? nbConfirm(r) : nbSave(r, a === 'more')); }
+  if (a === 'see') { closeModal(); return goView('see'); } if (a === 'setup') { closeModal(); ui.moneyTab = 'now'; return switchView('money'); }
+});
+// A bill always says what it does to the monthly total before it is saved.
+function nbConfirm(r) { nb.text = ''; openNew(); $('#nb-say').hidden = true; $('#nb-hint').hidden = true; nbShow(r); $('#modal [data-nb="save"]')?.focus(); }
+// On a phone the sheet stays above the keyboard.
+window.visualViewport?.addEventListener('resize', () => { const v = window.visualViewport; document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(innerHeight - v.height - v.offsetTop))}px`); });
+
 function openHelp() {
   ui.modal = 'help';
-  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 3', 'Do, Own, See'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
+  const rows = [['N', 'New: anything that happened, or a goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 3', 'Do, Own, See'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
   openModal(`<div class="modal-head"><h2>Keyboard shortcuts</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
     <p class="data-meta">Drag cards between columns in Goals to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Run the quick start again</button>, or <a class="link-btn" href="./?home">see the welcome page</a>.</p></div>`);
@@ -6091,12 +6315,14 @@ function renderPlay() {
       <div class="pieces" role="group" aria-label="Choose your piece">${Object.keys(PIECES).map((k) => `<button data-action="piece" data-piece="${k}" aria-pressed="${k === now}" aria-label="${k}" title="${cap(k)}"><svg viewBox="-20 -49 40 57">${PIECES[k]}</svg></button>`).join('')}</div>
       ${w.rows.length && w.missing.length && !money().market.on ? '<button class="btn" data-action="goto-worth">Set prices</button>' : ''}${money().market.on && wantsPrice().length ? `<button class="btn ${ui.pricing ? 'busy' : ''}" data-action="prices-refresh" ${ui.pricing ? 'disabled' : ''}>${I.review}Refresh prices</button>` : ''}</div></section>
     <p class="inline-note pb-note">Bigger stacks mean more value. Select anything on the board to open it.${w.rows.some((r) => ['XAU', 'XAG'].includes(assetType(r.a).metal) || r.a.type === 'crypto') ? ' Coin designs are Outworth\'s own. Prices <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a> and gold-api.com.' : ''}</p>
-    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, build the empire, fly out. Six missions, one city.</span><i>Enter the city</i></span></a></div>`;
+    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, ride out the storm, fly out. Seven missions, one city.</span><i>Enter the city</i></span></a></div>`;
 }
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
-// The game city lights up from real progress: 0 clearing debt, 1 costly debt gone, 2 owned income covers your life. Only that one digit is shared with it.
+// The game city lights up from real progress: 0 clearing debt, 1 costly debt gone, 2 owned income covers your life. Only that digit, and whether savings have grown (0 or 1), are shared with it.
 const cityStage = () => (!moneyReady() ? 0 : freedomNow().free === 0 ? 2 : facts().costlyDebt > 0 ? 0 : 1);
-const cityReady = () => { try { localStorage.setItem('outworth.city', cityStage()); } catch (e) { /* private window */ } };
+// Savings have grown once any day's figure beats an earlier day's. A first entry is a starting point, and prices never count.
+const savedMore = (rows, cash, today) => { let low = Infinity; const all = rows.filter((r) => isISO(r.date) && r.date < today && !(r.noCash || (r.noCash === undefined && !Number(r.cash)))).sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => Number(r.cash) || 0); if (cash !== '') all.push(Number(cash) || 0); return all.some((n) => { const up = n > low; low = Math.min(low, n); return up; }); };
+const cityReady = () => { try { localStorage.setItem('outworth.city', cityStage()); localStorage.setItem('outworth.saved', savedMore(money().history, money().cash, todayStr()) ? 1 : 0); } catch (e) { /* private window */ } };
 document.addEventListener('click', (e) => { if (e.target.closest?.('.wo-door,.wo-link')) cityReady(); });
 let roadAt = null, playRun = 0;
 // Measured once: how far along the road each stop is.
@@ -6293,7 +6519,8 @@ document.addEventListener('click', (e) => {
   if (action) {
     switch (action) {
       case 'view': return goView(actEl.dataset.view);
-      case 'new': return isPlan(ui.view) && !actEl.dataset.domain ? openKinds() : createItem(actEl.dataset.domain ? { domain: actEl.dataset.domain } : {});
+      case 'new': return isPlan(ui.view) ? openKinds() : openNew();
+      case 'new-goal': return createItem();
       case 'bar-tools': return barTools(actEl.getAttribute('aria-expanded') !== 'true');
       case 'group': ui.groupBy = actEl.dataset.group; return render();
       case 'review': return openReview();
@@ -6663,7 +6890,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && t.matches?.('.tj-flag')) { ui.moneyTab = t.dataset.action === 'goto-worth' ? 'worth' : 'plan'; return switchView('money'); }
   if (e.key === 'Enter' && t.dataset?.id && t.closest('#view')) return openItem(t.dataset.id);
   const k = e.key.toLowerCase();
-  if (k === 'n') { e.preventDefault(); return createItem(); }
+  if (k === 'n') { e.preventDefault(); return isPlan(ui.view) ? openKinds() : openNew(); }
   if (k === '/') { e.preventDefault(); if (slimBar() && hasSearch() && !$('#search')) return barTools(true, true); return $('#search')?.focus(); }
   if (k === 'r') return openReview();
   if (k === 't') return toggleTheme();
