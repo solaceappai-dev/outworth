@@ -842,6 +842,9 @@ function goBack() { const to = backTo(), top = ui.tops?.[to] || 0; goView(byId(P
 const setBtn = () => { const n = ['paused', 'error'].includes(railBackup()) || (cloudOn() && cloudStuck()); return `<button class="icon-btn set-btn ${n ? 'needs' : ''}" data-action="settings" aria-label="Settings${n ? ', something needs you' : ''}" title="Settings">${I.user}</button>`; };
 // One line that opens a page: what it is, a few words, and its number.
 const goRow = (act, t, s = '', v = '', at = '', cls = '') => `<button class="go-row ${cls}" data-action="${act}" ${at}><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span>${v ? `<em>${v}</em>` : ''}${CHEV}</button>`;
+// The missions, wherever they are offered. No count here, so a new mission never makes these words wrong.
+const PAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 7h9a5 5 0 0 1 4.900 4l.9 4.300a2.700 2.700 0 0 1-4.700 2.300L15.500 15h-7l-2.100 2.600a2.700 2.700 0 0 1-4.700-2.300l.9-4.300a5 5 0 0 1 4.900-4zM8.500 9.500v3M7 11h3M15 10.200h.01M17 12.200h.01"/></svg>';
+const missionCard = (cls, sub) => `<a class="ms-card wo-link ${cls}" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span><b>Missions</b><small>${sub}</small></span><i>Play</i></a>`;
 const goGroup = (h, rows) => (rows ? `<section class="go-list"><h2>${h}</h2><div>${rows}</div></section>` : '');
 
 // Settings: everything about the app itself, in one list.
@@ -932,7 +935,7 @@ function renderRail() {
         <button class="nav-btn ${on ? 'active' : ''}" data-action="view" data-view="${p.view}" ${on ? `aria-current="${home ? 'page' : 'true'}"` : ''} title="${p.name} (${p.key})">
           ${p.icon}<span class="nav-label">${p.name}</span>${dot ? `<span class="nav-dot" title="${dot}"></span>` : `<span class="nav-kbd">${p.key}</span>`}
         </button>`; }).join('')}
-    </div>`;
+    </div>${missionCard('ms-rail', 'Play your way out')}`;
 }
 
 function renderTopbar() {
@@ -971,9 +974,9 @@ const hasSearch = () => ui.view === 'focus' || isPlan(ui.view);
 function pageBar(v, search, views, tools) {
   const plan = isPlan(ui.view), open = hasSearch() && (ui.barOpen || !!ui.query), on = !open && plan && (ui.groupBy !== 'domain' || Object.values(ui.filters).some((x) => x !== 'all'));
   const btn = hasSearch() ? `<button class="icon-btn bar-find ${on ? 'on' : ''}" data-action="bar-tools" aria-expanded="${open}" aria-label="${open ? 'Close search' : plan ? `Search and sort${on ? ', a filter is on' : ''}` : 'Search'}">${open ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' : I.search}</button>` : '';
-  const add = isHome() || plan ? `<button class="btn btn-primary" data-action="new" aria-label="${plan ? 'Add a goal' : 'New'}">${I.plus}</button>` : '', set = isHome() ? setBtn() : '';
+  const add = isHome() || plan ? `<button class="btn btn-primary" data-action="new" aria-label="${plan ? 'Add a goal' : 'New'}">${I.plus}</button>` : '', set = isHome() ? setBtn() : '', play = isHome() ? `<a class="icon-btn ms-btn wo-link" href="play/city-map/index.html" aria-label="Play the missions" title="Missions">${PAD}</a>` : '';
   if (plan) return `<div class="fd-bar pg-bar">${backBtn()}<h1 class="sr-only">${v.name}</h1>${views()}${btn}${add}</div>${open ? `<div class="bar-tools">${search}${tools()}</div>` : ''}`;
-  return `<div class="fd-bar pg-bar">${backBtn()}<h1 class="${open ? 'sr-only' : ''}">${v.name}</h1>${open ? search : ''}${btn}${add}${set}</div>`;
+  return `<div class="fd-bar pg-bar">${backBtn()}<h1 class="${open ? 'sr-only' : ''}">${v.name}</h1>${open ? search : ''}${play}${btn}${add}${set}</div>`;
 }
 function barTools(open, type = !isPlan(ui.view)) { // on Plan the filters come first, so the keyboard stays down until you tap search
   ui.barOpen = open; const had = ui.query; if (!open) ui.query = '';
@@ -2312,7 +2315,7 @@ function renderFocus() {
   return samplesNotice() + `${first ? notice : ''}<div class="focus-page">
     ${backHTML()}
     ${quoteHTML()}
-    <div class="td">${todayHTML()}<div class="td-side">${doMoreHTML()}</div></div>
+    <div class="td">${todayHTML()}<div class="td-side">${missionCard('ms-ph', 'Crack the vault. Ride out the storm.')}${doMoreHTML()}</div></div>
     ${ui.planOf && item(ui.planOf) ? '' : slipHTML()}${first ? '' : notice}${remindNoticeHTML()}
   </div>`;
 }
@@ -3075,7 +3078,7 @@ function renderSee() {
       <div class="se-in"><p>${step ? `You are at stop ${n + 1} of ${MONEY_STEPS.length}` : 'You are at the end of the road'}</p><h2>${step ? step.name : 'Your income covers the life you want'}</h2>${step && x.ready ? `<small>${stepStatus(f, step.id)}</small><div class="se-bar" role="img" aria-label="${frac}% of the way to the next stop"><i style="width:${frac}%"></i></div>` : ''}<button class="btn btn-primary" data-action="${act}" ${attr}>${label}</button></div></div>${roadHTML(x)}</section>
     <div class="se-side">${goGroup('Your numbers', row('now', 'Safe to spend', x.safeSay, x.safe) + row('plan', owes() ? 'Debt free' : 'Next step', owes() ? x.debtSay : x.ready ? 'What to do next with your money' : 'Add your numbers first', x.debt) + row('worth', 'Net worth', 'What you own, less what you owe', x.worth)
       + goRow('goto-hold', 'Your way out', 'Bills paid by things you own', x.way) + goRow('view', 'Life', lifeDue() ? 'Three taps for this week' : 'How things are going', x.life === null ? '' : `${x.life} of 100`, 'data-view="life"', lifeDue() ? 'due' : '') + row('numbers', 'My numbers', 'Pay, bills, debts and goal', ''))}
-      ${goGroup('Play', goRow('view', 'Freedom Board', 'Your whole road, with what you own on it', '', 'data-view="play"') + `<a class="go-row wo-link" href="play/city-map/index.html"><span><b>Missions</b><small>Six games in one city</small></span>${CHEV}</a>`)}
+      ${goGroup('Play', missionCard('', 'Crack the vault. Ride out the storm.') + goRow('view', 'Freedom Board', 'Your whole road, with what you own on it', '', 'data-view="play"'))}
       <p class="se-more">${[['income', 'Income log'], ['whatif', 'What if']].map(([t, l]) => `<button class="link-btn" data-action="money-tab" data-tab="${t}">${l}</button>`).join('')}<button class="link-btn" data-action="goto-statement">Monthly statement</button></p></div></div>`;
 }
 
