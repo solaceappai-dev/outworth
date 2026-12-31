@@ -210,17 +210,17 @@ function cleanMoney(raw) {
 }
 /* ---------- Deal check: would it pay you? Pure part first. ---------- */
 // Example numbers, only a place to start. down and rate are percent; costs are a percent of rent, or of the price a year.
-const DEAL0 = { kind: 'live', tenant: 'any', who: 'mgr', seller: 'no', price: 240000, downLive: 3.5, down: 25, units: 2, rent: 1400, voucher: 1350, housing: '', rate: 7, insure: 0.6, own: 2, empty: 8, fix: 10, man: 10, start: 6000, bprice: 350000, profit: 140000, bdown: 10, mgr: 70000, brate: 10.5 };
+const DEAL0 = { kind: 'live', tenant: 'any', who: 'mgr', seller: 'no', price: 240000, downLive: 3.5, down: 25, units: 2, rent: 1400, voucher: 1350, housing: '', rate: 7, insure: 0.6, own: 2, empty: 8, fix: 10, man: 10, start: 6000, bprice: 350000, profit: 140000, bdown: 10, mgr: 70000, brate: 10.5, byears: 10 };
 const DEAL_PICKS = { kind: ['live', 'rent', 'biz'], tenant: ['any', 's8'], who: ['mgr', 'me'], seller: ['no', 'yes'] };
 // Lowest and highest that can be typed, then the slider's end and step.
-const DEAL_LIMITS = { price: [1000, 5e7, 900000, 5000], downLive: [0, 100, 50, 0.5], down: [0, 100, 50, 0.5], units: [1, 4, 4, 1], rent: [0, 1e5, 4000, 25], voucher: [0, 1e5, 4000, 25], housing: [0, 1e5, 4000, 50], rate: [0, 30, 15, 0.125], insure: [0, 5, 2, 0.05], own: [0, 15, 5, 0.25], empty: [0, 100, 30, 1], fix: [0, 100, 30, 1], man: [0, 50, 15, 1], start: [0, 5e6, 60000, 500], bprice: [1000, 5e7, 1000000, 10000], profit: [0, 5e7, 400000, 5000], bdown: [10, 100, 50, 1], mgr: [0, 5e6, 150000, 5000], brate: [0, 30, 15, 0.25] };
+const DEAL_LIMITS = { price: [1000, 5e7, 900000, 5000], downLive: [0, 100, 50, 0.5], down: [0, 100, 50, 0.5], units: [1, 4, 4, 1], rent: [0, 1e5, 4000, 25], voucher: [0, 1e5, 4000, 25], housing: [0, 1e5, 4000, 50], rate: [0, 30, 15, 0.125], insure: [0, 5, 2, 0.05], own: [0, 15, 5, 0.25], empty: [0, 100, 30, 1], fix: [0, 100, 30, 1], man: [0, 50, 15, 1], start: [0, 5e6, 60000, 500], bprice: [1000, 5e7, 1000000, 10000], profit: [0, 5e7, 400000, 5000], bdown: [10, 100, 50, 1], mgr: [0, 5e6, 150000, 5000], brate: [0, 30, 15, 0.25], byears: [1, 25, 25, 1] };
 const DEAL_CLOSING = 3, SBA_COVER = 1.25;
 // Anything saved that cannot be read falls back to the example.
 function cleanDeal(raw) {
   const d = { ...DEAL0 }; if (!raw || typeof raw !== 'object') return d;
   Object.keys(DEAL_PICKS).forEach((k) => { if (DEAL_PICKS[k].includes(raw[k])) d[k] = raw[k]; });
   Object.keys(DEAL_LIMITS).forEach((k) => { const v = raw[k], n = Number(v); if (v !== '' && v !== null && typeof v !== 'object' && Number.isFinite(n)) d[k] = Math.min(DEAL_LIMITS[k][1], Math.max(DEAL_LIMITS[k][0], n)); });
-  d.units = Math.round(d.units); return d;
+  d.units = Math.round(d.units); d.byears = Math.round(d.byears); return d;
 }
 const loanPay = (amount, rate, months) => { const r = rate / 1200; return r ? (amount * r) / (1 - (1 + r) ** -months) : amount / months; };
 // One month of a rental, with every cost named. n: homes rented out. managed: someone is paid to run it.
@@ -235,7 +235,7 @@ function dealRental(d) {
   return { ...m, live, homes, n, bad: m.left * 12 - m.each * 3 - 5000, even: m.fixed > 0 ? ((m.left + m.fixed) * d.price) / m.fixed : 0, later: live ? rentalMonth(d, homes, true).left : 0 };
 }
 function dealBusiness(d) {
-  const loan = loanPay(d.bprice * (1 - d.bdown / 100), d.brate, 120) * 12, mgr = d.who === 'mgr' ? d.mgr : 0, left = d.profit - loan - mgr, wait = d.seller === 'yes' ? d.bprice * 0.05 : 0;
+  const loan = loanPay(d.bprice * (1 - d.bdown / 100), d.brate, d.byears * 12) * 12, mgr = d.who === 'mgr' ? d.mgr : 0, left = d.profit - loan - mgr, wait = d.seller === 'yes' ? d.bprice * 0.05 : 0;
   return { loan, mgr, left, bad: d.profit * 0.8 - loan - mgr, room: d.profit > 0 ? Math.max(0, Math.floor((left / d.profit) * 100)) : 0, wait, cash: (d.bprice * d.bdown) / 100 - wait, cover: loan > 0 ? (d.profit - mgr) / loan : Infinity };
 }
 /* ---------- End of deal check, pure part ---------- */
@@ -364,7 +364,7 @@ const LIFE_ASK = [
   ].map(([id, title, big, text]) => idea(id, title, big, text, 'Give it a day and a time', 'Go and do it')) },
   { id: 'purpose', name: 'Work that feels worth it', area: 'Purpose', options: ['No', 'Partly', 'Yes'], note: 'Suggested because work felt empty', ideas: [
     idea('hour', 'Give one hour to work you care about', 'Before anything else that day', 'It does not have to pay yet. It has to be yours.', 'Name the work', 'Block the hour', 'Do it'),
-    idea('star', 'Write your one-sentence aim', 'A reason behind the to-do list', 'Say where you want to be in three years. Today shows it as your north star.', 'Write a rough version in five minutes', 'Put it on Today as your north star', 'Read it again in a week'),
+    idea('star', 'Write your one-sentence aim', 'A reason behind the to-do list', 'Say where you want to be in three years. It sits on your Goals page as your north star.', 'Write a rough version in five minutes', 'Put it on Goals as your north star', 'Read it again in a week'),
     idea('teach', 'Help one person with what you know', 'Proof that your skills matter', 'Answer a question, review a resume, or fix something for someone.', 'Pick the person', 'Help them this week') ] },
 ];
 const LIFE_AUTO = [{ id: 'money', area: 'Money', options: ['Needs work', 'Getting there', 'Solid'] }, { id: 'progress', area: 'Progress', options: ['Stalled', 'Moving', 'Strong'] }];
@@ -625,7 +625,8 @@ function graft(old, next) {
 /* ---------- End of two tabs, pure part ---------- */
 
 let state = load();
-const savedText = () => { const { firstRun, rescued, ...copy } = state; return JSON.stringify(copy); };
+let hasDrafts = () => false; // set once the page is up
+const savedText = () => { const { firstRun, rescued, ...copy } = state; if (hasDrafts()) { copy.items = copy.items.filter((it) => !isDraft(it.id)); copy.activity = copy.activity.filter((a) => !isDraft(a.itemId)); } return JSON.stringify(copy); };
 const onDisk = () => { try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; } };
 const markOf = (s) => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 31) ^ c; } return `${s.length}.${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`; };
 // disk: the text last read or written here. base: this board at that moment. seen: those moments, newest last.
@@ -767,7 +768,7 @@ function saveLabel() { return saveState === 'saved' ? (!session() || !cloudOn() 
 const ui = {
   view: 'focus', moneyTab: 'now', logStream: '', logMonth: '', logDraft: null, quick: null, wi: null, selectedId: null, query: '', groupBy: 'domain',
   filters: { stage: 'all', horizon: 'all', domain: 'all' },
-  planView: 'board', railMore: false,
+  planView: 'board', from: '', numOpen: '',
   palette: null, modal: null, review: null, fold: {}, planOf: '', planUndo: null, moveX: {},
   lastDeleted: null, railCollapsed: !!state.settings.railCollapsed,
 };
@@ -811,21 +812,77 @@ function sortItems(list) {
 }
 
 /* ---------- Rendering: shell ---------- */
-const VIEWS = [
-  { id: 'focus',   name: 'Today',   key: '1', icon: I.focus,   sub: () => `Week of ${fmtDate(todayStr())} · ${quarterLabel()}` },
-  // Plan is one list of goals seen two ways. ui.view stays 'board' or 'roadmap'; ui.planView remembers which.
-  { id: 'plan',    name: 'Plan',    key: '2', icon: I.board,   sub: () => (ui.view === 'roadmap' ? 'When each goal lands over the next three years' : `${activeItems().length} in play, ${state.items.filter((it) => it.stage === 'achieved').length} achieved`) },
-  { id: 'money',   name: 'Money',   key: '3', icon: I.money,   sub: () => (moneyReady() ? 'Where you stand and the next step to your goal' : 'From where you are to the life you want') },
-  { id: 'life',    name: 'Life',    key: '4', icon: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>', sub: () => 'How things are going, in three taps' },
-  { id: 'play',    name: 'Freedom Board', key: '5', icon: '<svg viewBox="0 0 24 24"><path d="M3 19l6-11 4 7 2-3 6 7z"/><circle cx="17" cy="6" r="2.2"/></svg>', sub: () => 'The road to your freedom, drawn from your own numbers' },
+/* ---------- Three places: Do, Own and See. Everything else opens from one of them. ---------- */
+// ui.view and ui.moneyTab stay the address of a page. A place is worked out from them.
+const PLACES = [
+  { id: 'do', view: 'focus', name: 'Do', key: '1', sub: () => `Week of ${fmtDate(todayStr())} · ${quarterLabel()}`, icon: '<svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg>' },
+  { id: 'own', view: 'own', name: 'Own', key: '2', sub: () => 'Things that pay you without your hours', icon: '<svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/></svg>' },
+  { id: 'see', view: 'see', name: 'See', key: '3', sub: () => 'Where you stand, and the road ahead', icon: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>' },
 ];
-
 const isPlan = (v) => v === 'board' || v === 'roadmap';
-const pageOf = () => byId(VIEWS, isPlan(ui.view) ? 'plan' : ui.view) || VIEWS[0];
+const OWN_TABS = ['own', 'finds', 'deal', 'starts', 'hold', 'ideas'], ROW_TABS = ['now', 'plan', 'worth', 'numbers'];
+const placeOf = () => (ui.view === 'money' ? (OWN_TABS.includes(ui.moneyTab) ? 'own' : 'see') : ['see', 'life', 'play'].includes(ui.view) ? 'see' : 'do');
+const homeAt = (where) => ({ 'focus/': 'do', 'money/own': 'own', 'see/': 'see' })[where] || '';
+const pageAt = () => `${ui.view}/${ui.view === 'money' ? ui.moneyTab : ''}`, isHome = () => !!homeAt(pageAt());
+const owes = () => money().debts.some((d) => Number(d.balance) > 0);
+// Money pages work without numbers only on Own. The rest start with the five questions.
+const needsNumbers = () => ui.view === 'money' && !moneyReady() && !OWN_TABS.includes(ui.moneyTab);
+const PAGE_NAMES = { finds: ['Best deals', 'Real listings, looked through for you'], deal: ['Run the numbers', 'See if it would really pay you'], starts: ['Ways to own', 'Cheapest first'], hold: ['What you own now', 'What pays you, and what does not'], ideas: ['Quick cash ideas', 'For when you need money soon'],
+  now: ['Safe to spend', 'What you can use before payday'], worth: ['Net worth', 'What you own, less what you owe'], income: ['Income', 'What each stream really pays'], whatif: ['What if', 'Try a change before you make it'], numbers: ['My numbers', 'The figures everything else is built on'], life: ['Life', 'How things are going, in three taps'], play: ['Freedom Board', 'The road to your freedom, drawn from your own numbers'] };
+function pageNow() {
+  if (isHome()) { const p = byId(PLACES, placeOf()); return { name: p.name, sub: p.sub() }; }
+  if (isPlan(ui.view)) return { name: 'Goals', sub: ui.view === 'roadmap' ? 'When each goal lands over the next three years' : `${activeItems().length} in play, ${state.items.filter((it) => it.stage === 'achieved').length} achieved` };
+  if (needsNumbers()) return { name: 'My numbers', sub: 'Five rough numbers are enough' };
+  if (ui.view === 'money' && ui.moneyTab === 'plan') return owes() ? { name: 'Debt', sub: 'What to pay, and when it ends' } : { name: 'Next step', sub: 'What to do next with your money' };
+  const [name, sub] = PAGE_NAMES[ui.view === 'money' ? ui.moneyTab : ui.view] || ['', '']; return { name, sub };
+}
+const CHEV = '<svg class="go-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>', BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+const backTo = () => ui.from || placeOf(), backBtn = () => (isHome() ? '' : `<button class="icon-btn pg-back" data-action="back" aria-label="Back to ${byId(PLACES, backTo()).name}">${BACK}</button>`);
+function goBack() { const to = backTo(), top = ui.tops?.[to] || 0; goView(byId(PLACES, to).view); $('#view').scrollTop = top; $('#view').focus({ preventScroll: true }); }
+const setBtn = () => { const n = ['paused', 'error'].includes(railBackup()) || (cloudOn() && cloudStuck()); return `<button class="icon-btn set-btn ${n ? 'needs' : ''}" data-action="settings" aria-label="Settings${n ? ', something needs you' : ''}" title="Settings">${I.user}</button>`; };
+// One line that opens a page: what it is, a few words, and its number.
+const goRow = (act, t, s = '', v = '', at = '', cls = '') => `<button class="go-row ${cls}" data-action="${act}" ${at}><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span>${v ? `<em>${v}</em>` : ''}${CHEV}</button>`;
+const goGroup = (h, rows) => (rows ? `<section class="go-list"><h2>${h}</h2><div>${rows}</div></section>` : '');
+
+// Settings: everything about the app itself, in one list.
+function openSettings() {
+  ui.modal = 'settings'; const bad = ['paused', 'error'].includes(railBackup()), stuck = cloudOn() && cloudStuck(), dark = state.settings.theme === 'dark';
+  const row = (act, icon, t, s, warn = false, cls = '') => `<button class="set-row ${warn ? 'needs' : ''} ${cls}" data-action="${act}">${icon}<span><b>${t}</b><small>${s}</small></span>${CHEV}</button>`;
+  openModal(`<div class="modal-head"><h2>Settings</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
+    <div class="modal-body set-list">
+      ${cloudOn() ? row('account', I.cloud, session() ? 'Account' : 'Sign in', stuck ? 'Needs a look' : session() ? 'Your board is on every device you sign in to' : 'Keep your board on every device', stuck) : ''}
+      ${row('profile', I.user, 'Profile and Claude', 'Your work, skills and optional suggestions')}
+      ${row('remind', I.bell, 'Reminders', 'Put pay, bills and your review on your calendar')}
+      ${row('data', I.data, 'Data and backups', bad ? 'Backups need a look' : 'Save a copy, or go back to an earlier day', bad)}
+      ${row('theme', I.theme, dark ? 'Light theme' : 'Dark theme', `You are on the ${dark ? 'dark' : 'light'} one`)}
+      ${row('help', I.help, 'Keyboard shortcuts', 'And the quick start again', false, 'wide-only')}
+      ${row('toggle-rail', ui.railCollapsed ? I.expand : I.collapse, ui.railCollapsed ? 'Widen the menu' : 'Narrow the menu', 'More or less room for the page', false, 'wide-only')}
+    </div>`);
+}
+
+// Goals: one Add button, and it asks which kind.
+function openKinds() {
+  ui.modal = 'kinds'; const says = { career: 'A better job, a raise, a new role', skill: 'Something to learn that pays off', income: 'Money beside your main job', venture: 'A company or product of your own' };
+  openModal(`<div class="modal-head"><h2>What kind of goal?</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
+    <div class="modal-body kinds">${DOMAINS.map((d) => `<button data-action="new-kind" data-domain="${d.id}" style="--c:${d.color}"><i></i><b>${d.name}</b><small>${says[d.id] || ''}</small></button>`).join('')}</div>`);
+}
+
+// A new goal stays a draft until something is typed. Drafts are never saved, and leaving an empty one removes it.
+const drafts = new Set();
+const isBlank = (it) => ![it.title, it.why, it.nextAction, it.notes, it.targetDate, it.metric?.label, it.metric?.target, it.earnsNow, it.earnsGoal].some((v) => String(v ?? '').trim()) && ![it.tags, it.milestones, it.resources, it.supports].some((l) => l?.length) && !covers.has(it.id);
+const isDraft = (id) => drafts.has(id) && ((it) => !!it && isBlank(it))(item(id));
+function sweepDrafts() {
+  if (!drafts.size) return; const typing = ui.view === 'money' && ui.moneyTab === 'numbers', gone = new Set();
+  drafts.forEach((id) => { if (ui.selectedId === id || (typing && item(id))) return; if (isDraft(id)) gone.add(id); drafts.delete(id); });
+  if (gone.size) { state.items = state.items.filter((it) => !gone.has(it.id)); state.activity = state.activity.filter((a) => !gone.has(a.itemId)); }
+}
+
+hasDrafts = () => drafts.size > 0;
 
 function render() {
   document.documentElement.setAttribute('data-theme', state.settings.theme);
   if (ui.filters.domain === 'life' && areas() === DOMAINS) ui.filters.domain = 'all'; // its last goal was deleted
+  sweepDrafts();
   const app = $('#app');
   app.classList.toggle('has-inspector', !!ui.selectedId && !!item(ui.selectedId));
   app.classList.toggle('rail-collapsed', ui.railCollapsed);
@@ -834,13 +891,13 @@ function render() {
 }
 function renderView() {
   const el = $('#view');
-  const where = `${ui.view}/${ui.view === 'money' ? ui.moneyTab : ''}`, fresh = where !== ui.where; ui.where = where;
+  const where = pageAt(), fresh = where !== ui.where; ui.where = where;
   if (fresh) { clearTimeout(enterTimer); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); enterAt = Date.now(); enterTimer = setTimeout(() => el.classList.remove('enter'), 1700); }
   else if (Date.now() - enterAt > 150) el.classList.remove('enter'); // a redraw must not replay the entrance
   if (fresh) { ui.stacks = {}; ui.sky = 0; }
   const max = $('.page-max', el), maxOn = max && $('video', max)?.paused === false; // keep his clip going through a redraw or a tab
   const act = !fresh && ['focus', 'money'].includes(ui.view) && $('.td-mv.open .td-max', el), key = act && act.closest('.td-mv').dataset, spots = !fresh && ui.view === 'focus' ? new Map($$('.td-mv', el).map((m) => [m.dataset.key, m.getBoundingClientRect().top])) : null;
-  el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: () => (moneyReady() && findSlim() && ui.moneyTab !== 'finds' && inGrow() ? moneySub() : '') + renderMoney(), life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
+  el.innerHTML = ({ focus: renderFocus, board: renderBoard, roadmap: renderRoadmap, money: renderMoney, see: renderSee, life: renderLife, play: renderPlay }[ui.view] || renderFocus)();
   const box = max?.dataset.max && $('.page-max', el);
   if (box && box.dataset.max === max.dataset.max) { box.replaceWith(max); if (maxOn) roll($('video', max)); }
   const same = act && $(`.td-mv.open[data-key="${CSS.escape(key.key)}"][data-clip="${key.clip}"] .td-max`, el), vid = same && $('video', act);
@@ -865,43 +922,21 @@ function countUp(root) {
 }
 
 function renderRail() {
-  const due = reviewDue(), needs = ['paused', 'error'].includes(railBackup()), stuck = cloudOn() && cloudStuck();
+  const at = placeOf(), home = isHome();
   $('#rail').innerHTML = `
     <div class="brand">
       ${LOGO_MARK}
       <div class="brand-text">${LOGO}<div class="brand-sub">Outgrow your paycheck.</div></div>
     </div>
-    <div class="nav">
-      ${VIEWS.map((v) => navBtn(v, pageOf() === v)).join('')}
-    </div>
-    <div class="nav nav-ritual">
-      <button class="nav-btn" data-action="review" title="Weekly review (R)">
-        ${I.review}<span class="nav-label"><span class="nav-long">Weekly </span>review</span>${due ? '<span class="nav-dot" title="Review due"></span>' : '<span class="nav-kbd">R</span>'}
-      </button>
-    </div>
-    <div class="rail-spacer"></div>
-    <div class="rail-foot">
-      <button class="nav-btn ${needs || stuck ? 'needs' : ''}" data-action="rail-more" aria-expanded="${ui.railMore}" aria-controls="rail-more" title="Profile, reminders, backups, theme and shortcuts">${I.more}<span class="nav-label">More</span></button>
-    </div>
-    <div class="rail-more" id="rail-more" ${ui.railMore ? '' : 'hidden'}>
-      ${cloudOn() ? `<button class="nav-btn ${stuck ? 'needs' : ''}" data-action="account">${I.cloud}<span>${session() ? 'Account' : 'Sign in'}</span></button>` : ''}
-      <button class="nav-btn" data-action="profile">${I.user}<span>Profile &amp; Claude</span></button>
-      <button class="nav-btn" data-action="remind">${I.bell}<span>Reminders</span></button>
-      <button class="nav-btn ${needs ? 'needs' : ''}" data-action="data">${I.data}<span>Data &amp; backups</span></button>
-      <button class="nav-btn" data-action="theme">${I.theme}<span>${state.settings.theme === 'dark' ? 'Light theme' : 'Dark theme'}</span></button>
-      <button class="nav-btn" data-action="help">${I.help}<span>Shortcuts</span></button>
-      <button class="nav-btn rail-fold" data-action="toggle-rail">${ui.railCollapsed ? I.expand : I.collapse}<span>${ui.railCollapsed ? 'Widen the menu' : 'Narrow the menu'}</span></button>
+    <div class="nav">${PLACES.map((p) => { const on = p.id === at, dot = p.id === 'do' && reviewDue() && activeItems().some((it) => !it.sample) ? 'Your weekly review is ready' : p.id === 'see' && lifeDue() ? 'Three taps for this week' : ''; return `
+        <button class="nav-btn ${on ? 'active' : ''}" data-action="view" data-view="${p.view}" ${on ? `aria-current="${home ? 'page' : 'true'}"` : ''} title="${p.name} (${p.key})">
+          ${p.icon}<span class="nav-label">${p.name}</span>${dot ? `<span class="nav-dot" title="${dot}"></span>` : `<span class="nav-kbd">${p.key}</span>`}
+        </button>`; }).join('')}
     </div>`;
 }
-const navBtn = (v, on) => `
-        <button class="nav-btn ${on ? 'active' : ''}" data-action="view" data-view="${v.id === 'plan' ? ui.planView : v.id}" ${on ? 'aria-current="page"' : ''} title="${v.name} (${v.key})">
-          ${v.icon}<span class="nav-label">${v.name.replace('Freedom ', '<span class="nav-long">Freedom </span>')}</span>
-          ${v.id === 'life' && lifeDue() ? '<span class="nav-dot" title="Three taps for this week"></span>' : `<span class="nav-kbd">${v.key}</span>`}
-        </button>`;
-function closeMore() { ui.railMore = false; const el = $('#rail-more'); if (el) { if (el.contains(document.activeElement)) $('[data-action="rail-more"]').focus({ preventScroll: true }); el.hidden = true; $('[data-action="rail-more"]').setAttribute('aria-expanded', 'false'); } }
 
 function renderTopbar() {
-  const v = pageOf();
+  const v = pageNow(), home = isHome(), tabs = ui.view === 'money' && moneyReady() && ROW_TABS.includes(ui.moneyTab);
   const f = ui.filters;
   const chip = (name, value, options, all) => `
     <span class="chip-select"><select data-filter="${name}" class="${value !== 'all' ? 'on' : ''}" aria-label="Filter by ${name}">
@@ -909,7 +944,7 @@ function renderTopbar() {
     </select></span>`;
   // Sorting tools wait until there is a list worth sorting, or one of them is on.
   const many = state.items.length > 5, showFilters = isPlan(ui.view) && (many || Object.values(f).some((x) => x !== 'all'));
-  if (ui.view === 'money' && moneyReady() && findSlim()) { $('#topbar').innerHTML = ui.moneyTab === 'finds' ? findBar() : moneyBar(); const on = $('.fd-bar [aria-pressed="true"]'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 60; return; }
+  if (findSlim() && (tabs || pageAt() === 'money/finds')) { $('#topbar').innerHTML = tabs ? `<div class="fd-bar mn-bar">${backBtn()}<h1 class="sr-only">${v.name}</h1>${moneyTabs()}</div>` : findBar(); const on = $('.fd-bar [aria-pressed="true"]'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - 60; return; }
   const search = `<label class="search">${I.search}<input id="search" type="search" placeholder="Search" value="${esc(ui.query)}" aria-label="Search items"><kbd>/</kbd></label>`;
   const views = () => `<div class="segmented" role="group" aria-label="Show goals as">${[['board', 'List'], ['roadmap', 'Timeline']].map(([k, l]) => `<button class="${ui.view === k ? 'active' : ''}" data-action="view" data-view="${k}" aria-pressed="${ui.view === k}">${l}</button>`).join('')}</div>`;
   const group = () => (ui.view === 'board' && (many || ui.groupBy !== 'domain') ? `<div class="segmented" role="group" aria-label="Group by">
@@ -922,13 +957,13 @@ function renderTopbar() {
       </div>` : '');
   if (slimBar()) { $('#topbar').innerHTML = pageBar(v, search, views, () => group() + chips()); return; }
   $('#topbar').innerHTML = `
-    <div class="topbar-title"><h1>${v.name}</h1><p>${v.sub()}</p></div>
+    ${backBtn()}<div class="topbar-title"><h1>${v.name}</h1><p>${v.sub}</p></div>
     <div class="topbar-grow"></div>
     ${isPlan(ui.view) ? views() + group() : ''}
-    ${ui.view === 'money' && moneyReady() ? moneyTabs() + moneySub() : ''}
+    ${tabs ? moneyTabs() : ''}
     ${chips()}
     ${hasSearch() ? search : ''}
-    <button class="btn btn-primary" data-action="new">${I.plus}New<kbd>N</kbd></button>`;
+    ${home || isPlan(ui.view) ? `<button class="btn btn-primary" data-action="new">${I.plus}${isPlan(ui.view) ? 'Add a goal' : 'New'}<kbd>N</kbd></button>` : ''}${setBtn()}`;
 }
 
 // The other pages on a phone: name, search, New. Plan keeps List and Timeline in reach; sorting and search open under one button.
@@ -936,19 +971,16 @@ const hasSearch = () => ui.view === 'focus' || isPlan(ui.view);
 function pageBar(v, search, views, tools) {
   const plan = isPlan(ui.view), open = hasSearch() && (ui.barOpen || !!ui.query), on = !open && plan && (ui.groupBy !== 'domain' || Object.values(ui.filters).some((x) => x !== 'all'));
   const btn = hasSearch() ? `<button class="icon-btn bar-find ${on ? 'on' : ''}" data-action="bar-tools" aria-expanded="${open}" aria-label="${open ? 'Close search' : plan ? `Search and sort${on ? ', a filter is on' : ''}` : 'Search'}">${open ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' : I.search}</button>` : '';
-  const add = `<button class="btn btn-primary" data-action="new" aria-label="New">${I.plus}</button>`;
-  if (plan) return `<div class="fd-bar pg-bar"><h1 class="sr-only">${v.name}</h1>${views()}${btn}${add}</div>${open ? `<div class="bar-tools">${search}${tools()}</div>` : ''}`;
-  return `<div class="fd-bar pg-bar"><h1 class="${open ? 'sr-only' : ''}">${v.name}</h1>${open ? search : ''}${btn}${add}</div>`;
+  const add = isHome() || plan ? `<button class="btn btn-primary" data-action="new" aria-label="${plan ? 'Add a goal' : 'New'}">${I.plus}</button>` : '', set = isHome() ? setBtn() : '';
+  if (plan) return `<div class="fd-bar pg-bar">${backBtn()}<h1 class="sr-only">${v.name}</h1>${views()}${btn}${add}</div>${open ? `<div class="bar-tools">${search}${tools()}</div>` : ''}`;
+  return `<div class="fd-bar pg-bar">${backBtn()}<h1 class="${open ? 'sr-only' : ''}">${v.name}</h1>${open ? search : ''}${btn}${add}${set}</div>`;
 }
 function barTools(open, type = !isPlan(ui.view)) { // on Plan the filters come first, so the keyboard stays down until you tap search
   ui.barOpen = open; const had = ui.query; if (!open) ui.query = '';
   if (had && !open) render(); else renderTopbar();
   (open && type ? $('#search') : $('.bar-find'))?.focus({ preventScroll: true });
 }
-const moneyTabs = () => `<div class="segmented money-tabs" role="group" aria-label="Money">${[['now', 'Now', ui.moneyTab === 'now'], ['finds', 'Deals', ui.moneyTab === 'finds'], ['grow', 'Own', inGrow()], ['numbers', findSlim() ? 'Numbers' : 'My numbers', ui.moneyTab === 'numbers']].map(([k, l, on]) => `<button class="${on ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${on}">${l}</button>`).join('')}</div>`;
-const moneySub = () => `<div class="segmented money-tabs money-sub" role="group" aria-label="Own" ${inGrow() ? '' : 'hidden'}>${GROW_TABS.map(([k, l]) => `<button class="${growTab() === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${growTab() === k}">${l}</button>`).join('')}</div>`;
-// On a phone: one slim bar. The second row of tabs sits at the top of the page and scrolls away with it.
-const moneyBar = () => `<div class="fd-bar mn-bar"><h1 class="sr-only">Money</h1>${moneyTabs()}<button class="btn btn-primary" data-action="new" aria-label="New">${I.plus}</button></div>`;
+const moneyTabs = () => `<div class="segmented money-tabs" role="group" aria-label="Your money">${[['now', 'Now'], ['plan', owes() ? 'Debt' : 'Next step'], ['worth', 'Worth'], ['numbers', 'Numbers']].map(([k, l]) => `<button class="${ui.moneyTab === k ? 'active' : ''}" data-action="money-tab" data-tab="${k}" aria-pressed="${ui.moneyTab === k}">${l}</button>`).join('')}</div>`;
 
 /* ---------- Rendering: cards ---------- */
 function cardHTML(it, opts = {}) {
@@ -1003,7 +1035,7 @@ function planHeroHTML() {
 function renderBoard() {
   const visible = state.items.filter(passesFilters);
   if (!state.items.length) return emptyState('A quiet board', 'Capture the moves you are weighing, the skills that would unlock them, the income streams you could test and the companies you might build. One line each is enough to start.');
-  const cols = ui.groupBy === 'domain' ? areas() : STAGES;
+  const cols = ui.groupBy === 'domain' ? areas().filter((d) => state.items.some((it) => it.domain === d.id)) : STAGES;
   const html = cols.map((col) => {
     const list = sortItems(visible.filter((it) => (ui.groupBy === 'domain' ? it.domain === col.id : it.stage === col.id)));
     const color = ui.groupBy === 'domain' ? col.color : 'var(--border-strong)';
@@ -1021,7 +1053,7 @@ function renderBoard() {
         <div class="column-head"><span class="dot"></span><h3>${col.name}</h3><span class="count num">${list.filter(isActive).length}</span><span class="grow"></span>${ringHTML(frac, color)}</div>
         <div class="column-sub">${col.sub}</div>
         <div class="column-body">${body}</div>
-        ${col.id === 'life' ? '<button class="btn btn-sm column-add" data-action="view" data-view="life">Open Life</button>' : `<button class="btn btn-sm column-add" data-action="new" data-domain="${col.id}">${I.plus}Add</button>`}
+        ${col.id === 'life' ? '<button class="btn btn-sm column-add" data-action="view" data-view="life">Open Life</button>' : ''}
       </section>`;
     }
     body = list.length ? list.map((it) => cardHTML(it, { showStage: false, showDomain: true })).join('') : '<div class="column-empty">Empty</div>';
@@ -2055,7 +2087,7 @@ function moveHTML(m, lead) {
   return `<article class="bm ${lead ? 'bm-lead' : ''}"><div class="bm-in"><div class="bm-kind" style="--c:${color}"><span class="dot"></span>${m.kind}</div><h3>${esc(m.title)}</h3>
     ${s ? `<div class="bm-gains" aria-live="polite">${gainsHTML(m, x)}</div><label class="bm-slide"><span id="bm-text">${slideText(m, x)}</span><input type="range" id="bm-range" data-move="${m.id}" min="${s.step}" max="${s.max}" step="${s.step}" value="${x}" aria-label="Amount a month" aria-valuetext="${fmtMoney(x)} a month"></label>`
       : `<p class="bm-big">${m.big}</p><p>${m.text}</p>`}
-    <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}${m.way ? '<button class="btn btn-ghost" data-action="goto-own">See all five ways</button>' : ''}${m.life ? '<button class="btn" data-action="life-other">Show another</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? (m.id === 'debt' && !cardsOnly() ? 1 : MOVE_CLIP[m.id] || 1) : 0) : ''}</article>`;
+    <div class="bm-acts"><button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn btn-ghost" data-action="move-ideas">See ideas</button>' : ''}${m.way ? '<button class="btn btn-ghost" data-action="goto-ways">See every way</button>' : ''}${m.life ? '<button class="btn" data-action="life-other">Show another</button>' : ''}<button class="btn btn-ghost" data-action="move-later" data-move-id="${esc(m.id)}">Not now</button></div></div>${lead ? mascot('bm-max', '', state.settings.onboarded ? (m.id === 'debt' && !cardsOnly() ? 1 : MOVE_CLIP[m.id] || 1) : 0) : ''}</article>`;
 }
 function planSteps(it) {
   if (it === debtGoal()) {
@@ -2075,7 +2107,7 @@ function planHTML(it) {
       <ol class="bm-steps">${steps.map((s, i) => `<li class="${s.done ? 'done' : ''}"><i>${s.done ? I.check : i + 1}</i><span>${s.t}</span><small>${s.w}</small></li>`).join('')}</ol>
       ${goal ? slipHTML() : ''}
       ${goal && !next && owe > 0 ? '<p>This month is paid. The next payment shows here when the new month starts.</p>' : ''}
-      <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}${ui.view === 'life' ? '' : '<button class="btn" data-action="plan-close">Back to today</button>'}${goal && !remindSent('due-') ? `<button class="btn btn-ghost" data-action="remind">${I.bell}Remind me</button>` : ''}${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
+      <div class="bm-acts">${goal ? (next ? '<button class="btn btn-primary" data-action="goal-pay">I made this payment</button>' : '') : it.nextAction ? `<button class="btn btn-primary" data-action="complete-next">${I.check}I did step ${Math.min(steps.length, steps.filter((s) => s.done).length + 1)}</button>` : ''}${ui.view === 'life' ? '' : '<button class="btn" data-action="plan-close">Back to my moves</button>'}${goal && !remindSent('due-') ? `<button class="btn btn-ghost" data-action="remind">${I.bell}Remind me</button>` : ''}${fresh ? '<button class="btn btn-ghost" data-action="plan-undo">Undo</button>' : ''}</div>
       ${goal ? '<p class="bms-note">You make the payments at your bank. Outworth never moves money.</p>' : ''}</div></article></section>`;
 }
 function setUpMove(id) {
@@ -2155,15 +2187,14 @@ function todayList(left = DAY_MOVES) {
   const dues = money().debts.filter((d) => d.id !== payId && debtDue(d) && debtMin(d) > 0).map((d) => ({ id: `due-${d.id}`, kind: 'due', d, at: debtDue(d), days: daysUntil(debtDue(d)), soon: true })).filter((e) => !skip.includes(e.id));
   const soon = [...items.filter((e) => e.soon), ...dues].sort((a, b) => a.days - b.days);
   const moves = movesNow().map((m) => ({ id: `move-${m.id}`, kind: 'move', m, own: !!m.item })), card = state.moves.card?.status === 'taken' && !skip.includes('card') ? { id: 'card', kind: 'card', c: state.moves.card, own: isOwn(state.moves.card.item && item(state.moves.card.item)) } : null;
-  const review = reviewDue() && activeItems().some((it) => !it.sample) && !skip.includes('review') ? { id: 'review', kind: 'review' } : null, again = !!state.settings.lastReviewAt;
   const one = queue[0], pair = pairFor(one, queue);
-  return rankToday({ soon, left, ownDone: state.activity.some((a) => a.type === 'next-done' && onToday(a.ts) && isOwn(item(a.itemId))), rest: [of(one), of(pair), again ? review : null, card, moves[0], ...items, ...moves, review] });
+  return rankToday({ soon, left, ownDone: state.activity.some((a) => a.type === 'next-done' && onToday(a.ts) && isOwn(item(a.itemId))), rest: [of(one), of(pair), card, moves[0], ...items, ...moves] });
 }
 const dueWord = (n) => (n < 0 ? `Was due ${n === -1 ? 'yesterday' : `${-n} days ago`}` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due ${new Date(Date.now() + n * DAY).toLocaleDateString(undefined, { weekday: 'long' })}`);
 // The clip that suits the move. 1 to 7 start from the gold ring, 8 to 10 are his Life, Plan and Money scenes.
 const TODAY_CLIP = { debt: 7, raise: 3, stream: 6, left: 2, starter: 10, buffer: 10, rate: 10, know: 1 };
 function todayClip(e) {
-  if (e.kind === 'due') return e.d.type === 'card' ? 7 : 10; if (e.kind === 'review') return 2; if (e.kind === 'card') return 1;
+  if (e.kind === 'due') return e.d.type === 'card' ? 7 : 10; if (e.kind === 'card') return 1;
   if (e.kind === 'move') return e.m.life ? 8 : e.m.way ? wayBy(e.m.way).clip : e.m.item ? 9 : e.m.id === 'debt' && !cardsOnly() ? 10 : TODAY_CLIP[e.m.id] || 1;
   const it = e.it; if (isWay(it)) return wayBy(it.ideaId).clip; return it === debtGoal() ? (cardsOnly() ? 7 : 10) : it.moneyStep ? 10 : it.lifeStep || it.domain === 'life' ? 8 : { career: 9, skill: 3, income: 6, venture: 6 }[it.domain] || 1;
 }
@@ -2175,12 +2206,11 @@ function todayParts(e) {
     const amount = wholeUp(Math.min(debtMin(e.d), Number(e.d.balance)));
     return { t: `Pay the ${fmtMoney(amount)} minimum on ${debtName(e.d)}`, s: dueWord(e.days), side: '2 min', soon: true, body: `<p>${e.days < 0 ? 'If you already paid, log it and this goes away.' : 'Paying by the due day avoids a late fee.'} You pay at your bank. Outworth never moves money.</p>`, acts: `<button class="btn btn-primary" data-action="due-pay" data-debt="${esc(e.d.id)}">I made this payment</button>${skip}` };
   }
-  if (e.kind === 'review') return { t: 'Do your weekly review', s: 'See what moved and pick next week', side: '5 min', body: '<p>Look at what you got done, clear out what no longer matters, and choose up to three things for the week.</p>', acts: `<button class="btn btn-primary" data-action="review">Start</button>${skip}` };
-  if (e.kind === 'card') return { t: esc(e.c.title), s: e.c.week < weekOf() ? 'Your open move' : 'This week\'s move', side: '', body: `<p>${esc(e.c.why)}</p>`, acts: `<button class="btn btn-primary" data-action="move-done">${I.check}Done</button><button class="btn" data-action="goto-moves">See the card</button>${skip}` };
+  if (e.kind === 'card') return { t: esc(e.c.title), s: e.c.week < weekOf() ? 'Your open move' : 'This week\'s move', side: '', body: `<p>${esc(e.c.why)}</p>`, acts: `<button class="btn btn-primary" data-action="move-done">${I.check}Done</button>${skip}` };
   if (e.kind === 'move') {
     const m = e.m, x = m.slide ? slideOf(m.id).value : 0, s = m.slide ? slideOf(m.id) : null;
     return { t: esc(m.title), s: m.slide ? `${m.kind} idea` : esc(m.big), side: m.id === 'know' ? '2 min' : '', body: s ? `<div class="bm-gains" aria-live="polite">${gainsHTML(m, x)}</div><label class="bm-slide"><span id="bm-text">${slideText(m, x)}</span><input type="range" id="bm-range" data-move="${m.id}" min="${s.step}" max="${s.max}" step="${s.step}" value="${x}" aria-label="Amount a month" aria-valuetext="${fmtMoney(x)} a month"></label>` : `<p class="td-big">${m.big}</p><p>${m.text}</p>`,
-      acts: `<button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn" data-action="move-ideas">See ideas</button>' : ''}${m.way ? '<button class="btn" data-action="goto-own">See all five ways</button>' : ''}${m.life ? '<button class="btn" data-action="life-other">Show another</button>' : ''}<button class="btn" data-action="move-later" data-move-id="${esc(m.id)}">Not this week</button>` };
+      acts: `<button class="btn btn-primary" data-action="move-setup" data-move-id="${esc(m.id)}">${m.go || 'Set it up'}</button>${m.ideas ? '<button class="btn" data-action="move-ideas">See ideas</button>' : ''}${m.way ? '<button class="btn" data-action="goto-ways">See every way</button>' : ''}${m.life ? '<button class="btn" data-action="life-other">Show another</button>' : ''}<button class="btn" data-action="move-later" data-move-id="${esc(m.id)}">Not this week</button>` };
   }
   const it = e.it, pay = it === debtGoal(), feeds = it.supports.map(item).filter((o) => o && isActive(o)).sort((a, b) => b.impact - a.impact)[0];
   const side = pay ? '2 min' : goalDays !== null && goalDays <= 14 ? (goalDays >= 0 && goalDays <= 6 ? dueWord(goalDays) : fmtDue(it.targetDate)) : '';
@@ -2196,7 +2226,7 @@ function todayMoveHTML(e, n, open) {
 }
 // Opens one move and closes the others, without redrawing the page.
 function openToday(key) {
-  const slot = ui.view === 'money' ? (ui.moneyTab === 'starts' ? 'startOpen' : 'ownOpen') : 'todayOpen', was = ui[slot] ?? $('.td-mv.open')?.dataset.key, to = was === key ? '' : key; ui[slot] = to;
+  const slot = ui.view === 'money' ? 'startOpen' : 'todayOpen', was = ui[slot] ?? $('.td-mv.open')?.dataset.key, to = was === key ? '' : key; ui[slot] = to;
   const row = $(`.td-mv[data-key="${CSS.escape(key)}"]`), view = $('#view'), top0 = row?.getBoundingClientRect().top, t0 = performance.now(), hold = () => { if (!row.isConnected) return; const d = row.getBoundingClientRect().top - top0; if (Math.abs(d) > 0.5) view.scrollTop += d; if (performance.now() - t0 < 450) requestAnimationFrame(hold); };
   if (to && row) requestAnimationFrame(hold);
   $$('.td-mv').forEach((el) => {
@@ -2210,14 +2240,6 @@ function northStarText(place) {
   const s = state.settings;
   return ui.editingNorthStar ? `<textarea id="northstar-input" rows="2" placeholder="In three years, I want to be…">${esc(s.northStar)}</textarea><div class="edit-hint">Enter to save · Esc to cancel</div>`
     : `<h2 class="${s.northStar ? '' : 'placeholder'}" data-action="edit-northstar" title="Click to edit">${esc(s.northStar) || (place === 'today' ? 'Where do you want to be in three years? Tap to write it.' : 'Write the sentence everything on this board serves. Click to set your north star.')}</h2>`;
-}
-function todayStarHTML() {
-  const goal = debtGoal(), dated = activeItems().filter((it) => it.targetDate && daysUntil(it.targetDate) >= 0 && it.title.trim()).sort((a, b) => (b === goal) - (a === goal) || b.impact - a.impact || a.targetDate.localeCompare(b.targetDate)).slice(0, 2).sort((a, b) => a.targetDate.localeCompare(b.targetDate));
-  const month = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-  return `<aside class="td-star northstar"><div class="eyebrow">North star</div>${northStarText('today')}
-    <svg viewBox="0 0 280 84" aria-hidden="true"><path class="td-path" pathLength="1" d="M6 72C90 68 170 50 268 14"/><path class="td-past" d="M6 72C30 71 48 69 66 66"/><circle cx="66" cy="66" r="6"/><path class="td-goalmark" d="M268 4l2.600 7.400L278 14l-7.400 2.600L268 24l-2.600-7.400L258 14l7.400-2.600z"/></svg>
-    ${dated.length ? `<dl>${dated.map((it) => `<div><dt>${esc(cut(it.title, 44))}</dt><dd>${month(it.targetDate)}</dd></div>`).join('')}</dl>` : ''}
-    ${activeItems().length ? '<button class="link-btn" data-action="goto-path">See the whole path</button>' : ''}</aside>`;
 }
 function todayHTML() {
   const plan = ui.planOf && item(ui.planOf); if (plan && isActive(plan)) return planHTML(plan);
@@ -2238,12 +2260,12 @@ function todayHTML() {
     ${end ? '' : `<div class="td-links">${rest > 0 ? `<button class="link-btn" data-action="td-more">See ${rest} more</button>` : more && list.length > left && left > 0 ? '<button class="link-btn" data-action="td-less">Show fewer</button>' : ''}<button class="link-btn" data-action="td-why" aria-expanded="${!!ui.todayWhy}" aria-controls="td-why">Why this order?</button></div>${ui.todayWhy ? WHY_ORDER : ''}`}
     ${est && !end ? '<p class="bms-note">Money figures are estimates from what you typed, not promises. <button class="link-btn" data-action="money-numbers">Change my numbers</button></p>' : ''}</section>`;
 }
-// Everything on Today that you only look at lives on Plan, under the board.
+// Everything you only look at lives on Goals, under the board.
 function planMoreHTML() {
   const s = state.settings, act = activeItems(), focus = s.focusIds.map(item).filter(Boolean).filter(isActive), inFocus = new Set(focus.map((i) => i.id));
   const inMotion = sortItems(act.filter((it) => it.stage === 'building')), committed = sortItems(act.filter((it) => it.stage === 'committed')), stale = calm() ? [] : sortItems(act.filter(isStale));
   const upcoming = act.filter((it) => it.targetDate && daysUntil(it.targetDate) <= 45 && !(calm() && daysUntil(it.targetDate) < 0)).sort((a, b) => daysUntil(a.targetDate) - daysUntil(b.targetDate));
-  const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it), also = [...focus, ...inMotion.filter((it) => !inFocus.has(it.id))], hasCover = covers.has(NORTHSTAR_COVER), someday = act.filter((it) => !placeInTime(it)).length;
+  const momentum = state.activity.slice(0, 7).map((a) => ({ a, it: item(a.itemId) })).filter((x) => x.it), also = [...focus, ...inMotion.filter((it) => !inFocus.has(it.id))], hasCover = covers.has(NORTHSTAR_COVER);
   const section = (title, hint, body, extra = '') => `<section><div class="section-head"><h3>${title}</h3>${hint ? `<span class="hint">${hint}</span>` : ''}<span class="grow"></span>${extra}</div>${body}</section>`;
   const rows = (list, empty, opts) => `<div class="rows">${list.length ? list.map((it) => rowHTML(it, opts)).join('') : `<div class="row-empty">${empty}</div>`}</div>`;
   const more = [
@@ -2270,9 +2292,6 @@ function planMoreHTML() {
       <div class="focus-side">
         ${checklistHTML()}
         ${upcoming.length ? section('Coming up', 'next 45 days', rows(upcoming, '', { next: false, sub: '' })) : ''}
-        ${section('Domains', someday ? `${someday} under Someday` : '', `<div class="domain-list">${areas().map((d) => {
-          const all = act.filter((it) => it.domain === d.id), moving = all.filter((it) => it.stage === 'building').length;
-          return `<button data-action="goto-domain" data-domain="${d.id}" style="--c:${d.color}"><span class="dot"></span><span class="grow">${d.name}</span><span class="n">${all.length} in play${moving ? `, ${moving} moving` : ''}</span></button>`; }).join('')}</div>`)}
       </div>
     </div></div>`;
 }
@@ -2293,7 +2312,7 @@ function renderFocus() {
   return samplesNotice() + `${first ? notice : ''}<div class="focus-page">
     ${backHTML()}
     ${quoteHTML()}
-    <div class="td">${todayHTML()}<div class="td-side">${wayCardHTML()}${todayStarHTML()}</div></div>
+    <div class="td">${todayHTML()}<div class="td-side">${doMoreHTML()}</div></div>
     ${ui.planOf && item(ui.planOf) ? '' : slipHTML()}${first ? '' : notice}${remindNoticeHTML()}
   </div>`;
 }
@@ -2959,10 +2978,6 @@ function wayMeterHTML(w, full = false) {
     <div class="ow-bar" role="img" aria-label="${pct} of your bills come from things you own. ${fmtMoney(w.hours)} a month more needs your hours.">${w.own > 0 ? `<i class="own" style="width:${w.share(w.own).toFixed(2)}%"></i>` : ''}${w.hours > 0 ? `<i class="hrs" style="width:${w.share(w.hours).toFixed(2)}%"></i>` : ''}</div>
     ${full || w.own + w.hours > 0 ? `<div class="ow-key">${row('own', 'Keeps paying if you stop', w.own)}${row('hrs', 'Stops when you stop', w.hours)}${row('', 'Your bills each month', w.need)}</div>` : ''}<p>${says}</p>`;
 }
-function wayCardHTML() {
-  if (!moneyReady()) return ''; const w = wayNow(); if (!(w.need > 0)) return '';
-  return `<section class="ow-card" aria-label="Your way out"><h2>Your way out</h2>${wayMeterHTML(w)}<button class="link-btn" data-action="goto-own">Ways to grow it</button></section>`;
-}
 // Each thing you own or owe, by what it does to your month. Interest only: the rest of a payment buys the debt down.
 function waySortHTML() {
   const w = worth(), pays = streamItems().filter((it) => Number(it.earnsNow) > 0 && streamKeeps(it)).map((it) => [esc(cut(it.title.trim() || 'Untitled', 40)), Number(it.earnsNow)]), costs = money().debts.filter((d) => Number(d.balance) > 0 && debtInterest(d) >= 0.5).map((d) => [debtName(d), debtInterest(d)]), by = new Map();
@@ -2986,25 +3001,110 @@ function wayRowHTML(w, n, open, f) {
       <p class="ow-risk"><b>What can go wrong:</b> ${w.risk}</p><p><b>First step, free:</b> ${w.how[0]}.</p>${lock && !on ? `<p>${f.costlyDebt > 0 ? `Do not put money into this while your ${cardsOnly() ? 'cards are' : 'costly debt is'} open. Clearing ${cardsOnly() ? 'them' : 'it'} first is the surer return.` : 'Do not put money into this until something is left over each month.'}</p>` : ''}
       <div class="td-acts">${on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}Open it</button>` : `<button class="btn btn-primary" data-action="add-way" data-way="${w.id}">${I.plus}Put it on my board</button>`}${w.deal ? `<button class="btn btn-ghost" data-action="goto-deal" data-kind="${w.deal}" ${w.wait ? 'data-wait="1"' : ''}>Check a deal</button>` : ''}</div></div></div></div></article>`;
 }
-function moneyOwnHTML(f) {
-  const w = wayNow(f), key = ui.ownOpen === undefined ? WAYS[0].id : ui.ownOpen;
-  return `<div class="ow"><div class="money-top"><section class="ow-card ow-hero"><h2>Your way out</h2>${w.need > 0 ? wayMeterHTML(w, true) : '<p>Add what your essentials cost to see how much of them your own things pay for.</p><button class="btn btn-primary" data-action="money-numbers">Add my numbers</button>'}</section>${pageMax('money')}</div>
-    <p class="ow-lead">Your salary and side work are the <b>fuel</b>. The way out is what you turn it into: <b>things you own that pay you</b>.</p>
-    ${dealDoor(f)}
-    <section class="bms td-list ow-list" aria-label="Five ways to own"><div><h2 class="ow-h">Five ways to own</h2><p class="ow-sub">${WAYS.some((x) => wayLock(x, f)) ? 'The first three take time, not much money. The last two can wait, but the first step is free.' : 'The first three take time, not much money. The last two take money, so go slowly.'}</p></div>${WAYS.map((x, i) => wayRowHTML(x, i + 1, x.id === key, f)).join('')}</section>
-    <section class="ow-card ow-next"><div><h2>Thinking of buying something?</h2><p>Run a rental, a Section 8 home or a business through the numbers before you get excited. No cash yet? Most people don't have it. There are ways in that need less.</p></div><div class="td-acts"><button class="btn" data-action="goto-deal">Check a deal</button><button class="btn" data-action="goto-starts">Ways in with little cash</button></div></section>
-    ${wayAskHTML()}${waySortHTML()}
-    <p><button class="link-btn" data-action="goto-ideas">I need cash this month instead</button></p>
-    <p class="money-fine">Ways to think and sums to run, not investment, legal or tax advice. Any of these can lose time or money. Your Freedom Date on Plan still counts every stream, including the ones that need your hours.</p></div>`;
+/* ---------- The three homes ---------- */
+// Do: under the moves, what is running and what is worth a look. One line each.
+function doMoreHTML() {
+  const act = activeItems(), f = moneyReady() ? facts() : null, s = f && nowFacts(), w = f && wayNow(f), due = reviewDue() && act.some((it) => !it.sample) && !skippedToday().includes('review');
+  const safe = !s ? '' : s.state === 'ok' ? goRow('money-tab', 'Safe to spend', `Until ${dayText(s.payday, { weekday: 'long' })}`, s.safe < 0 ? `${fmtMoney(-s.safe)} short` : fmtMoney(s.safe), 'data-tab="now"') : goRow('money-tab', 'Safe to spend', s.state === 'old' ? 'Type what is in checking now' : 'Two numbers and you know', '', 'data-tab="now"');
+  return goGroup('Keep it going', goRow('view', 'Your goals', act.length ? `${act.length} in play` : 'Add the first one', '', `data-view="${ui.planView}"`) + (due ? goRow('review', 'Review your week', 'Ready now, about five minutes', '', '', 'due') : ''))
+    + goGroup('Worth a look', `<div id="do-deal">${doDealHTML()}</div>${safe}${w?.need > 0 ? goRow('goto-hold', 'Your way out', 'Bills paid by things you own', wayPct(w)) : ''}`);
+}
+const wayPct = (w) => (w.own > 0 && w.pct < 1 ? 'Under 1%' : `${w.pct}%`);
+function doDealHTML() {
+  dealsDaily(); const data = session() ? deals.data : null, kind = data?.biz ? 'biz' : data?.home ? 'home' : '', d = kind && data[kind].list[0];
+  return d ? goRow('goto-finds', "Today's top deal", `${esc(cut(d.title, 44))}. Could leave you ${fmtMoney(d.left)} a month`, '', `data-value="${kind}"`) : goRow('goto-finds', 'Your best deals', 'Real businesses and buildings for sale', '', 'data-value="net"');
 }
 
-const dealNow = () => cleanDeal(money().deal);
-function openDeal(kind, wait) { if (ui.modal) closeModal(); if (DEAL_PICKS.kind.includes(kind)) { money().deal = { ...dealNow(), kind, ...(wait ? { seller: 'yes' } : {}) }; save(); } ui.moneyTab = 'deal'; switchView('money'); $('#view').scrollTop = 0; }
-function openStarts() { if (ui.modal) closeModal(); ui.moneyTab = 'starts'; switchView('money'); $('#view').scrollTop = 0; }
+// Own: the top deal first, then your side of it.
+function ownHomeHTML(f) {
+  const w = moneyReady() ? wayNow(f) : null;
+  return `<div class="ow own-home">${dealDoor(f)}
+    ${goGroup('Your side', goRow('goto-ways', 'Ways to own', 'Cheapest first. Some need no cash at all') + goRow('goto-hold', 'What you own now', w?.own > 0 ? 'Pays you each month' : 'Nothing pays you yet. See what could', w?.own > 0 ? fmtMoney(w.own) : '') + goRow('goto-deal', 'Run the numbers', 'Try any rental or business you hear about'))}</div>`;
+}
+function holdHTML(f) {
+  const w = wayNow(f), list = holdings();
+  return `<div class="ow"><div class="money-top"><section class="ow-card ow-hero"><h2>Your way out</h2>${w.need > 0 ? wayMeterHTML(w, true) : '<p>Add what your essentials cost to see how much of them your own things pay for.</p><button class="btn btn-primary" data-action="money-numbers">Add my numbers</button>'}</section>${pageMax('money')}</div>
+    <p class="ow-lead">Your salary and side work are the <b>fuel</b>. The way out is what you turn it into: <b>things you own that pay you</b>.</p>
+    ${wayAskHTML()}${waySortHTML()}
+    <section><div class="section-head"><h3>Your income streams</h3><span class="grow"></span><button class="btn btn-sm" data-action="add-stream">${I.plus}Add a stream</button></div>
+    ${list.length ? `<div class="deeds">${list.map(deedHTML).join('')}</div>` : '<p class="inline-note">None yet. Add one and it starts as a humble cabin on your Freedom Board.</p>'}</section></div>`;
+}
+// Every way in, in one list. need: what it takes. little: it can start without a pile of money.
+const WAY_NEEDS = { 'own-share': 'Your time and a written deal', 'own-know': 'Your time, and a small cost to start', 'own-stock': 'The job you already have', 'own-rent': 'The price of one thing people rent', 'own-buy': 'Often 10% of the price, and a loan you guarantee' };
+const WAY_ORDER = ['own-stock', 'start-space', 'own-share', 'start-run', 'own-know', 'start-team', 'own-rent', 'start-seller', 'start-live', 'own-buy'], NOT_LITTLE = ['own-rent', 'own-buy'];
+function waysHTML(f) {
+  const all = WAY_ORDER.map(wayBy), little = !!ui.waysLittle, list = little ? all.filter((w) => !NOT_LITTLE.includes(w.id)) : all, key = list.some((w) => w.id === ui.startOpen) || ui.startOpen === '' ? ui.startOpen : list[0].id;
+  return `<div class="ow"><section class="bms td-list ow-list" aria-label="Ways to own"><div class="ways-top"><p class="ow-sub">Tap one to see what it takes, what can go wrong and the first step. The first step is always free.</p><span class="life-seg" role="group" aria-label="Which ways">${[['', `All ${all.length}`], ['1', 'Needs little cash']].map(([v, l]) => `<button data-action="ways-show" data-value="${v}" aria-pressed="${little === !!v}">${l}</button>`).join('')}</span></div>${list.map((x, i) => wayRowHTML({ need: WAY_NEEDS[x.id], ...x }, i + 1, x.id === key, f)).join('')}</section>
+    <section class="ow-card"><h2>Walk away from these</h2><ul class="dl-no"><li><b>Saying you will live there when you will not.</b> That is fraud, even if someone tells you everyone does it.</li><li><b>Paid courses that promise deals with no money and no risk.</b> Someone always carries the risk.</li><li><b>Using credit cards for the down payment.</b> The card rate can cost more than the deal makes.</li><li><b>"Guaranteed" Section 8 rent.</b> The voucher helps with rent. It does not fill an empty home or pay for repairs.</li></ul></section>
+    ${dealRulesHTML()}<p><button class="link-btn" data-action="goto-ideas">I need cash this month instead</button></p>
+    <p class="money-fine">Ways to think and sums to run, not investment, legal or tax advice. Any of these can lose time or money.</p></div>`;
+}
+function openWays(little) { if (ui.modal) closeModal(); ui.waysLittle = !!little; ui.startOpen = undefined; ui.moneyTab = 'starts'; switchView('money'); $('#view').scrollTop = 0; }
+
+// See: the road on top, then every number once.
+const STOP_GO = { know: ['money-numbers', '', 'Add my numbers'], left: ['money-numbers', '', 'See where it goes'], starter: ['money-tab', 'data-tab="plan"', 'See how'], debt: ['money-tab', 'data-tab="plan"', 'See my debt-free date'], buffer: ['money-tab', 'data-tab="plan"', 'See how'], stream: ['goto-ways', '', 'See ways to own'], cover: ['goto-hold', '', 'See what pays me'], dream: ['view', 'data-view="play"', 'See the whole road'] };
+function debtEnds() {
+  if (!owes()) return ''; const m = money(), c = comparePlans(m.debts, Number(m.extraDebt) || 0), p = c[m.method === 'small' ? 'small' : 'rate']; return p.never ? 'never' : monthLabel(p.months);
+}
+function lifeNumber() { const wk = weekOf(), now = lifeScore(lifeNow().reads, lifeAuto()), done = lifeWeeks(state.life.log, wk, now).filter((w) => w.score !== null), last = done[done.length - 1]; return last ? last.score : null; }
+function seeFacts() {
+  const ready = moneyReady(), f = facts(), s = ready ? nowFacts() : null, w = ready ? wayNow(f) : null, n = worth(), life = lifeNumber(), end = ready ? debtEnds() : '';
+  return { f, ready, life, way: w?.need > 0 ? wayPct(w) : '', worth: n.rows.length || ready ? signed(n.net) : '',
+    safe: !s ? '' : s.state === 'ok' ? (s.safe < 0 ? `${fmtMoney(-s.safe)} short` : fmtMoney(s.safe)) : '', safeSay: !s ? 'Add your numbers first' : s.state === 'ok' ? `Until ${dayText(s.payday, { weekday: 'long' })}` : s.state === 'old' ? 'Type what is in checking now' : 'Two numbers and you know',
+    debt: end === 'never' ? 'Not yet' : end, debtSay: !ready ? 'Add your numbers first' : end === 'never' ? 'Payments are too low to clear it' : end ? 'If you keep to your plan' : 'You owe nothing' };
+}
+// The stops still ahead, and the numbers that stand beside them. A number without a stop to stand by stays in the list below.
+function roadAhead(x) {
+  const all = MONEY_STEPS, at = x.f.current ? all.findIndex((s) => s.id === x.f.current) : all.length, last = all.length - 1, idx = at > last ? [last] : [at, at + 1, at + 2].filter((i) => i < last).concat(last);
+  return { all, at, last, idx, signs: [['now', 'Safe to spend', x.safe || (x.ready ? 'Set it up' : '')], ['plan', 'Debt free', x.debt], ['worth', 'Net worth', x.worth]].filter((q) => q[2]).slice(0, idx.length - 1) };
+}
+function roadHTML(x) {
+  const { all, at, last, idx, signs: beside } = roadAhead(x);
+  const gap = 170, H = 95 + gap * (idx.length - 1) + 120, P = idx.map((i, j) => ({ i, s: all[i], y: 95 + gap * j, x: i === last ? 170 : j % 2 ? 60 : 280 })), pct = (v, of) => `${((v / of) * 100).toFixed(2)}%`;
+  const path = P.reduce((d, p, j) => { const a = j ? P[j - 1] : { x: 170, y: -20 }; return `${d}C${a.x} ${a.y + 80} ${p.x} ${p.y - 80} ${p.x} ${p.y}`; }, 'M170 -20');
+  const stop = (p) => { const [act, attr] = STOP_GO[p.s.id], end = p.i === last, done = x.f.steps[p.s.id].done, right = p.x > 200; return `<button class="rd-stop ${end ? 'end' : ''} ${p.i === at ? 'now' : ''}" style="left:${pct(p.x, 340)};top:${pct(p.y, H)}" data-action="${act}" ${attr} aria-label="${done ? 'Done: ' : p.i === at ? 'You are here: ' : `Stop ${p.i + 1}: `}${p.s.name}">${end ? '★' : p.i + 1}</button><span class="rd-label ${end ? 'end' : right ? 'r' : ''}" style="top:${pct(end ? p.y + 72 : p.y, H)}" aria-hidden="true">${p.s.name}<small>${p.i === at ? 'You are here' : p.i === at + 1 ? 'Next' : end ? 'The end of the road' : ''}</small></span>`; };
+  // On a phone the three numbers people check most stand beside the road, so they are one glance away.
+  const signs = beside.map(([tab, t, v], j) => `<button class="rd-sign" style="left:${pct(P[j].x > 200 ? 66 : 274, 340)};top:${pct(P[j].y + 66, H)}" data-action="money-tab" data-tab="${tab}"><b>${v}</b>${t}</button>`).join('');
+  const hill = [[0.1, '#1c2c46'], [0.36, '#33294a'], [0.62, '#523556'], [0.82, '#7a425c']].map(([k, c], j) => { const y = H * k; return `<path d="M0 ${y + 60}L${60 + j * 14} ${y}L130 ${y + 46}L${210 + j * 10} ${y - 14}L340 ${y + 54}V${y + 190}H0Z" fill="${c}" opacity=".6"/>`; }).join('');
+  return `<div class="rd" style="aspect-ratio:340/${H}"><svg viewBox="0 0 340 ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="rd-sky" x2="0" y2="1"><stop stop-color="#14233a"/><stop offset=".45" stop-color="#3f3156"/><stop offset=".78" stop-color="#8d4a63"/><stop offset="1" stop-color="#ef9a62"/></linearGradient></defs><rect width="340" height="${H}" fill="url(#rd-sky)"/><circle cx="170" cy="${H - 120}" r="96" fill="#ffd9a0" opacity=".3"/><circle cx="170" cy="${H - 120}" r="66" fill="#ffd9a0" opacity=".42"/>${hill}<path d="M0 ${H - 78}q42-9 85 0t85 0 85 0 85 0V${H}H0Z" fill="#2c4a6b"/><path d="${path}" fill="none" stroke="#0f1226" stroke-width="42" stroke-linecap="round"/><path class="rd-flow" d="${path}" fill="none" stroke="#ffd07a" stroke-width="3" stroke-dasharray="16 18"/></svg>${P.map(stop).join('')}${signs}</div>`;
+}
+function renderSee() {
+  const x = seeFacts(), f = x.f, step = byId(MONEY_STEPS, f.current), n = MONEY_STEPS.indexOf(step), [act, attr, label] = STOP_GO[step?.id || 'dream'], frac = step ? Math.round(clamp(f.steps[step.id].frac || 0, 0, 1) * 100) : 100, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const beside = roadAhead(x).signs.map((q) => q[0]), row = (tab, t, s, v) => goRow('money-tab', t, s, v, `data-tab="${tab}"`, beside.includes(tab) ? 'on-road' : '');
+  return `<div class="se"><section class="se-road" aria-label="Your road"><div class="se-now">${still ? '<span class="mascot page-max se-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>' : '<span class="mascot page-max bm-max se-max" data-max="see" aria-hidden="true"><video src="mascot-13.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>'}
+      <div class="se-in"><p>${step ? `You are at stop ${n + 1} of ${MONEY_STEPS.length}` : 'You are at the end of the road'}</p><h2>${step ? step.name : 'Your income covers the life you want'}</h2>${step && x.ready ? `<small>${stepStatus(f, step.id)}</small><div class="se-bar" role="img" aria-label="${frac}% of the way to the next stop"><i style="width:${frac}%"></i></div>` : ''}<button class="btn btn-primary" data-action="${act}" ${attr}>${label}</button></div></div>${roadHTML(x)}</section>
+    <div class="se-side">${goGroup('Your numbers', row('now', 'Safe to spend', x.safeSay, x.safe) + row('plan', owes() ? 'Debt free' : 'Next step', owes() ? x.debtSay : x.ready ? 'What to do next with your money' : 'Add your numbers first', x.debt) + row('worth', 'Net worth', 'What you own, less what you owe', x.worth)
+      + goRow('goto-hold', 'Your way out', 'Bills paid by things you own', x.way) + goRow('view', 'Life', lifeDue() ? 'Three taps for this week' : 'How things are going', x.life === null ? '' : `${x.life} of 100`, 'data-view="life"', lifeDue() ? 'due' : '') + row('numbers', 'My numbers', 'Pay, bills, debts and goal', ''))}
+      ${goGroup('Play', goRow('view', 'Freedom Board', 'Your whole road, with what you own on it', '', 'data-view="play"') + `<a class="go-row wo-link" href="play/city-map/index.html"><span><b>Missions</b><small>Six games in one city</small></span>${CHEV}</a>`)}
+      <p class="se-more">${[['income', 'Income log'], ['whatif', 'What if']].map(([t, l]) => `<button class="link-btn" data-action="money-tab" data-tab="${t}">${l}</button>`).join('')}<button class="link-btn" data-action="goto-statement">Monthly statement</button></p></div></div>`;
+}
+
+/* ---------- Run the numbers on a real listing ---------- */
+// Opens Deal check filled in from the listing, using the same sums the card used. Your own saved example is left alone.
+function runDeal(id) {
+  const kind = deals.kind, d = findGet(id); if (!d || kind === 'odd') return; const sums = d.left !== null && d.left !== undefined, r2 = (v) => Math.round(v * 100) / 100; let deal, note;
+  if (kind === 'home') {
+    const p = d.price, n = d.units || 2, rent = sums ? (d.left + p * (0.8 * 0.006653 + 0.0025)) / 0.72 : 0;
+    deal = { kind: 'rent', tenant: 'any', price: p, down: 20, units: n, rate: 7, own: 3, empty: 8, fix: 10, man: 10.87, ...(sums ? { rent: r2(rent / n), start: Math.max(0, Math.round(d.cash - p * 0.23)) } : {}) };
+    note = sums ? '<b>From the listing:</b> the price. <b>Our estimate:</b> the rent, repairs and costs. Change any of them once you know the real ones. Cash to start is higher here because it also sets aside three months of payments.' : '<b>From the listing:</b> the price. The rent is not known, so that one is <b>only an example</b>. Ask for the real rent and type it in.';
+  } else if (kind === 'net') { deal = { kind: 'biz', who: 'me', seller: 'no', bprice: d.price, profit: Math.round(d.left * 12), bdown: 100 }; note = "<b>From the listing:</b> the price and the seller's profit figure. This assumes you pay in full, with no loan and nobody hired to run it."; }
+  else {
+    deal = { kind: 'biz', who: 'me', seller: 'no', bprice: d.price, brate: 8, byears: 5, ...(sums ? { bdown: r2(clamp(d.cash / d.price, 0.1, 1) * 100), profit: Math.round((d.left + Math.max(0, d.price - d.cash) * 0.020276) * 12) } : { bdown: 50 }) };
+    note = `${sums ? "<b>From the listing:</b> the price and the seller's profit figure." : '<b>From the listing:</b> the price. The profit is not known, so that one is <b>only an example</b>.'} ${d.stated ? 'The listing says how much is wanted up front.' : 'We assume half down.'} <b>We also assume</b> the seller waits for the rest, at 8% over 5 years. The listing may not offer that, so ask. If a bank lends it instead, the rate and the risk are yours. No pay for anyone running it is counted yet.`;
+  }
+  ui.dealRun = { id, kind, note, title: kind === 'home' ? `${d.title} at ${d.addr}` : d.title, deal: cleanDeal(deal) }; ui.moneyTab = 'deal'; ui.dealFrom = { open: deals.open, all: deals.all }; switchView('money'); $('#view').scrollTop = 0;
+}
+const runBtn = (d) => `<button class="btn" data-action="deal-run" data-id="${esc(d.id)}">Run the numbers</button>`;
+const runNote = () => (ui.dealRun ? `<div class="dl-from"><h2>${esc(cut(ui.dealRun.title, 90))}</h2><p>${ui.dealRun.note}</p><div class="td-acts"><button class="btn btn-sm" data-action="deal-listing">Back to the listing</button><button class="btn btn-sm btn-ghost" data-action="deal-own">Try my own numbers</button></div></div>` : '');
+
+const dealNow = () => cleanDeal(ui.dealRun ? ui.dealRun.deal : money().deal);
+function dealListing() { const r = ui.dealRun, w = ui.dealFrom; if (!r) return goBack(); openFinds(r.kind); if (w?.all || w?.open === r.id) { deals.all = !!w.all; deals.n = 9999; deals.open = w.open; render(); $(findSel('finds-open', r.id))?.closest('.fd-row')?.scrollIntoView({ block: 'center' }); } }
+function openDeal(kind, wait) { if (ui.modal) closeModal(); ui.dealRun = null; if (DEAL_PICKS.kind.includes(kind)) { money().deal = { ...dealNow(), kind, ...(wait ? { seller: 'yes' } : {}) }; save(); } ui.moneyTab = 'deal'; switchView('money'); $('#view').scrollTop = 0; }
+const openStarts = () => openWays(true);
 const DEAL_CLIPS = { live: 2, rent: 3, biz: 10, net: 8, odd: 17, door: 15 };
 const dealMax = (kind) => (matchMedia('(prefers-reduced-motion: reduce)').matches ? '<span class="mascot page-max dl-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>' : `<span class="mascot page-max bm-max dl-max" data-max="deal-${kind}" aria-hidden="true"><video src="mascot-${DEAL_CLIPS[kind]}.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>`);
-const dealUnit = (k) => (['downLive', 'down', 'rate', 'insure', 'own', 'empty', 'fix', 'man', 'bdown', 'brate'].includes(k) ? '%' : k === 'units' ? '' : '$');
-const dealSays = (k, v) => (dealUnit(k) === '%' ? `${v}%` : k === 'units' ? plural(v, 'home') : fmtMoney(Number(v) || 0));
+const dealUnit = (k) => (['downLive', 'down', 'rate', 'insure', 'own', 'empty', 'fix', 'man', 'bdown', 'brate'].includes(k) ? '%' : ['units', 'byears'].includes(k) ? '' : '$');
+const dealSays = (k, v) => (dealUnit(k) === '%' ? `${v}%` : k === 'units' ? plural(v, 'home') : k === 'byears' ? plural(v, 'year') : fmtMoney(Number(v) || 0));
 function dealHint(k, d) { return k === 'downLive' || k === 'down' ? fmtMoney((d.price * d[k]) / 100) : k === 'bdown' ? fmtMoney((d.bprice * d.bdown) / 100) : ''; }
 function dealRow(k, label, hint = '') {
   const d = dealNow(), [low, , top, step] = DEAL_LIMITS[k], lo = k === 'units' && d.kind === 'live' ? 2 : k === 'price' || k === 'bprice' ? step : low, v = k === 'units' ? Math.max(lo, d.units) : d[k], u = dealUnit(k);
@@ -3040,23 +3140,22 @@ function dealRulesHTML() {
     ${list('Buying a business with an SBA loan', ['A first purchase needs at least 10% put in. It cannot be waived.', 'The seller can lend up to half of that, but only if they are paid nothing until the SBA loan is finished.', `Profit has to cover the loan payments at least ${SBA_COVER} times.`, 'Anyone owning 20% or more guarantees the whole loan personally. All owners must be US citizens or nationals living in the US.', 'You can hire a manager, but you must stay involved in the big decisions. These loans cannot be used to buy rentals.', `All from ${ruleLink('https://www.sba.gov/document/sop-50-10-lender-development-company-loan-programs', 'SBA rulebook 50 10 8.1')}.`])}
     <p><b>Ask a lender about:</b> the credit score you need, the extra test for three and four home buildings, and the down payment on a rental you will not live in.</p></details>`;
 }
-const dealBack = '<p class="ow-back"><button class="link-btn" data-action="goto-own">Back to ways to own</button></p>';
 function moneyDealHTML(f) {
   const d = dealNow(), biz = d.kind === 'biz', live = d.kind === 'live', a = dealAnswer();
-  const more = `<details class="dl-more" ${ui.dealMore ? 'open' : ''}><summary>What this assumes</summary>${biz ? dealRow('brate', 'Loan rate', 'over 10 years') : `${dealRow('rate', 'Loan rate', 'over 30 years')}${dealRow('insure', 'Loan insurance', 'a year, if you put under 20% down')}${dealRow('own', 'Property tax and insurance', 'of the price, a year')}${dealRow('empty', 'Time it sits empty', 'of the year')}${dealRow('fix', 'Repairs', 'of the rent')}${live ? '' : dealRow('man', 'Someone to manage it', 'of the rent')}${dealRow('start', 'Repairs before you start')}`}</details>`;
+  const more = `<details class="dl-more" ${ui.dealMore ? 'open' : ''}><summary>What this assumes</summary>${biz ? dealRow('brate', 'Loan rate') + dealRow('byears', 'Years to pay it back') : `${dealRow('rate', 'Loan rate', 'over 30 years')}${dealRow('insure', 'Loan insurance', 'a year, if you put under 20% down')}${dealRow('own', 'Property tax and insurance', 'of the price, a year')}${dealRow('empty', 'Time it sits empty', 'of the year')}${dealRow('fix', 'Repairs', 'of the rent')}${live ? '' : dealRow('man', 'Someone to manage it', 'of the rent')}${dealRow('start', 'Repairs before you start')}`}</details>`;
   const rows = biz ? `${dealSeg('who', 'Who runs it', [['mgr', 'A manager'], ['me', 'Me']])}${dealRow('bprice', 'Asking price')}${dealRow('profit', 'Yearly profit', 'before the owner is paid')}${dealRow('bdown', 'Put in up front')}${dealSeg('seller', 'Where that comes from', [['no', 'All my own cash'], ['yes', 'Seller waits for part']])}${d.who === 'mgr' ? dealRow('mgr', 'Manager\'s yearly pay', 'with taxes') : ''}`
     : `${dealSeg('tenant', 'Who rents it', [['any', 'Any tenant'], ['s8', 'Section 8 voucher']])}${dealRow('price', 'Asking price')}${dealRow(live ? 'downLive' : 'down', 'Down payment')}${dealRow('units', live ? 'Homes in the building' : 'Homes to rent out', live ? 'yours included' : '')}${dealRow('rent', 'Rent for each home', 'a month')}${d.tenant === 's8' ? dealRow('voucher', 'Local voucher amount', 'ask the housing authority') : ''}${live ? dealRow('housing', 'What you pay for housing now', 'a month, 0 if nothing') : ''}`;
-  return `<div class="ow dl">${dealBack}<p class="ow-lead"><b>${biz ? 'Would this business free you, or hire you?' : live ? 'What would your own home really cost you?' : 'Would this rental really pay you?'}</b> Start with the example, then type in a real listing.</p>
+  return `<div class="ow dl">${runNote()}<p class="ow-lead"><b>${biz ? 'Would this business free you, or hire you?' : live ? 'What would your own home really cost you?' : 'Would this rental really pay you?'}</b>${ui.dealRun ? '' : ' Start with the example, then type in a real listing.'}</p>
     <div class="dl-pin" id="dl-pin" aria-hidden="true">${dealBigHTML(a)}</div>
     <div class="dl-grid">${dealMax(d.kind)}<section class="ow-card dl-in" aria-label="The deal">${dealSeg('kind', 'What are you looking at', [['live', 'Live in one, rent the rest'], ['rent', 'Rental'], ['biz', 'Business']])}${rows}${more}</section>
       <section class="ow-card dl-out" aria-label="What it comes to"><div id="dl-out">${dealOutHTML(a)}</div><p class="dl-stage">${dealStage(f)}</p><div class="td-acts"><button class="btn btn-primary" data-action="deal-save">${I.plus}Put it on my board</button><button class="btn btn-ghost" data-action="goto-starts">I don't have that kind of cash</button></div></section></div>
     ${dealRulesHTML()}<p class="money-fine">Example numbers until you change them, and estimates after that. Real rent, repairs, rates and taxes will differ. Sums to run, not investment, legal or tax advice.</p></div>`;
 }
 function dealPaint() { const a = dealAnswer(), d = dealNow(), o = $('#dl-out'), p = $('#dl-pin'); if (o) o.innerHTML = dealOutHTML(a); if (p) p.innerHTML = dealBigHTML(a); $$('[data-deal-hint]').forEach((el) => { el.textContent = dealHint(el.dataset.dealHint, d); }); }
-function setDeal(k, v) { money().deal = { ...dealNow(), [k]: v }; save(); dealPaint(); }
+function setDeal(k, v) { const d = { ...dealNow(), [k]: v }; if (ui.dealRun) ui.dealRun.deal = d; else { money().deal = d; save(); } dealPaint(); }
 // Typing or sliding: each moves the other. Out of range is marked and never saved.
 function dealInput(t) {
-  const slide = !!t.dataset.dealSlide, k = t.dataset.deal || t.dataset.dealSlide, n = slide ? Number(t.value) : parseAmount(t.value, dealUnit(k) === '%'), [low, high] = DEAL_LIMITS[k], ok = (n === '' && k === 'housing') || (n !== '' && n !== null && n >= (k === 'units' && dealNow().kind === 'live' ? 2 : low) && n <= high && (k !== 'units' || Number.isInteger(n)));
+  const slide = !!t.dataset.dealSlide, k = t.dataset.deal || t.dataset.dealSlide, n = slide ? Number(t.value) : parseAmount(t.value, dealUnit(k) === '%'), [low, high] = DEAL_LIMITS[k], ok = (n === '' && k === 'housing') || (n !== '' && n !== null && n >= (k === 'units' && dealNow().kind === 'live' ? 2 : low) && n <= high && (!['units', 'byears'].includes(k) || Number.isInteger(n)));
   const box = $(`#dl-${k}`), bar = $(`[data-deal-slide="${k}"]`); if (!slide) { if (ok) t.removeAttribute('aria-invalid'); else { t.setAttribute('aria-invalid', 'true'); return; } bar.value = Number(n) || 0; } else { box.value = plainNum(n); box.removeAttribute('aria-invalid'); }
   bar.setAttribute('aria-valuetext', dealSays(k, n)); setDeal(k, n);
 }
@@ -3064,16 +3163,10 @@ function dealSave() {
   const d = dealNow(), f = facts(), a = dealAnswer(), lock = wayLock({ lock: 1 }, f), biz = d.kind === 'biz', live = d.kind === 'live';
   const how = biz ? ['Ask for three years of tax returns and check the profit against them', 'Ask what happens to the business if the owner leaves for a month', 'Ask a lender what they would need from you', 'Have an accountant and a lawyer look before you offer'] : [d.tenant === 's8' ? 'Ask the local housing authority for its voucher amount and how long the first payment takes' : 'Check what three similar homes nearby really rent for', 'Ask the seller for two years of rent, tax and repair records', live ? 'Ask a lender what you qualify for, and how long you must live there' : 'Ask a lender for the down payment and rate on a rental', 'Have an inspector look before you offer'];
   if (lock) how.splice(2, 0, lock === 'Once money is left over' ? 'Get to money left over each month first' : `Clear your ${cardsOnly() ? 'cards' : 'costly debt'} first`);
-  const title = `${biz ? 'Business' : live ? `${['', '', 'Duplex', 'Triplex', 'Fourplex'][Math.max(2, d.units)]} to live in` : d.units > 1 ? `Rental with ${d.units} homes` : 'Rental'} at ${fmtMoney(biz ? d.bprice : d.price)}`;
+  const title = ui.dealRun ? cut(ui.dealRun.title, 80) : `${biz ? 'Business' : live ? `${['', '', 'Duplex', 'Triplex', 'Fourplex'][Math.max(2, d.units)]} to live in` : d.units > 1 ? `Rental with ${d.units} homes` : 'Rental'} at ${fmtMoney(biz ? d.bprice : d.price)}`;
   const it = blankItem({ domain: biz ? 'venture' : 'income', title, ideaId: 'deal', stage: 'exploring', horizon: 'next', impact: 4, effort: 4, why: `Deal check on ${fmtDate(todayStr())}: ${fmtMoney(a.n)} ${a.label}. An estimate from the numbers typed.`, nextAction: how[0], milestones: how.map((text) => ({ id: uid(), text, done: false })) });
   commit(() => { state.items.unshift(it); log('created', it); }); $('[data-action="deal-save"]')?.focus({ preventScroll: true });
   toast(`"${title}" is on your board.`, { action: 'Undo', onAction: () => commit(() => { state.items = state.items.filter((o) => o.id !== it.id); state.activity = state.activity.filter((x) => x.itemId !== it.id); }) });
-}
-function moneyStartsHTML(f) {
-  const key = ui.startOpen === undefined ? STARTS[0].id : ui.startOpen;
-  return `<div class="ow">${dealBack}<section class="bms td-list ow-list" aria-label="Ways in with little cash"><div><h2 class="ow-h">Ways in with little cash</h2><p class="ow-sub">Most people do not have a pile of money. These need less, cheapest first.</p></div>${STARTS.map((x, i) => wayRowHTML(x, i + 1, x.id === key, f)).join('')}</section>
-    <section class="ow-card"><h2>Walk away from these</h2><ul class="dl-no"><li><b>Saying you will live there when you will not.</b> That is fraud, even if someone tells you everyone does it.</li><li><b>Paid courses that promise deals with no money and no risk.</b> Someone always carries the risk.</li><li><b>Using credit cards for the down payment.</b> The card rate can cost more than the deal makes.</li><li><b>"Guaranteed" Section 8 rent.</b> The voucher helps with rent. It does not fill an empty home or pay for repairs.</li></ul></section>
-    ${dealRulesHTML()}<p class="money-fine">Ways to think, not investment, legal or tax advice. Any of these can lose time or money.</p></div>`;
 }
 /* ---------- Deals: the top pick, then a list to look through ---------- */
 // The list is private: it comes only to someone signed in.
@@ -3082,12 +3175,12 @@ const findReset = () => Object.assign(deals, { f: { price: '250000' }, ask: '', 
 // On a phone every page swaps its header for one slim bar, so the page itself gets the screen.
 const slimMedia = matchMedia('(max-width: 760px)'), findSlim = () => slimMedia.matches;
 slimMedia.addEventListener('change', () => render());
-const shortMedia = matchMedia('(max-height: 480px)'), slimBar = () => slimMedia.matches || (shortMedia.matches && !(ui.view === 'money' && moneyReady())); // a phone on its side counts too
+const shortMedia = matchMedia('(max-height: 480px)'), slimBar = () => slimMedia.matches || shortMedia.matches; // a phone on its side counts too
 shortMedia.addEventListener('change', () => render());
 // Online and Unusual need no account, so their tabs are always there. The other two show once we know you have them.
 const isExtra = () => ['net', 'odd'].includes(deals.kind);
 const findKinds = () => `<span class="life-seg" role="group" aria-label="What to look at">${[['biz', 'Businesses'], ['home', 'Buildings'], ['net', 'Online'], ['odd', 'Unusual']].filter(([k]) => ['net', 'odd'].includes(k) || !deals.data || deals.data[k]).map(([k, l]) => `<button data-action="finds-kind" data-value="${k}" aria-pressed="${k === deals.kind}">${l}</button>`).join('')}</span>`;
-const findBar = () => `<div class="fd-bar"><button class="icon-btn" data-action="finds-back" aria-label="Back to Money"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 class="sr-only">Best deals</h1>${findKinds()}</div>`;
+const findBar = () => `<div class="fd-bar">${backBtn()}<h1 class="sr-only">Best deals</h1>${findKinds()}</div>`;
 async function dealsLoad() {
   if (deals.busy) return; deals.busy = true; deals.err = ''; let err = '';
   try {
@@ -3096,12 +3189,13 @@ async function dealsLoad() {
     deals.data = d; if (!isExtra() && !d[deals.kind]) deals.kind = d.biz ? 'biz' : 'home';
   } catch (e) { err = e.code === 'web' ? 'web' : ['out', 'expired', 401].includes(e.code) ? 'out' : e.code === 0 ? 'offline' : 'none'; }
   deals.busy = false; deals.err = err; deals.who = session()?.refresh || ''; deals.day = todayStr();
-  if (ui.view === 'money' && ui.moneyTab === 'finds') render(); else { const e = $('#deal-door .od-in'); if (e && !err && !e.contains(document.activeElement)) e.innerHTML = doorIn(); }
+  if (ui.view === 'money' && ui.moneyTab === 'finds') render(); else { const e = $('#deal-door .od-in'); if (e && !err && !e.contains(document.activeElement)) e.innerHTML = doorIn(); const o = $('#do-deal'); if (o && !err) { const had = o.contains(document.activeElement); o.innerHTML = doDealHTML(); if (had) $('button', o)?.focus({ preventScroll: true }); } }
 }
 // The way in to Best deals, on Now and on Own. With an account it shows today's real top pick, asked for once a day.
 let doorDay = '';
+function dealsDaily() { if (cloudOn() && session() && !deals.busy && deals.day !== todayStr() && doorDay !== todayStr()) { doorDay = todayStr(); setTimeout(dealsLoad); } }
 function dealDoor(f = facts()) {
-  if (cloudOn() && session() && !deals.busy && deals.day !== todayStr() && doorDay !== todayStr()) { doorDay = todayStr(); setTimeout(dealsLoad); }
+  dealsDaily();
   return `<section class="ow-door" id="deal-door" aria-label="Your best deals">${dealMax('door')}<div class="od-in">${doorIn(f)}</div></section>`;
 }
 function doorIn(f = facts()) {
@@ -3111,7 +3205,7 @@ function doorIn(f = facts()) {
     <div class="od-top"><h3>${esc(cut(d.title, 60))}</h3><small>${esc(kind === 'biz' ? d.place : `${d.addr}, ${d.city}`)}</small><p class="od-nums"><span><b>${fmtMoney(d.left)}</b> could be left a month</span><span><b>${fmtMoney(d.cash)}</b> to start${kind === 'biz' && !d.stated ? ', if half down' : ''}</span></p><p class="od-fine">${kind === 'biz' ? "Based on the seller's figures, not checked." : 'An estimate, not a promise.'}${findLock(f)}</p></div>` : `<p>Owning things that pay you is the way out. See real businesses and buildings for sale, and ways in most people never hear about.${findLock(f)}</p>`}
     ${go(kind || 'net', d ? 'See this deal' : 'See deals', ' btn-primary')}<div class="od-kinds" role="group" aria-label="Go straight to">${kinds.map(([k, l]) => go(k, l)).join('')}</div>`;
 }
-function openFinds(kind = '') { if (ui.modal) closeModal(); if (['biz', 'home', 'net', 'odd'].includes(kind)) deals.kind = kind; ui.findsFrom = ui.view === 'money' && inGrow() ? 'own' : 'now'; ui.moneyTab = 'finds'; deals.all = false; findReset(); deals.err = ''; if (deals.day !== todayStr()) deals.data = null; if (net.day !== todayStr()) Object.assign(net, { rows: null, all: false }); net.err = ''; switchView('money'); $('#view').scrollTop = 0; }
+function openFinds(kind = '') { if (ui.modal) closeModal(); if (['biz', 'home', 'net', 'odd'].includes(kind)) deals.kind = kind; ui.moneyTab = 'finds'; deals.all = false; findReset(); deals.err = ''; if (deals.day !== todayStr()) deals.data = null; if (net.day !== todayStr()) Object.assign(net, { rows: null, all: false }); net.err = ''; switchView('money'); $('#view').scrollTop = 0; }
 // A street photo of the building, asked for once per visit and kept only in memory. No photo, no gap: the card just has none.
 const findPics = new Map();
 async function findPic(d) {
@@ -3162,7 +3256,7 @@ const findLock = (f) => (f.costlyDebt > 0 ? ` <b>Look now, buy later: clear your
 const findSaved = (d) => state.items.find((it) => !it.archived && it.ideaId === `find:${d.id}`);
 function findActs(d, top) {
   const on = findSaved(d), who = deals.kind === 'biz' ? 'seller' : 'agent', id = esc(d.id);
-  return `<div class="fd-go"><button class="btn btn-primary" data-action="finds-ask" data-id="${top ? 'top' : id}" aria-expanded="${deals.ask === (top ? 'top' : d.id)}">Contact the ${who}</button>${on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}On your board</button>` : `<button class="btn" data-action="finds-save" data-id="${id}">${I.plus}Save</button>`}${top ? '' : `<a class="btn" href="${esc(deals.kind === 'biz' ? d.url : findMap(d))}" target="_blank" rel="noopener noreferrer">${deals.kind === 'biz' ? 'Open the listing' : 'See it on the map'}</a>`}</div>`;
+  return `<div class="fd-go"><button class="btn btn-primary" data-action="finds-ask" data-id="${top ? 'top' : id}" aria-expanded="${deals.ask === (top ? 'top' : d.id)}">Contact the ${who}</button>${runBtn(d)}${on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}On your board</button>` : `<button class="btn" data-action="finds-save" data-id="${id}">${I.plus}Save</button>`}${top ? '' : `<a class="btn" href="${esc(deals.kind === 'biz' ? d.url : findMap(d))}" target="_blank" rel="noopener noreferrer">${deals.kind === 'biz' ? 'Open the listing' : 'See it on the map'}</a>`}</div>`;
 }
 function findMsg(d, x, f, top) {
   if (deals.ask !== (top ? 'top' : d.id)) return ''; const biz = deals.kind === 'biz', name = [d.agent, biz ? d.broker : d.office].filter(Boolean).join(', '), photos = `https://www.google.com/search?q=${encodeURIComponent(`${d.addr} ${d.city} FL ${d.zip}`)}`;
@@ -3259,7 +3353,7 @@ const extraIcon = (d) => EXTRA_ICONS[d.ic || (/YouTube/.test(d.title) ? 'play' :
 const NET_FOOT = "From Empire Flippers. Seller's figures, before tax and before paying yourself. Ask if the seller would take part of the price over time.";
 function extraActs(d) {
   const on = findSaved(d), id = esc(d.id), link = (cls, t, u) => `<a class="btn${cls}" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`, save = (cls, t) => (on ? `<button class="btn" data-action="open" data-id="${on.id}">${I.check}On your board</button>` : `<button class="btn${cls}" data-action="finds-save" data-id="${id}">${I.plus}${t}</button>`);
-  return `<div class="fd-go">${deals.kind === 'net' ? link(' btn-primary', 'Open the listing', d.url) + save('', 'Save') : save(' btn-primary', 'Add to my board') + link('', esc(d.src[0]), d.src[1])}</div>`;
+  return `<div class="fd-go">${deals.kind === 'net' ? link(' btn-primary', 'Open the listing', d.url) + runBtn(d) + save('', 'Save') : save(' btn-primary', 'Add to my board') + link('', esc(d.src[0]), d.src[1])}</div>`;
 }
 function extraCard(f) {
   const slim = findSlim(), wrap = (h) => (slim ? `<div class="fd-cap">${h}</div>` : h);
@@ -3724,7 +3818,7 @@ function reviewPayHTML(r) {
   return `<p class="lead">What did each stream bring in, and how many hours did it take? Totals are fine. Leave a stream blank if nothing happened.</p>
     <div class="sweep">${payStreams().map((it) => { const d = draft[it.id] || {}, done = payText(money().log.filter((e) => e.stream === it.id && (e.at ? Date.parse(e.at) > since : e.date > day))), input = (k, label) => `<label class="mfield"><span>${label}</span><input class="input" inputmode="decimal" autocomplete="off" data-pay="${k}" data-stream="${esc(it.id)}" value="${esc(d[k] || '')}" placeholder="0" aria-label="${label}, ${esc(nameOf(it))}"></label>`;
       return `<div class="sweep-item pay-item" style="--c:${domainOf(it).color}"><div class="t"><span class="dot"></span>${esc(nameOf(it))}</div>${done ? `<small>Already logged: ${done}</small>` : ''}<div class="pay-three">${input('amount', 'Paid')}${input('hours', 'Hours')}${input('cost', 'Costs')}</div></div>`; }).join('')}</div>
-    <p class="lg-err" id="review-pay-error" role="alert"></p><label class="pay-date">Date these <input class="input" type="date" data-pay-date value="${r.payDate || todayStr()}" max="${todayStr()}"></label><p class="inline-note">Saved when you continue. To change an entry later, open Money, Income.</p>`;
+    <p class="lg-err" id="review-pay-error" role="alert"></p><label class="pay-date">Date these <input class="input" type="date" data-pay-date value="${r.payDate || todayStr()}" max="${todayStr()}"></label><p class="inline-note">Saved when you continue. To change an entry later, open See, then Income log.</p>`;
 }
 function saveReviewPay() {
   const r = ui.review, date = r.payDate || todayStr(), add = [], fail = (el, why) => { $('#review-pay-error').textContent = why; el?.focus(); return false; };
@@ -3765,7 +3859,7 @@ function wiLineHTML(a, b, moved) {
 }
 function wiLiveHTML() {
   const c = ui.wi, a = whatIfRun(wiStart()), b = whatIfRun(c), moved = wiMoved(c), pc = (n) => `${Math.floor(n * 100)}%`, d = a.free === Infinity || b.free === Infinity ? null : a.free - b.free;
-  const say = !a.needs ? 'Add what your essentials cost under Numbers, and a date can be worked out.' : !moved ? 'This is your plan today. Move something below to compare.' : d === null ? (b.free !== Infinity ? 'What you have proven would now add up to a date.' : a.free !== Infinity ? 'Your Freedom Date would be lost: proven streams no longer cover what you need.' : b.reach > a.reach + 0.004 ? `Proven streams would cover ${pc(b.reach)} of what you need, up from ${pc(a.reach)}.` : b.reach < a.reach - 0.004 ? `Proven streams would cover ${pc(b.reach)} of what you need, down from ${pc(a.reach)}.` : 'No change to what your proven streams cover. This moves your savings instead.') : Math.abs(d) < 14 ? `${Math.abs(d) < 1 ? 'Same date as today' : 'Within two weeks of today\'s date'}. The difference shows in your debt and savings instead.` : d > 0 ? `${span(Math.round(d))} sooner than today's plan.` : `${span(Math.round(-d))} later than today's plan.`;
+  const say = !a.needs ? 'Add what your essentials cost under My numbers, and a date can be worked out.' : !moved ? 'This is your plan today. Move something below to compare.' : d === null ? (b.free !== Infinity ? 'What you have proven would now add up to a date.' : a.free !== Infinity ? 'Your Freedom Date would be lost: proven streams no longer cover what you need.' : b.reach > a.reach + 0.004 ? `Proven streams would cover ${pc(b.reach)} of what you need, up from ${pc(a.reach)}.` : b.reach < a.reach - 0.004 ? `Proven streams would cover ${pc(b.reach)} of what you need, down from ${pc(a.reach)}.` : 'No change to what your proven streams cover. This moves your savings instead.') : Math.abs(d) < 14 ? `${Math.abs(d) < 1 ? 'Same date as today' : 'Within two weeks of today\'s date'}. The difference shows in your debt and savings instead.` : d > 0 ? `${span(Math.round(d))} sooner than today's plan.` : `${span(Math.round(-d))} later than today's plan.`;
   const debt = (r) => (r.debt === 0 ? 'None' : r.debt === Infinity ? 'Never' : monthLabel(r.debt)), save = (r) => (r.dry ? `Runs out ${monthLabel(r.dry)}` : fmtMoney(r.save)), tone = (x, y) => (Math.abs(y - x) < 1 ? '' : y > x ? 'up' : 'down');
   const row = (l, p, q, cls = '') => `<tr><td>${l}</td><td>${p}</td><td class="${moved ? cls : ''}">${q}</td></tr>`, notes = [];
   if (b.left < 0) notes.push(`<p class="down">You would spend ${fmtMoney(-b.left)} more than you bring in each month.</p>`);
@@ -3797,7 +3891,7 @@ function wiApplyHTML() {
   const c = ui.wi; if (!wiMoved(c)) return '';
   if (!ui.wiAsk) return '<button class="btn btn-primary" data-action="wi-ask">Make this my plan</button>';
   const yes = [c.raise > 0 && 'Add "Ask for a raise" to your board, with the amount', c.stream > 0 && `Add a new income stream aiming for ${fmtMoney(c.stream)} a month, due in a year. It starts as an idea, so it counts once you prove it`, c.extra > 0 && `Raise your extra debt payment to ${fmtMoney((Number(money().extraDebt) || 0) + c.extra)} a month`].filter(Boolean), no = [c.cut > 0 && 'your essentials', c.days < 5 && 'your pay for fewer days'].filter(Boolean);
-  return `<div class="lg-note"><div>${yes.length ? `<p><b>This will:</b></p><ul>${yes.map((t) => `<li>${t}.</li>`).join('')}</ul>` : ''}${no.length ? `<p>Change ${no.join(' and ')} under Numbers once it is real.</p>` : ''}</div><div class="wi-btns">${yes.length ? '<button class="btn btn-primary" data-action="wi-do">Confirm</button>' : ''}<button class="btn" data-action="wi-no">${yes.length ? 'Cancel' : 'Close'}</button></div></div>`;
+  return `<div class="lg-note"><div>${yes.length ? `<p><b>This will:</b></p><ul>${yes.map((t) => `<li>${t}.</li>`).join('')}</ul>` : ''}${no.length ? `<p>Change ${no.join(' and ')} under My numbers once it is real.</p>` : ''}</div><div class="wi-btns">${yes.length ? '<button class="btn btn-primary" data-action="wi-do">Confirm</button>' : ''}<button class="btn" data-action="wi-no">${yes.length ? 'Cancel' : 'Close'}</button></div></div>`;
 }
 function wiRefresh() { const a = $('#wi-live'), b = $('#wi-apply'); if (a) a.innerHTML = wiLiveHTML(); if (b) b.innerHTML = wiApplyHTML(); }
 function wiApply() {
@@ -3814,10 +3908,11 @@ function moneyWorthHTML() {
   return `<div class="money-numbers worth"><section class="money-hero" id="worth-live">${worthLiveHTML(w)}</section>
     ${worthPathHTML()}
     ${priceBarHTML()}
-    <section class="mlist"><div class="section-head"><h3>What you own</h3><span class="hint">savings come from Numbers</span></div>
+    <section class="mlist"><div class="section-head"><h3>What you own</h3><span class="hint">savings come from My numbers</span></div>
       <div class="asset-add" role="group" aria-label="Add something you own">${ASSET_TYPES.map((t) => `<button class="btn btn-sm" data-action="add-asset" data-type="${t.id}">${I.plus}${t.name}</button>`).join('')}</div>
       ${w.rows.length ? w.rows.map(assetRowHTML).join('') : '<p class="inline-note">Nothing added yet. Pick a kind above. Rough numbers are fine.</p>'}</section>
     ${vests.length ? `<section class="mlist"><div class="section-head"><h3>Coming up</h3><span class="hint">next vesting dates, also on your timeline</span></div><ol class="vests">${vests.map((e) => `<li><time datetime="${e.date}">${fmtDate(e.date)}</time><span><b>${esc(e.r.a.name) || 'Equity'}</b>${fmtUnits(e.units)} ${e.r.a.grant === 'options' ? 'options' : 'shares'}</span><b class="num">${e.r.priced ? fmtMoney(e.units * e.r.each) : ''}</b><small>in ${plural(Math.max(1, daysUntil(e.date)), 'day')}</small></li>`).join('')}</ol></section>` : ''}
+    <section class="mlist"><div class="section-head"><h3>Monthly statement</h3></div><div id="statement" tabindex="-1">${statementHTML()}</div></section>
     <p class="money-fine">Values are before tax. Vesting, exercising and selling can each trigger a tax bill, and jewelry usually sells for less than its metal. Private shares are your own estimate and may be hard to sell. Unvested shares and your Freedom Date are kept apart from net worth: the date counts income, not wealth. Outworth shows what you have; it does not suggest what to buy or sell.</p>
     <p class="money-fine credits">Prices: <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a>, <a href="https://gold-api.com" target="_blank" rel="noopener noreferrer">gold-api.com</a>, <a href="https://twelvedata.com" target="_blank" rel="noopener noreferrer">Twelve Data</a>, <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a>. They can be late or wrong; check before you act on one.</p></div>`;
 }
@@ -3927,7 +4022,7 @@ function debtNote(d) {
 const firstOwed = () => { const m = money(); return m.debts.filter((d) => Number(d.balance) > 0).sort((a, b) => (m.method === 'small' ? a.balance - b.balance : (Number(b.rate) || 0) - (Number(a.rate) || 0)))[0]; };
 function openDebtPay(id, amount, back) {
   const d = byId(money().debts, id) || firstOwed();
-  ui.moneyTab = 'numbers'; ui.debtPay = d ? { id: d.id, amount: amount ? plainNum(amount) : '', back } : null;
+  ui.moneyTab = 'numbers'; ui.numOpen = 'debts'; ui.debtPay = d ? { id: d.id, amount: amount ? plainNum(amount) : '', back } : null;
   if (ui.view === 'money') render(); else switchView('money');
   if (!d) return toast('No debt with a balance to pay. Add one here first.');
   const el = $('[data-debtpay]'); el?.scrollIntoView({ block: 'center' }); el?.focus();
@@ -3972,21 +4067,31 @@ function debtRowsHTML() {
 }
 const DREAM_PARTS = [['home', 'Home'], ['living', 'Food, transport and bills'], ['family', 'Family'], ['fun', 'Travel and fun'], ['giving', 'Giving'], ['future', 'Saving for later']];
 function moneyLiveHTML() { const f = facts(); return `${f.left < 0 ? `<b class="bad">${fmtMoney(-f.left)} short each month</b>` : `<b>${fmtMoney(f.left)} left over each month</b>`}<span>${fmtMoney(f.income)} in, ${fmtMoney(f.income - f.left)} out</span>${f.goal ? `<span>${f.gap ? `${fmtMoney(f.gap)} from your dream life` : 'Dream life covered'}</span>` : ''}${(() => { const x = freedomNow(); return `<span>Freedom Date: ${x.free === 0 ? 'now' : x.free === Infinity ? 'not proven yet' : dayLabel(x.free)}</span>`; })()}`; }
+// My numbers: four closed rows, each with its total. One opens at a time.
+const NUM_PARTS = { pay: 'Pay and income', bills: 'Bills and spending', debts: 'Debts', goal: 'Savings and goal' };
+function numTotal(k) { const f = facts(), m = money(), mo = (n) => `${fmtMoney(n)} a month`; return { pay: () => mo(f.income), bills: () => mo(f.essentials + f.extras), debts: () => (f.debt > 0 ? `${fmtMoney(f.debt)} owed` : 'None'), goal: () => (Number(m.goalMonthly) > 0 ? mo(Number(m.goalMonthly)) : 'Not set yet') }[k](); }
+const numPart = (k, body) => { const on = ui.numOpen === k; return `<section class="num-part ${on ? 'open' : ''}" data-num="${k}"><h3><button data-action="num-open" aria-expanded="${on}" aria-controls="num-${k}"><span>${NUM_PARTS[k]}</span><em data-num-total="${k}">${numTotal(k)}</em>${CHEV}</button></h3><div id="num-${k}" class="num-in" ${on ? '' : 'hidden'}>${body}</div></section>`; };
+function openNum(k) {
+  ui.numOpen = ui.numOpen === k ? '' : k; const at = $(`[data-num="${k}"]`), y = at?.getBoundingClientRect().top;
+  $$('[data-num]').forEach((e) => { const on = e.dataset.num === ui.numOpen; e.classList.toggle('open', on); $('h3 button', e).setAttribute('aria-expanded', String(on)); $('.num-in', e).hidden = !on; });
+  if (at) $('#view').scrollTop += at.getBoundingClientRect().top - y;
+}
 function moneyNumbersHTML() {
   const m = money(), streams = streamItems();
-  return `<div class="money-numbers"><div class="money-live" id="money-live" aria-live="off">${moneyLiveHTML()}</div>
-    <section class="mlist"><div class="section-head"><h3>Coming in and going out</h3><span class="hint">per month</span></div><div class="mgrid">
+  return `<div class="money-numbers"><div class="money-live" id="money-live" aria-live="off">${moneyLiveHTML()}</div><div class="nums">
+    ${numPart('pay', `<div class="mgrid">
       ${moneyField('pay', m.pay, 'Take-home pay', 'After tax. Paid every two weeks? Multiply one pay by 26, then divide by 12.')}
-      ${moneyField('salary', m.salary, 'Salary a year, before tax', 'Optional. Just for your own record.')}
-      ${moneyField('essentials', m.essentials, 'Essentials', 'Rent, food, transport, bills.')}
-      ${moneyField('extras', m.extras, 'Everything else', 'Eating out, subscriptions, fun.')}
-      ${moneyField('cash', m.cash, 'Savings you can reach')}</div></section>
-    <section class="mlist"><div class="section-head"><h3>Bills with a day</h3><span class="grow"></span><button class="btn btn-sm" data-action="add-bill">${I.plus}Add a bill</button></div>
-      <p class="inline-note dlead">Optional: rent, phone, insurance. They are part of the essentials above, not on top. Now sets each one aside until its day.</p>
-      ${m.bills.map((b) => `<div class="brow"><input class="input" data-money="bill.${b.id}.name" value="${esc(b.name)}" placeholder="Name" aria-label="Bill name" maxlength="80">${moneyInput(`bill.${b.id}.amount`, b.amount, 'Amount a month', 'Amount')}<select class="select" data-bill-day="${b.id}" aria-label="Day of the month"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${b.day === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}</select><button class="icon-btn" data-action="remove-bill" data-bill="${b.id}" title="Remove">${I.x}</button></div>`).join('')}</section>
+      ${moneyField('salary', m.salary, 'Salary a year, before tax', 'Optional. Just for your own record.')}</div>
     <section class="mlist"><div class="section-head"><h3>Income streams</h3><span class="hint">on your board, per month. Open one to set its proof</span><span class="grow"></span><button class="btn btn-sm" data-action="add-stream">${I.plus}Add a stream</button></div>
-      ${streams.length ? `<div class="mrow s head"><span>Name</span><span>Earns now</span><span>Could earn</span><span></span></div>${streams.map((it) => `<div class="mrow s"><input class="input" data-money="stream.${it.id}.title" value="${esc(it.title)}" placeholder="Name the stream" aria-label="Stream name">${moneyInput(`stream.${it.id}.earnsNow`, it.earnsNow, 'Earns now')}${moneyInput(`stream.${it.id}.earnsGoal`, it.earnsGoal, 'Could earn')}<button class="icon-btn" data-action="open" data-id="${it.id}" title="Open on the board">${I.arrow}</button></div>`).join('')}` : '<p class="inline-note">None yet. Add one here, or pick a way to own, and it joins your board.</p>'}</section>
-    ${debtRowsHTML()}
+      ${streams.length ? `<div class="mrow s head"><span>Name</span><span>Earns now</span><span>Could earn</span><span></span></div>${streams.map((it) => `<div class="mrow s"><input class="input" data-money="stream.${it.id}.title" value="${esc(it.title)}" placeholder="Name the stream" aria-label="Stream name">${moneyInput(`stream.${it.id}.earnsNow`, it.earnsNow, 'Earns now')}${moneyInput(`stream.${it.id}.earnsGoal`, it.earnsGoal, 'Could earn')}<button class="icon-btn" data-action="open" data-id="${it.id}" title="Open on the board">${I.arrow}</button></div>`).join('')}` : '<p class="inline-note">None yet. Add one here, or pick a way to own, and it joins your board.</p>'}</section>`)}
+    ${numPart('bills', `<div class="mgrid">
+      ${moneyField('essentials', m.essentials, 'Essentials', 'Rent, food, transport, bills.')}
+      ${moneyField('extras', m.extras, 'Everything else', 'Eating out, subscriptions, fun.')}</div>
+    <section class="mlist"><div class="section-head"><h3>Bills with a day</h3><span class="grow"></span><button class="btn btn-sm" data-action="add-bill">${I.plus}Add a bill</button></div>
+      <p class="inline-note dlead">Optional: rent, phone, insurance. They are part of the essentials above, not on top. Safe to spend sets each one aside until its day.</p>
+      ${m.bills.map((b) => `<div class="brow"><input class="input" data-money="bill.${b.id}.name" value="${esc(b.name)}" placeholder="Name" aria-label="Bill name" maxlength="80">${moneyInput(`bill.${b.id}.amount`, b.amount, 'Amount a month', 'Amount')}<select class="select" data-bill-day="${b.id}" aria-label="Day of the month"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${b.day === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}</select><button class="icon-btn" data-action="remove-bill" data-bill="${b.id}" title="Remove">${I.x}</button></div>`).join('')}</section>`)}
+    ${numPart('debts', debtRowsHTML())}
+    ${numPart('goal', `<div class="mgrid">${moneyField('cash', m.cash, 'Savings you can reach')}</div>
     <section class="mlist"><div class="section-head"><h3>Your goal</h3></div><div class="mgrid">
       ${moneyField('goalMonthly', m.goalMonthly, 'Dream life, per month', state.settings.northStar ? `For: ${esc(cut(state.settings.northStar, 90))}` : 'What the life you want costs each month.')}
       ${moneyField('goalSavings', m.goalSavings, 'Savings target', 'Optional. A deposit, a year off, a launch fund.')}</div>
@@ -3994,7 +4099,7 @@ function moneyNumbersHTML() {
     <section class="mlist"><div class="section-head"><h3>Rules of thumb</h3><span class="hint">change them if yours differ</span></div><div class="mgrid">
       ${moneyField('costlyRate', m.costlyRate, 'Costly debt starts at, % a year')}${moneyField('bufferMonths', m.bufferMonths, 'Full buffer, in months')}
       <label class="mfield"><span>Currency</span>${currencySelect()}</label></div>
-      <details class="fold"><summary>How much each proof level counts</summary><p class="inline-note">The share of what a stream or job move could still add that counts toward your Freedom Date. These are rules of thumb, not odds.</p><div class="mgrid dream">${PROOF.stream.map((p, i) => moneyField(`proof.${i}`, m.proof[i] ?? '', `${p.short} / ${PROOF.job[i].short}, %`, '', String(PROOF_DEFAULT[i]))).join('')}</div></details></section>${moneyFine}</div>`;
+      <details class="fold"><summary>How much each proof level counts</summary><p class="inline-note">The share of what a stream or job move could still add that counts toward your Freedom Date. These are rules of thumb, not odds.</p><div class="mgrid dream">${PROOF.stream.map((p, i) => moneyField(`proof.${i}`, m.proof[i] ?? '', `${p.short} / ${PROOF.job[i].short}, %`, '', String(PROOF_DEFAULT[i]))).join('')}</div></details></section>`)}</div>${moneyFine}</div>`;
 }
 function moneyIdeasHTML(f) {
   const early = ['know', 'left', 'starter', 'debt'].includes(f.current), ready = moneyReady();
@@ -4006,7 +4111,7 @@ function moneyIdeasHTML(f) {
   const card = (i, m) => ideaCard(i, f, fit(i), m), some = (list, open, n) => (open ? list : list.slice(0, n));
   const more = (list, open, n, act) => (list.length > n ? `<button class="link-btn idea-more" data-action="${act}">${open ? 'Show fewer' : `Show ${list.length - n} more`}</button>` : '');
   const group = (kind) => IDEAS.filter((i) => i.kind === kind && !used.has(i.id)).map((i, n) => ({ i, n, ok: fit(i) })).sort((a, b) => b.ok - a.ok || a.n - b.n).map((x) => card(x.i)).join('');
-  return `<div class="money-ideas">${ready ? '<p class="ow-back"><button class="link-btn" data-action="goto-own">Back to ways to own</button></p>' : ''}<p class="money-lead"><b>Most of these pay for your hours.</b> Use them to close a gap, then turn what they earn into something you own. ${early ? 'Start with something that costs little and can pay soon. Slower ideas make more sense once you have a cushion.' : 'You have some footing, so ideas that take longer but repeat every month are worth a look.'} None of these is guaranteed to earn: half of people with a side hustle made $200 a month or less in <a href="${TREND_SRC.bankrate[1]}" target="_blank" rel="noopener noreferrer">a 2025 US survey</a>.${hours ? ` Marked ideas fit the ${plural(hours, 'hour')} a week in your profile.` : ' <button class="link-btn" data-action="profile">Add your weekly hours</button> to see which ones fit.'}${ready ? '' : ' <button class="link-btn" data-action="goto-money">Set up your money numbers</button> to see what each one could do for your gap.'}</p>
+  return `<div class="money-ideas"><p class="money-lead"><b>Most of these pay for your hours.</b> Use them to close a gap, then turn what they earn into something you own. ${early ? 'Start with something that costs little and can pay soon. Slower ideas make more sense once you have a cushion.' : 'You have some footing, so ideas that take longer but repeat every month are worth a look.'} None of these is guaranteed to earn: half of people with a side hustle made $200 a month or less in <a href="${TREND_SRC.bankrate[1]}" target="_blank" rel="noopener noreferrer">a 2025 US survey</a>.${hours ? ` Marked ideas fit the ${plural(hours, 'hour')} a week in your profile.` : ' <button class="link-btn" data-action="profile">Add your weekly hours</button> to see which ones fit.'}${ready ? '' : ' <button class="link-btn" data-action="goto-money">Set up your money numbers</button> to see what each one could do for your gap.'}</p>
     <div class="section-head"><h3>From your skills</h3>${mine.length ? '<span class="hint">matched on this device</span>' : ''}</div>
     ${mine.length ? `<div class="ideas">${some(mine, ui.ideaMine, 3).map((x) => card(x.i, x.m)).join('')}</div>${more(mine, ui.ideaMine, 3, 'idea-mine')}` : `<p class="inline-note idea-note">${have.trim() ? 'None of your listed strengths match an idea yet. Add a few more, in plain words.' : 'Add your strengths and the ideas that use them show up here.'} <button class="link-btn" data-action="resume">Use my resume</button> or <button class="link-btn" data-action="profile">type them in</button></p>`}
     ${rest.length ? `<div class="section-head"><h3>In demand now</h3><span class="hint">checked ${fmtDate(TRENDS_CHECKED)}</span><span class="grow"></span><div class="segmented" role="group" aria-label="Sort ideas">${[['hot', 'Hottest'], ['paid', 'Best paid'], ['quick', 'Quickest']].map(([k, l]) => `<button class="${sort === k ? 'active' : ''}" data-action="idea-sort" data-sort="${k}" aria-pressed="${sort === k}">${l}</button>`).join('')}</div></div>
@@ -4019,7 +4124,7 @@ function moneyIdeasHTML(f) {
     <div class="section-head"><h3>Earn more from your job</h3></div><div class="ideas">${group('job')}</div>${moneyFine}</div>`;
 }
 function renderMoney() {
-  if (!moneyReady()) return ui.moneyTab === 'ideas' ? moneyIdeasHTML(facts()) : moneyStartHTML();
+  if (needsNumbers()) return moneyStartHTML();
   const f = facts();
   if (ui.moneyTab === 'now') return moneyNowHTML();
   if (ui.moneyTab === 'numbers') return moneyNumbersHTML();
@@ -4027,13 +4132,14 @@ function renderMoney() {
   if (ui.moneyTab === 'whatif') return whatIfHTML();
   if (ui.moneyTab === 'worth') return moneyWorthHTML();
   if (ui.moneyTab === 'ideas') return moneyIdeasHTML(f);
-  if (ui.moneyTab === 'own') return moneyOwnHTML(f);
+  if (ui.moneyTab === 'own') return ownHomeHTML(f);
+  if (ui.moneyTab === 'hold') return holdHTML(f);
   if (ui.moneyTab === 'deal') return moneyDealHTML(f);
-  if (ui.moneyTab === 'starts') return moneyStartsHTML(f);
+  if (ui.moneyTab === 'starts') return waysHTML(f);
   if (ui.moneyTab === 'finds') return moneyFindsHTML(f);
-  return `<div class="focus-page money-page"><div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
-    <div class="focus"><div class="focus-main">${moneyStepHTML(f)}${gapHTML(f)}${debtPlanHTML(f)}</div>
-    <div class="focus-side"><section><div class="section-head"><h3>The path</h3></div><ol class="mpath">${MONEY_STEPS.map((s) => `<li class="${f.steps[s.id].done ? 'done' : s.id === f.current ? 'now' : ''}"><span class="tick">${f.steps[s.id].done ? I.check : ''}</span><div><b>${s.name}</b><small>${stepStatus(f, s.id)}</small></div></li>`).join('')}</ol></section>${moneyStatsHTML(f)}${historyHTML(f)}</div></div>${moneyFine}</div>`;
+  return `<div class="focus-page money-page">${f.debt > 0 ? debtPlanHTML(f) : ''}<div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
+    <div class="focus"><div class="focus-main">${moneyStepHTML(f)}${gapHTML(f)}</div>
+    <div class="focus-side">${moneyStatsHTML(f)}${historyHTML(f)}</div></div>${moneyFine}</div>`;
 }
 function moneyReviewHTML() {
   if (!moneyReady()) return '';
@@ -4336,7 +4442,7 @@ function commit(fn, opts = {}) { fn(); askToKeep(); save(opts.immediate); if (op
 function createItem(overrides = {}) {
   if (ui.filters.domain !== 'all' && ui.filters.domain !== 'life') overrides = { domain: ui.filters.domain, ...overrides };
   const it = blankItem({ auto: AUTO.filter((k) => !(k in overrides)), ...overrides });
-  commit(() => { state.items.unshift(it); log('created', it); ui.selectedId = it.id; });
+  drafts.add(it.id); commit(() => { state.items.unshift(it); log('created', it); ui.selectedId = it.id; });
   requestAnimationFrame(() => { const t = $('.title-input'); if (t) t.focus(); });
   return it;
 }
@@ -4499,26 +4605,33 @@ function paletteCommands() {
     { group: 'Actions', icon: I.user, t: 'Profile & Claude settings', run: openProfile },
     { group: 'Actions', icon: I.user, t: 'Fill in my profile from a resume', run: openResume },
     { group: 'Actions', icon: I.spark, t: 'See my skill gaps', run: openGaps },
-    { group: 'Actions', icon: I.money, t: 'My way out and ways to own', run: openOwn },
+    { group: 'Actions', icon: I.money, t: 'Every way to own, cheapest first', run: () => openWays(false) },
+    { group: 'Actions', icon: I.money, t: 'My way out: what you own now', run: () => { ui.moneyTab = 'hold'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
     { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
     { group: 'Actions', icon: I.spark, t: 'Play The Way Out: six missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
     { group: 'Actions', icon: I.money, t: 'Your best deals: businesses, buildings, online and unusual', run: () => openFinds() },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
-    { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Today' : 'Hide the quotes on Today', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
+    { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Do' : 'Hide the quotes on Do', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
     { group: 'Actions', icon: I.sparkle, t: state.settings.ai.key ? 'Ask Claude for suggestions' : 'Set up Claude suggestions', run: () => (state.settings.ai.key ? (gotoPath(), askClaude()) : openProfile()) },
-    { group: 'Actions', icon: I.sparkle, t: drawable() ? 'Draw this week\'s move' : 'See this week\'s move', run: gotoMoves },
     { group: 'Actions', icon: I.money, t: 'Log income or a cost', run: () => openLog() },
     { group: 'Actions', icon: I.money, t: 'Log a debt payment', run: () => openDebtPay() },
     { group: 'Actions', icon: I.money, t: 'What is safe to spend', run: () => { ui.moneyTab = 'now'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'Try a what-if', run: () => { ui.moneyTab = 'whatif'; switchView('money'); } },
-    { group: 'Actions', icon: I.money, t: 'See my monthly statement', run: () => { switchView('play'); $('#statement')?.scrollIntoView({ block: 'center' }); } },
+    { group: 'Actions', icon: I.money, t: 'See my monthly statement', run: gotoStatement },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the paid-off moment', run: () => showMoment(debtMoment([{ name: 'Example card', type: 'card', was: 1200, rate: 24, min: 90, term: '' }], true)) },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the debt payment shot', run: () => showMoment(payMoment({ name: 'Example card', type: 'card', balance: 950 }, 250, 1200, true, { name: 'Card cleared', a: 9, b: 7, month: 5 })) },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the first income moment', run: () => showMoment(firstMoment(null, 180)) },
     { group: 'Actions', icon: I.sparkle, t: 'Preview the vesting-day moment', run: () => showMoment(vestMoment(null)) },
-    ...VIEWS.map((v) => ({ group: 'Go to', icon: v.icon, t: v.name, sub: v.key, run: () => goView(v.id) })),
-    { group: 'Go to', icon: I.roadmap, t: 'Plan as a timeline', run: () => switchView('roadmap') },
+    ...PLACES.map((p) => ({ group: 'Go to', icon: p.icon, t: p.name, sub: p.key, run: () => goView(p.view) })),
+    { group: 'Go to', icon: I.board, t: 'Goals', run: () => goView('plan') },
+    { group: 'Go to', icon: I.money, t: 'Debt', run: () => { ui.moneyTab = 'plan'; switchView('money'); } },
+    { group: 'Go to', icon: I.money, t: 'Net worth', run: () => { ui.moneyTab = 'worth'; switchView('money'); } },
+    { group: 'Go to', icon: I.money, t: 'My numbers', run: () => { ui.moneyTab = 'numbers'; switchView('money'); } },
+    { group: 'Go to', icon: I.spark, t: 'Life', sub: '4', run: () => goView('life') },
+    { group: 'Go to', icon: I.spark, t: 'Freedom Board', sub: '5', run: () => goView('play') },
+    { group: 'Go to', icon: I.user, t: 'Settings', run: openSettings },
+    { group: 'Go to', icon: I.roadmap, t: 'Goals as a timeline', run: () => switchView('roadmap') },
     ...DOMAINS.map((d) => ({ group: 'Go to', icon: I.board, t: `${d.name} column`, run: () => { ui.filters.domain = 'all'; switchView('board'); ui.groupBy = 'domain'; render(); } })),
   ];
 }
@@ -4586,10 +4699,10 @@ function closeModal() { const was = ui.modal; const root = $('#modal'); root.hid
 
 function openHelp() {
   ui.modal = 'help';
-  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 5', 'Switch page'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
+  const rows = [['N', 'New goal'], ['Ctrl K', 'Command palette'], ['/', 'Search'], ['1 – 3', 'Do, Own, See'], ['R', 'Weekly review'], ['T', 'Toggle theme'], ['Ctrl S', 'Export backup'], ['Esc', 'Close panel or dialog'], ['Enter', 'Open focused card'], ['?', 'This list']];
   openModal(`<div class="modal-head"><h2>Keyboard shortcuts</h2><span class="topbar-grow"></span><button class="icon-btn" data-action="close-modal">${I.x}</button></div>
     <div class="modal-body"><div class="shortcut-grid">${rows.map(([k, t]) => `<div class="shortcut"><span>${t}</span><kbd>${k}</kbd></div>`).join('')}</div>
-    <p class="data-meta">Drag cards between columns in Plan to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Run the quick start again</button>, or <a class="link-btn" href="./?home">see the welcome page</a>.</p></div>`);
+    <p class="data-meta">Drag cards between columns in Goals to change domain or stage. On its timeline, drag an undated bar to change its horizon. <button class="link-btn" data-action="welcome">Run the quick start again</button>, or <a class="link-btn" href="./?home">see the welcome page</a>.</p></div>`);
 }
 /* ---------- Reminders: copies for your own calendar. Pure part first. ---------- */
 const WEEK_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'], WEEK_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -4761,9 +4874,6 @@ function splitPay(f, plan, each, share) {
   return { pay, living, mins, short: 0, extra: take(plan.debt), save: take(plan.save), free: rest };
 }
 /* Money now: what you see */
-// Ideas for quick cash sit behind Way out, one tap away.
-const GROW_TABS = [['own', 'Way out'], ['plan', 'Plan'], ['income', 'Income'], ['whatif', 'What if'], ['worth', 'Net worth']];
-const growTab = () => (['ideas', 'deal', 'starts'].includes(ui.moneyTab) ? 'own' : ui.moneyTab), inGrow = () => GROW_TABS.some(([k]) => k === growTab());
 const dayText = (iso, o = { weekday: 'long', month: 'long', day: 'numeric' }) => dateOf(iso).toLocaleDateString(undefined, o), shortDay = (iso) => dayText(iso, { month: 'short', day: 'numeric' });
 const byDay = (iso) => { const n = daysBetween(todayStr(), iso); return n <= 0 ? 'today' : n === 1 ? 'by tomorrow' : n < 7 ? `by ${dayText(iso, { weekday: 'long' })}` : `by ${shortDay(iso)}`; };
 // A debt is paid for a due date when it was logged for it, or when this month's plan payment was already made.
@@ -4858,8 +4968,8 @@ function nowSetupHTML(s) {
     <p class="lg-err" id="nw-err" role="alert"></p><p class="nw-note">This stays on your device. No account number and no bank login.</p></div>${pageMax('money')}</section>`;
 }
 function moneyNowHTML() {
-  const s = nowFacts(); if (s.state !== 'ok' || ui.nowEdit) return `<div class="nw">${ui.nowEdit ? '' : dealDoor()}${nowSetupHTML(s)}${payAskHTML()}</div>`;
-  return `<div class="nw">${nowTop(s)}${dealDoor()}<div id="nw-rest" class="nw">${nowRestHTML(s)}</div>${payAskHTML()}</div>`;
+  const s = nowFacts(); if (s.state !== 'ok' || ui.nowEdit) return `<div class="nw">${nowSetupHTML(s)}${payAskHTML()}</div>`;
+  return `<div class="nw">${nowTop(s)}<div id="nw-rest" class="nw">${nowRestHTML(s)}</div>${payAskHTML()}</div>`;
 }
 // Typing a balance updates everything around the field, never the field.
 function refreshNow() {
@@ -4959,7 +5069,7 @@ function backHTML() {
     <p class="back-ask" id="back-ask" tabindex="-1">${q.ask}</p>
     ${b.edit ? `<div class="back-edit"><label class="mfield"><span>${q.field}</span><input class="input" id="back-in" inputmode="decimal" autocomplete="off" placeholder="${plainNum(q.was)}" aria-describedby="back-err"></label><button class="btn btn-primary" data-action="back-save">Save</button><button class="btn btn-ghost" data-action="back-keep">Cancel</button></div><p class="lg-err" id="back-err" role="alert"></p>`
       : `<div class="bm-acts"><button class="btn btn-primary" data-action="back-yes">${yes}</button><button class="btn" data-action="${q.kind === 'num' ? 'back-change' : 'back-no'}">${no}</button></div>`}
-    <button class="link-btn back-skip" data-action="back-skip">Skip and open Today</button></div>${mascot('bm-max', '', b.at ? 0 : 1)}</article></section>`;
+    <button class="link-btn back-skip" data-action="back-skip">Skip and open my moves</button></div>${mascot('bm-max', '', b.at ? 0 : 1)}</article></section>`;
 }
 function backAnswer(how) {
   const b = ui.back, q = b?.qs[b.at]; if (!q) return;
@@ -5495,7 +5605,7 @@ function renderWelcome() {
         ${qsField('pay', 'Take-home pay a month', 'What lands in your account. No pay right now? Enter 0.')}
         ${qsField('spend', 'Spending a month', 'Rent, food, transport, phone, fun. Leave out debt payments.')}
         ${qsField('cash', 'Savings you can reach', 'Nothing saved? Leave it empty.')}</div>
-      ${has ? '<p class="data-meta">Your debts are already in Money, so they are counted.</p>' : `<div class="mgrid qs-grid qs-debt">
+      ${has ? '<p class="data-meta">Your debts are already in My numbers, so they are counted.</p>' : `<div class="mgrid qs-grid qs-debt">
         ${qsField('owe', 'Your most expensive debt', 'What you still owe on it. None? Leave it empty.')}
         <label class="mfield"><span>What kind</span><select class="select" data-qs="kind">${DEBT_TYPES.map((t) => `<option value="${t.id}" ${(w.v.kind || 'card') === t.id ? 'selected' : ''}>${t.name}</option>`).join('')}</select></label>
         ${qsField('rate', 'Its interest rate, %', 'Not sure? Leave it empty.')}</div>`}
@@ -5527,14 +5637,14 @@ const qsSteps = (title) => { const it = blankItem({ domain: 'career', title }); 
 // What the app says back. `go` puts it on the board.
 function qsAnswer() {
   const w = ui.welcome, notes = [];
-  if (w.path === 'work') return { clip: 3, title: w.title, text: 'Three small steps, in order. Today shows you one at a time.', steps: qsSteps(w.title), notes, go: () => qsGoal(w.title) };
+  if (w.path === 'work') return { clip: 3, title: w.title, text: 'Three small steps, in order. Do shows you one at a time.', steps: qsSteps(w.title), notes, go: () => qsGoal(w.title) };
   if (w.path === 'life') {
     const { pick, treat } = lifeNow(), m = pick || treat;
     if (!m) return { clip: 1, title: 'Keep doing what you are doing', text: lifeGoals().length ? 'You already have a Life goal going. It is on the Life page.' : 'This week looks good. Come back next week and see if it holds.', notes };
     return { clip: 1, top: esc(m.kind), title: m.title, big: m.big, text: m.text, steps: m.steps, notes, go: () => setUpMove(m.id) };
   }
   const f = facts();
-  if (w.v.guess) notes.push(`I used ${QS_CARD_RATE}% as a stand-in for your card’s rate. Put the real one in Money when you have it.`);
+  if (w.v.guess) notes.push(`I used ${QS_CARD_RATE}% as a stand-in for your card’s rate. Put the real one in My numbers when you have it.`);
   if (f.pay <= 0 && f.left <= 0) return { clip: 2, top: `You need about <b>${fmtMoney(f.essentials + f.mins)}</b> a month to cover the basics.`, title: 'First, money coming in', text: 'Everything else gets easier after that.', steps: qsSteps('Find a job'), notes: [...notes, CARE_LINE], go: () => qsGoal('Find a job') };
   const m = movesNow().find((x) => x.id !== 'know'), left = f.left > 0 ? `You have about <b>${fmtMoney(f.left)}</b> left each month${f.mins ? ' after spending and minimum payments' : ''}.` : '';
   if (f.left < 0) notes.push(CARE_LINE);
@@ -5621,7 +5731,7 @@ function renderReview() {
   let body = '';
   if (at === 'Wins') body = `<p class="lead">Start by noticing what moved since ${state.settings.lastReviewAt ? relTime(r.since) : 'last week'}.</p>
     <div class="wins-list">${r.wins.length ? r.wins.map(({ a, it }) => `<div class="win" style="--c:${domainOf(it).color}"><span class="dot"></span><span>${esc(activityText(a, it))}</span><time>${relTime(a.ts)}</time></div>`).join('') : '<div class="row-empty">No logged wins this week. That is information too.</div>'}</div>
-    <p class="field-label">How was life this week?</p>${lifeAskHTML()}
+    ${lifeFull(lifeEntry()) && !r.life ? `<p class="rev-life">${I.check}<span><b>Life this week: already answered.</b> <button class="link-btn" data-action="review-life">Change it</button></span></p>` : `<p class="field-label">How was life this week?</p>${lifeAskHTML()}`}
     <label class="field-label" for="r-went">What else went well?</label><textarea id="r-went" class="textarea" data-review="went" placeholder="Conversations, insights, small steps">${esc(r.went)}</textarea>`;
   else if (at === 'Income') body = reviewPayHTML(r);
   else if (at === 'Sweep') body = `<p class="lead">For everything committed or in motion: is the next action still the right one? Edit it, move it, or park it.</p>
@@ -5653,9 +5763,9 @@ function finishReview() {
   }, { immediate: true });
   closeModal(); switchView('focus');
   if (bak.folder === 'paused') resumeFolder(true); else if (!canPickFolder() && state.settings.backupOnReview) setTimeout(exportJSON, 600);
-  // Offered once, after the first review. After that it is in the More menu.
+  // Offered once, after the first review. After that it is in Settings.
   const offer = !remindSent('review') && !remindCfg().offered; if (offer) commit(() => { setRemind({ offered: true }); });
-  toast('Review saved. Your week is set.', { mascot: true, ...(offer ? { action: 'Remind me weekly', onAction: openRemind } : drawable() ? { action: 'Draw a move', onAction: gotoMoves } : {}) });
+  toast('Review saved. Your week is set.', { mascot: true, ...(offer ? { action: 'Remind me weekly', onAction: openRemind } : {}) });
 }
 
 /* ---------- Data in and out ---------- */
@@ -5686,8 +5796,9 @@ async function resetAll() {
 
 /* ---------- Navigation helpers ---------- */
 // Leaving Ideas for Money before the numbers exist should land on the setup page.
-function goView(v) { if (v === 'plan') v = ui.planView; if (v === 'money' && !moneyReady()) ui.moneyTab = 'now'; switchView(v); }
-function switchView(v) { if (!(isPlan(v) && isPlan(ui.view))) ui.barOpen = false; ui.view = v; ui.railMore = false; if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); wakeMax(true); }
+function goView(v) { if (v === 'plan') v = ui.planView; if (v === 'own') { ui.moneyTab = 'own'; v = 'money'; } switchView(v); }
+// A page opened from one of the three homes goes back to that home, at the same spot.
+function switchView(v) { const was = homeAt(ui.where), top = $('#view')?.scrollTop || 0; if (was) (ui.tops ||= {})[was] = top; ui.view = v; if (isHome()) ui.from = ''; else if (was) ui.from = was; if (!(isPlan(v) && isPlan(ui.view))) ui.barOpen = false;  if (isPlan(v)) ui.planView = v; ui.editingNorthStar = false; render(); wakeMax(true); }
 function openItem(id) { ui.selectedId = id; render(); }
 function toggleTheme() { commit(() => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; }); }
 
@@ -5973,24 +6084,20 @@ function deedHTML(it, i) {
     <div class="lv" role="img" aria-label="Stage ${n + 1} of 5">${PLACE.map((p, k) => `<i class="${k <= n ? 'on' : ''} ${k === n ? 'at' : ''}" title="${p}"></i>`).join('')}</div><p><b>${PLACE[n]}.</b> ${next ? `${next} to reach a ${PLACE[n + 1].toLowerCase()}.` : 'As grand as it gets, with steady monthly income.'}</p><button class="btn btn-sm" data-action="open" data-id="${it.id}">Open</button>${moneyReady() ? ` <button class="btn btn-sm" data-action="log-open" data-stream="${it.id}">Log income</button>` : ''}</div></article>`;
 }
 function renderPlay() {
-  const f = facts(), x = freedomNow(), ready = moneyReady(), w = worth(), list = holdings(), at = byId(MONEY_STEPS, f.current), now = pieceNow();
+  const f = facts(), x = freedomNow(), ready = moneyReady(), w = worth(), at = byId(MONEY_STEPS, f.current), now = pieceNow();
   const cell = (l, v) => `<div><small>${l}</small><b>${v}</b></div>`;
   return `<div class="play"><section class="pb-panel">${pageMax('play', true)}<div class="pb-scroll">${boardSVG(f)}</div>
     <div class="pb-bar">${ready ? cell('Freedom Date', x.free === 0 ? 'Now' : x.free === Infinity ? 'Not proven yet' : dayLabel(x.free)) + cell('You are working on', at ? at.name : 'Every step is done') + (w.rows.length ? cell('Net worth', count(w.net, 'net')) : '') : `<div><small>The road starts with five rough numbers</small><b>Where are you starting from?</b></div><button class="btn btn-primary" data-action="goto-money">Add your numbers</button>`}<span class="grow"></span>
       <div class="pieces" role="group" aria-label="Choose your piece">${Object.keys(PIECES).map((k) => `<button data-action="piece" data-piece="${k}" aria-pressed="${k === now}" aria-label="${k}" title="${cap(k)}"><svg viewBox="-20 -49 40 57">${PIECES[k]}</svg></button>`).join('')}</div>
       ${w.rows.length && w.missing.length && !money().market.on ? '<button class="btn" data-action="goto-worth">Set prices</button>' : ''}${money().market.on && wantsPrice().length ? `<button class="btn ${ui.pricing ? 'busy' : ''}" data-action="prices-refresh" ${ui.pricing ? 'disabled' : ''}>${I.review}Refresh prices</button>` : ''}</div></section>
     <p class="inline-note pb-note">Bigger stacks mean more value. Select anything on the board to open it.${w.rows.some((r) => ['XAU', 'XAG'].includes(assetType(r.a).metal) || r.a.type === 'crypto') ? ' Coin designs are Outworth\'s own. Prices <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a> and gold-api.com.' : ''}</p>
-    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, build the empire, fly out. Six missions, one city.</span><i>Enter the city</i></span></a>
-    <div class="section-head"><h3>This week's move</h3></div><div id="moves" tabindex="-1">${movesHTML()}</div>
-    <div class="section-head"><h3>Monthly statement</h3></div><div id="statement" tabindex="-1">${statementHTML()}</div>
-    <div class="section-head"><h3>Your holdings</h3><span class="hint">each income stream, built up by proof</span><span class="grow"></span><button class="btn btn-sm" data-action="add-stream">${I.plus}Add a stream</button></div>
-    ${list.length ? `<div class="deeds">${list.map(deedHTML).join('')}</div>` : '<p class="inline-note">No streams yet. Add one and it starts as a humble cabin on the hill.</p>'}</div>`;
+    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, build the empire, fly out. Six missions, one city.</span><i>Enter the city</i></span></a></div>`;
 }
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 // The game city lights up from real progress: 0 clearing debt, 1 costly debt gone, 2 owned income covers your life. Only that one digit is shared with it.
 const cityStage = () => (!moneyReady() ? 0 : freedomNow().free === 0 ? 2 : facts().costlyDebt > 0 ? 0 : 1);
 const cityReady = () => { try { localStorage.setItem('outworth.city', cityStage()); } catch (e) { /* private window */ } };
-document.addEventListener('click', (e) => { if (e.target.closest?.('.wo-door')) cityReady(); });
+document.addEventListener('click', (e) => { if (e.target.closest?.('.wo-door,.wo-link')) cityReady(); });
 let roadAt = null, playRun = 0;
 // Measured once: how far along the road each stop is.
 function roadStops(road) {
@@ -6017,78 +6124,15 @@ function playReady() {
 /* ---------- Weekly move: one small card a week, dealt from the board itself ---------- */
 const MOVE_KINDS = { money: ['Money', '#e9b665'], stream: ['Income stream', '#5cb894'], career: ['Career', '#8d9ffb'], skill: ['Skill', '#5ecbc4'], board: ['Your board', '#ee8fa9'] };
 function weekOf(d = new Date()) { return dayISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7))); }
-const nextWeekLabel = () => { const [y, m, d] = weekOf().split('-').map(Number); return new Date(y, m - 1, d + 7).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }); };
-const drawable = (c = state.moves.card) => !c || (c.week < weekOf() && c.status !== 'taken');
-// Every move that makes sense today. now = it serves the step you are standing on.
-function moveDeck() {
-  const f = facts(), at = moneyReady() ? f.current : 'know', deck = [], add = (key, kind, title, why, o = {}) => deck.push({ key, kind, title, why, item: '', go: '', now: false, ...o });
-  const pay = (id) => at === id, short = (id) => fmtMoney(f.steps[id]?.short), nm = (it) => `“${cut(it.title, 44)}”`;
-  if (at === 'know') add('know', 'money', 'Write down five rough numbers', 'Pay, essentials, extras, savings and debts. Guesses are fine, and the whole road starts from them.', { go: 'numbers', now: true });
-  else {
-    add('cancel', 'money', 'Cancel one thing you no longer use', 'Look through last month\'s statement. Whatever you stop paying is yours again every month.', { now: pay('left') || pay('starter') || pay('debt') });
-    add('top-costs', 'money', 'List your five biggest costs last month', 'Seeing them side by side usually shows one that could be smaller.', { go: 'numbers', now: pay('left') });
-    add('ask-bill', 'money', 'Ask one company for a lower bill', 'Phone, internet or insurance. One call, and the worst answer is no.', { now: pay('left') || pay('starter') });
-    if (pay('starter') || pay('buffer')) add(`auto-${at}`, 'money', 'Set up an automatic transfer to savings', `${planSplit().save ? `Your plan puts ${fmtMoney(planSplit().save)} a month there.` : 'Pick an amount you will not miss.'} You have ${short(at)} to go for ${at === 'starter' ? 'one month of safety' : 'your full safety buffer'}.`, { now: true });
-    const owed = money().debts.filter((d) => Number(d.balance) > 0), card = owed.filter((d) => d.type === 'card' && Number(d.rate) > 0).sort((a, b) => b.rate - a.rate)[0];
-    if (card) add(`rate-${card.id}`, 'money', `Ask for a lower rate on ${cut(card.name.trim() || 'your credit card', 40)}`, `It charges ${Number(card.rate)}% now. One call, and the worst answer is no.`, { go: 'numbers', now: pay('debt') });
-    if (owed.length) add('autopay', 'money', 'Check that every debt pays its minimum by itself', 'Automatic payments mean no late fees and one less thing to remember.', { now: pay('debt') });
-    if (Number(money().pay) > 0 || f.cash > 0) add('refresh', 'money', 'Bring your numbers up to date', 'Two minutes. Your Freedom Date is only as good as what it is built on.', { go: 'numbers' });
-  }
-  const earning = pay('stream') || pay('cover') || pay('dream'), streams = streamItems().filter((it) => isActive(it) && it.title.trim());
-  streams.forEach((it) => { const n = proofLevel(it), M = [
-    [`Ask two people about ${nm(it)}`, 'Pick people who might pay. Ask what they do about it today, and mostly listen.'],
-    [`Offer ${nm(it)} to one person, with a price`, 'A real price gets a real answer. One yes is your first payment.'],
-    [`Ask your first customer what would bring them back`, `For ${nm(it)}. A second payment from the same person is the next proof.`],
-    [`Ask one happy customer for a referral`, `For ${nm(it)}. One message is enough.`],
-    [`Hand off or shorten one repeated task`, `In ${nm(it)}. Steady income that needs less of you is what covers your essentials.`]][n];
-    add(`s${n}-${it.id}`, 'stream', M[0], M[1], { item: it.id, now: earning }); });
-  if (!streams.length) { add('asked-for', 'stream', 'Write down three things people ask you for help with', 'What people already come to you for is often the easiest first stream.', { go: 'ideas', now: earning }); add('one-way', 'stream', 'Read one way to own and note who would pay', 'You only need one name to begin.', { go: 'own', now: earning }); }
-  const mine = activeItems().filter((it) => !it.sample && !it.moneyStep && it.title.trim()), career = sortItems(mine.filter((it) => it.domain === 'career'))[0], skill = sortItems(mine.filter((it) => it.domain === 'skill'))[0];
-  add('results', 'career', 'Write down three results from this year, with numbers', 'They are what a raise, a review or a new role is decided on.', { item: career?.id || '' });
-  add('one-person', 'career', 'Message one person who has the job you want', career ? `Ask how they got there. It is the shortest route to what ${nm(career)} really takes.` : 'Ask how they got there. People like that question.', { item: career?.id || '' });
-  if (skill) add(`hours-${skill.id}`, 'skill', 'Block two hours this week and keep them', `For ${nm(skill)}. Put it in your calendar like a meeting.`, { item: skill.id });
-  else add('two-hours', 'skill', 'Block two hours for something you want to be better at', 'Put it in your calendar like a meeting.');
-  const quiet = mine.filter((it) => !it.nextAction && it.stage !== 'spark')[0]; if (quiet) add(`next-${quiet.id}`, 'board', 'Decide the very next step', `For ${nm(quiet)}. Make it small enough to do in one sitting.`, { item: quiet.id });
-  return deck;
-}
-// Your current step first, then a change of subject, then nothing you saw lately. The same week always deals the same card.
-function dealMove() {
-  const { seen, card } = state.moves, last = card?.kind, wk = weekOf(), h = (t) => [...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) / 9973;
-  const score = (m) => { const i = seen.indexOf(m.key); return (m.now ? 1.2 : 0) + (m.kind !== last ? 1 : 0) + h(wk + m.key) - (i < 0 ? 0 : 20 - i); };
-  return moveDeck().sort((a, b) => score(b) - score(a))[0];
-}
-const cardBack = () => `<svg viewBox="0 0 260 330" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="260" height="330" fill="#141a33"/><g class="mv-rose" fill="none" stroke="#e0ad5e" stroke-width=".8" opacity=".75">${Array.from({ length: 24 }, (_, i) => `<ellipse cx="130" cy="145" rx="92" ry="34" transform="rotate(${i * 7.5} 130 145)"/>`).join('')}</g><circle cx="130" cy="145" r="33" fill="#141a33" stroke="#e0ad5e" stroke-width="1.500"/><path transform="translate(130 145) scale(1.5)" d="M0 -16L3.500 -3.500L16 0L3.500 3.500L0 16L-3.500 3.500L-16 0L-3.500 -3.500z" fill="#e9b665"/><rect x="9" y="9" width="242" height="312" rx="6" fill="none" stroke="#e0ad5e"/><text x="130" y="288" text-anchor="middle" style="font:400 20px var(--serif);fill:#fbf1de">Draw a move</text></svg>`;
-function movesHTML() {
-  const { card: c, log } = state.moves, open = drawable(c), wk = weekOf(), late = !open && c.week < wk, [kind, color] = open ? ['', ''] : MOVE_KINDS[c.kind] || MOVE_KINDS.board, anim = ui.moveAnim || ''; ui.moveAnim = '';
-  const front = open ? '' : `<div class="mv-face mv-front" style="--k:${color}"><div class="mv-under"><svg class="mv-art" viewBox="-100 -100 200 200" aria-hidden="true"><g fill="none" stroke="currentColor">${Array.from({ length: 18 }, (_, i) => `<ellipse rx="92" ry="34" transform="rotate(${i * 10})"/>`).join('')}</g><path transform="scale(1.7)" d="M0 -16L3.500 -3.500L16 0L3.500 3.500L0 16L-3.500 3.500L-16 0L-3.500 -3.500z" fill="currentColor"/></svg></div><div class="mv-in"><span class="mv-kind">${kind}</span><h4>${esc(c.title)}</h4><p>${esc(c.why)}</p>${c.status === 'done' ? `<span class="mv-stamp">${I.check}Done</span>` : ''}</div></div>`;
-  const link = !open && c.item && item(c.item) ? 'Open the item' : !open && c.go ? { numbers: 'Open your numbers', ideas: 'Open income ideas', own: 'Open ways to own' }[c.go] : '', go = link ? `<button class="btn" data-action="move-open">${link}</button>` : '';
-  const [head, text, acts] = open ? ['One small move a week', 'Drawn from your own road, streams and goals. You can swap it once if it does not suit you.', '<button class="btn btn-primary" data-action="move-draw">Draw this week\'s move</button>']
-    : c.status === 'done' ? ['Done for this week', `Your next card is ready on ${nextWeekLabel()}.`, '']
-    : c.status === 'taken' ? [late ? 'Still open from an earlier week' : 'You took this on', late ? 'Finish it, or let it go and draw a new one.' : 'It stays on your Today page until it is done.', `<button class="btn btn-primary" data-action="move-done">${I.check}Done</button>${go}${late ? '<button class="btn btn-ghost" data-action="move-draw">Draw a new one</button>' : ''}`]
-    : [c.swapped ? 'Your second card' : 'Does this one suit you?', c.swapped ? 'This is your swap for the week.' : 'Take it on, or swap it once.', `<button class="btn btn-primary" data-action="move-take">Take it on</button>${c.swapped ? '' : '<button class="btn" data-action="move-swap">Swap once</button>'}`];
-  return `<div class="mv"><div class="mv-card ${open ? '' : 'drawn'} ${anim}">${`<div class="mv-turn"><${open ? 'button data-action="move-draw" aria-label="Draw this week\'s move"' : 'div aria-hidden="true"'} class="mv-face mv-back">${cardBack()}</${open ? 'button' : 'div'}>${front}</div>`}</div>
-    <div class="mv-side"><div aria-live="polite"><h4>${head}</h4><p>${text}</p></div>${acts ? `<div class="mv-acts">${acts}</div>` : ''}
-    ${log.length ? `<div class="mv-log"><span>${plural(log.length, 'move')} done</span><ul>${log.slice(0, 4).map((x) => `<li style="--k:${(MOVE_KINDS[x.kind] || MOVE_KINDS.board)[1]}"><i></i><span>${esc(x.title)}</span><time>${fmtDate(x.at)}</time></li>`).join('')}</ul></div>` : ''}</div></div>`;
-}
-// On Focus, only while a move is taken on and not finished.
-// Only the card is redrawn, so the board above keeps moving.
-function changeMove(fn, anim = '') {
-  fn(); save(); ui.moveAnim = anim; const box = $('#moves');
-  if (!box) { ui.moveAnim = ''; return renderView(); }
-  box.innerHTML = movesHTML(); $('#statement').innerHTML = statementHTML(); (box.querySelector('.mv-acts .btn') || box).focus({ preventScroll: true });
-}
-function drawMove(swap = false) {
-  const mv = state.moves, c = mv.card, wk = weekOf(); if (swap ? !c || c.swapped || c.status || drawable(c) : !drawable(c) && !(c.status === 'taken' && c.week < wk)) return;
-  const { now, ...m } = dealMove();
-  changeMove(() => { mv.card = { week: wk, ...m, swapped: swap, status: '' }; mv.seen = [m.key, ...mv.seen.filter((k) => k !== m.key)].slice(0, 14); }, swap ? 'swap' : 'flip');
-}
+// Weekly cards are no longer drawn. One that was already taken stays on Do until it is done, and the finished ones stay in the statement.
+function changeMove(fn) { fn(); save(); renderView(); }
 function finishMove() {
   const mv = state.moves, c = mv.card; if (c?.status !== 'taken') return;
   const it = c.item && item(c.item), entry = { at: todayStr(), title: c.title, kind: c.kind }; let act = null;
-  changeMove(() => { c.status = 'done'; mv.log.unshift(entry); if (it) { log('next-done', it, c.title); act = state.activity[0]; touch(it); } }, 'stamped');
+  changeMove(() => { c.status = 'done'; mv.log.unshift(entry); if (it) { log('next-done', it, c.title); act = state.activity[0]; touch(it); } });
   toast('Move done.', { mascot: true, action: 'Undo', onAction: () => { if (state.moves !== mv || mv.card !== c) return; changeMove(() => { c.status = 'taken'; mv.log = mv.log.filter((x) => x !== entry); state.activity = state.activity.filter((a) => a !== act); }); } });
 }
-function gotoMoves() { switchView('play'); $('#moves')?.scrollIntoView({ block: 'center' }); }
+function gotoStatement() { ui.moneyTab = 'worth'; switchView('money'); $('#statement')?.scrollIntoView({ block: 'center' }); }
 
 /* ---------- Monthly statement ---------- */
 const monthStep = (month, n) => { const [y, m] = month.split('-').map(Number); return dayISO(new Date(y, m - 1 + n, 1)).slice(0, 7); };
@@ -6107,7 +6151,7 @@ function statementHTML() {
   const free = !r ? '' : { closer: 'Your Freedom Date moved closer.', new: 'What you have proven now adds up to a date.', later: `Your Freedom Date is ${span(-r.moved)} later than it was.`, lost: 'Your Freedom Date needs new proof before it shows again.', steady: 'Your Freedom Date held steady.' }[r.free] || '';
   const year = month === now && r && r.cash !== null ? projectNow(12).rows[12].cash : 0, could = r && year > r.cash + 1 ? `. At today's pace, ${fmtMoney(year)} in a year` : '';
   const line = (label, value, sub, cls = '') => `<div class="st-row"><span>${label}<small>${sub}</small></span><b class="${cls}">${value}</b></div>`;
-  const rows = r ? line('Money kept', r.kept === null ? (r.cash === null ? 'Not set' : fmtMoney(r.cash)) : change(r.kept), r.cash === null ? 'Add your savings under Money' : r.kept === null ? `Savings, your starting point${could}` : `Savings are now ${fmtMoney(r.cash)}${could}`, tone(r.kept))
+  const rows = r ? line('Money kept', r.kept === null ? (r.cash === null ? 'Not set' : fmtMoney(r.cash)) : change(r.kept), r.cash === null ? 'Add your savings under My numbers' : r.kept === null ? `Savings, your starting point${could}` : `Savings are now ${fmtMoney(r.cash)}${could}`, tone(r.kept))
     + (r.paid === null ? line('Debt', r.debt ? fmtMoney(r.debt) : 'None', r.debt ? 'Your starting point' : 'Nothing owed') : line(r.paid <= -1 ? 'Debt went up' : 'Debt paid down', Math.abs(r.paid) < 1 ? (r.debt ? 'No change' : 'None owed') : fmtMoney(Math.abs(r.paid)), r.debt ? `${fmtMoney(r.debt)} left` : 'Nothing left to pay', tone(r.paid)))
     + line('Streams earn', r.earned === null ? 'Not recorded' : `${fmtMoney(r.earned)} a month`, r.earned === null ? 'Kept separately from this version on' : r.grew === null ? 'Side income and ventures' : Math.abs(r.grew) < 1 ? 'Same as before' : `${r.grew > 0 ? 'Up' : 'Down'} ${fmtMoney(Math.abs(r.grew))} a month`, r.grew >= 1 ? 'up' : '') : '';
   const got = streamItems().map((it) => statsOf(it).month(month)).reduce((n, x) => ({ in: n.in + x.in, cost: n.cost + x.cost, tax: n.tax + x.tax, keep: n.keep + x.keep, hours: n.hours + x.hours }), { in: 0, cost: 0, tax: 0, keep: 0, hours: 0 });
@@ -6116,7 +6160,7 @@ function statementHTML() {
   const cover = !r ? (moneyReady() ? `No money check-in was recorded in ${name}.` : 'Add your numbers and this fills in by itself.') : r.first ? `Your starting point, ${fmtDate(r.from)}. Changes show from your next check-in.` : `Between your check-ins on ${fmtDate(r.from)} and ${fmtDate(r.to)}.`;
   return `<div class="st"><div class="st-top"><div class="st-nav">${nav(-1, 'Earlier month', 'M15 5l-7 7 7 7')}<span aria-live="polite">${monthName(month)}</span>${nav(1, 'Later month', 'M9 5l7 7-7 7')}</div>
     <h4>${head}</h4>${free ? `<p>${free}</p>` : ''}<p class="st-cover">${cover}</p>${!moneyReady() ? '<button class="btn btn-sm" data-action="goto-money">Add your numbers</button>' : month === now ? '<button class="btn btn-sm" data-action="money-update">Update my numbers</button>' : ''}</div>
-    <div class="st-body">${rows}${paidYou}${line('Moves done', done.length || 'None', done.length ? '' : month === now ? 'Your weekly cards land here' : 'No weekly cards finished', done.length ? 'up' : '')}${done.length ? `<ul class="st-moves">${done.slice(0, 5).map((x) => `<li style="--k:${(MOVE_KINDS[x.kind] || MOVE_KINDS.board)[1]}"><i></i>${esc(x.title)}</li>`).join('')}${done.length > 5 ? `<li>and ${done.length - 5} more</li>` : ''}</ul>` : ''}</div></div>`;
+    <div class="st-body">${rows}${paidYou}${done.length ? line('Moves done', done.length, '', 'up') : ''}${done.length ? `<ul class="st-moves">${done.slice(0, 5).map((x) => `<li style="--k:${(MOVE_KINDS[x.kind] || MOVE_KINDS.board)[1]}"><i></i>${esc(x.title)}</li>`).join('')}${done.length > 5 ? `<li>and ${done.length - 5} more</li>` : ''}</ul>` : ''}</div></div>`;
 }
 
 /* ---------- Moments: a debt payment, a debt reaching zero, a stream's first income and a vesting day. Each plays once, over whatever is open. ---------- */
@@ -6245,18 +6289,17 @@ document.addEventListener('click', (e) => {
   const actEl = t.closest('[data-action]');
   const action = actEl?.dataset.action;
   const sel = item(ui.selectedId);
-  if (ui.railMore && action !== 'rail-more') closeMore();
 
   if (action) {
     switch (action) {
       case 'view': return goView(actEl.dataset.view);
-      case 'new': return createItem(actEl.dataset.domain ? { domain: actEl.dataset.domain } : {});
+      case 'new': return isPlan(ui.view) && !actEl.dataset.domain ? openKinds() : createItem(actEl.dataset.domain ? { domain: actEl.dataset.domain } : {});
       case 'bar-tools': return barTools(actEl.getAttribute('aria-expanded') !== 'true');
       case 'group': ui.groupBy = actEl.dataset.group; return render();
       case 'review': return openReview();
-      case 'theme': return toggleTheme();
+      case 'theme': toggleTheme(); if (ui.modal === 'settings') { openSettings(); $('.set-row[data-action="theme"]')?.focus(); } return;
       case 'data': return openData();
-      case 'account': closeMore(); return openAccount();
+      case 'account': return openAccount();
       case 'help': return openHelp();
       case 'remind': return openRemind();
       case 'remind-via': setRemind({ via: actEl.dataset.via === 'google' ? 'google' : 'file' }); save(); return renderRemind();
@@ -6288,7 +6331,6 @@ document.addEventListener('click', (e) => {
       case 'goto-deal': return openDeal(actEl.dataset.kind, actEl.dataset.wait);
       case 'goto-starts': return openStarts();
       case 'goto-finds': return openFinds(actEl.dataset.value);
-      case 'finds-back': return ui.findsFrom === 'own' ? openOwn() : (ui.moneyTab = 'now', switchView('money'), $('#view').scrollTop = 0);
       case 'finds-retry': deals.err = net.err = ''; return render();
       case 'finds-clear': deals.f = { price: '250000' }; deals.open = ''; deals.n = 8; return findDraw('.fd-picks select');
       case 'finds-any': deals.f.price = ''; netMore(); return findDraw('[data-pick="price"]');
@@ -6340,19 +6382,15 @@ document.addEventListener('click', (e) => {
       }
       case 'goto-money': ui.moneyTab = 'plan'; return switchView('money');
       case 'money-update': ui.moneyTab = 'numbers'; return switchView('money');
-      case 'money-tab': if (actEl.dataset.tab === 'finds') return openFinds(); if (inGrow()) ui.growTab = growTab(); ui.nowEdit = false; ui.nowDraft = null; ui.moneyTab = actEl.dataset.tab === 'grow' ? ui.growTab || 'own' : actEl.dataset.tab; render(); $('#view').scrollTop = 0; return;
+      case 'money-tab': ui.nowEdit = false; ui.nowDraft = null; ui.moneyTab = actEl.dataset.tab; switchView('money'); $('#view').scrollTop = 0; return;
       case 'money-start': { const m = money(); const miss = m.pay === '' ? 'pay' : !Number(m.essentials) ? 'essentials' : ''; if (miss) { toast(miss === 'pay' ? 'Add your take-home pay. Zero is fine.' : 'Add what your essentials cost a month.'); $(`#view [data-money="${miss}"]`)?.focus(); return; } ui.moneyTab = 'now'; commit(() => { m.started = true; snapshotMoney(); }, { immediate: true }); $('#view').scrollTop = 0; return; }
       case 'money-method': return commit(() => { money().method = actEl.dataset.method; });
       case 'use-target': return commit(() => { money().extraDebt = Number(actEl.dataset.extra) || 0; });
       case 'use-left': return commit(() => { money().extraDebt = planSplit().debt; });
       case 'goto-worth': ui.moneyTab = 'worth'; return switchView('money');
-      case 'move-draw': return drawMove();
-      case 'move-swap': return drawMove(true);
-      case 'move-take': return changeMove(() => { state.moves.card.status = 'taken'; });
       case 'move-done': return finishMove();
-      case 'goto-moves': return gotoMoves();
       case 'log-open': return openLog(actEl.dataset.stream);
-      case 'log-first': { const it = blankItem({ domain: 'income', stage: 'exploring', horizon: 'now' }); commit(() => { state.items.push(it); log('created', it); ui.moneyTab = 'numbers'; }); $(`[data-money="stream.${it.id}.title"]`)?.focus(); return; }
+      case 'log-first': { const it = blankItem({ domain: 'income', stage: 'exploring', horizon: 'now' }); ui.moneyTab = 'numbers'; ui.numOpen = 'pay'; ui.view = 'money'; drafts.add(it.id); commit(() => { state.items.push(it); log('created', it); }); $(`[data-money="stream.${it.id}.title"]`)?.focus(); return; }
       case 'log-stream': ui.logStream = actEl.dataset.stream; ui.logMonth = ''; ui.logDraft = null; return render();
       case 'log-kind': ui.logDraft.kind = actEl.dataset.kind; $$('[data-action="log-kind"]').forEach((b) => { b.classList.toggle('active', b === actEl); b.setAttribute('aria-pressed', b === actEl); }); return;
       case 'log-month': ui.logMonth = actEl.dataset.month; return render();
@@ -6371,7 +6409,7 @@ document.addEventListener('click', (e) => {
       case 'chart-years': { money().chartYears = Number(actEl.dataset.years); save(); $$('[data-action="chart-years"]').forEach((b) => { const on = b === actEl; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); }); return refreshWorthChart(); }
       case 'stmt-go': { ui.stmt = actEl.dataset.month; const box = $('#statement'), dir = actEl.dataset.dir; box.innerHTML = statementHTML(); const b = box.querySelector(`[data-dir="${dir}"]`); (b.disabled ? box : b).focus({ preventScroll: true }); return; }
       case 'move-open': { const c = state.moves.card; if (c?.item && item(c.item)) return openItem(c.item); ui.moneyTab = ['ideas', 'own'].includes(c?.go) ? c.go : 'numbers'; return switchView('money'); }
-      case 'show-cash': { ui.moneyTab = 'numbers'; switchView('money'); const n = $('[data-money="cash"]'); if (n) { n.scrollIntoView({ block: 'center' }); n.focus(); } return; }
+      case 'show-cash': { ui.moneyTab = 'numbers'; ui.numOpen = 'goal'; switchView('money'); const n = $('[data-money="cash"]'); if (n) { n.scrollIntoView({ block: 'center' }); n.focus(); } return; }
       case 'show-asset': { const id = actEl.dataset.asset; ui.moneyTab = 'worth'; switchView('money'); const row = $(`[data-asset-note="${id}"]`)?.closest('.drow'); if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('arrive'); } return; }
       case 'piece': commit(() => { money().piece = actEl.dataset.piece; }); $(`[data-piece="${actEl.dataset.piece}"]`)?.focus(); return;
       case 'add-asset': { const a = cleanAsset({ type: actEl.dataset.type }); commit(() => { money().assets.push(a); snapshotMoney(); }); const el = $(`[data-money="asset.${a.id}.name"]`); if (el) { el.closest('.drow').classList.add('arrive'); el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); } return; }
@@ -6388,16 +6426,26 @@ document.addEventListener('click', (e) => {
       case 'now-days': ui.nowDays = true; render(); $('#nw-days select')?.focus(); return;
       case 'now-paid': return payNow(actEl.dataset.kind, actEl.dataset.id, actEl.dataset.at);
       case 'now-still': return commit(() => { const d = byId(money().debts, actEl.dataset.id); if (d) d.still = actEl.dataset.at; });
-      case 'add-bill': { const b = { id: uid(), name: '', amount: '', day: '', paidFor: '' }; ui.moneyTab = 'numbers'; commit(() => { money().bills.push(b); }); const n = $(`[data-money="bill.${b.id}.name"]`); n?.scrollIntoView({ block: 'center' }); n?.focus(); return; }
+      case 'add-bill': { const b = { id: uid(), name: '', amount: '', day: '', paidFor: '' }; ui.moneyTab = 'numbers'; ui.numOpen = 'bills'; commit(() => { money().bills.push(b); }); const n = $(`[data-money="bill.${b.id}.name"]`); n?.scrollIntoView({ block: 'center' }); n?.focus(); return; }
       case 'remove-bill': { const list = money().bills, i = list.findIndex((b) => b.id === actEl.dataset.bill), b = list[i]; if (!b) return; commit(() => { list.splice(i, 1); }); toast(`Removed ${b.name ? `"${cut(b.name, 30)}"` : 'the bill'}`, { action: 'Undo', onAction: () => commit(() => { money().bills.splice(i, 0, b); }) }); return; }
-      case 'add-debt': { const d = { id: uid(), name: '', type: 'card', balance: '', rate: '', min: '', term: '' }; commit(() => { money().debts.push(d); }); $(`[data-money="debt.${d.id}.name"]`)?.focus(); return; }
+      case 'add-debt': { ui.numOpen = 'debts'; const d = { id: uid(), name: '', type: 'card', balance: '', rate: '', min: '', term: '' }; commit(() => { money().debts.push(d); }); $(`[data-money="debt.${d.id}.name"]`)?.focus(); return; }
       case 'remove-debt': { const list = money().debts, i = list.findIndex((d) => d.id === actEl.dataset.debt), d = list[i]; if (!d) return; commit(() => { list.splice(i, 1); snapshotMoney(); }); toast(`Removed ${d.name ? `"${d.name}"` : 'the debt'}`, { action: 'Undo', onAction: () => commit(() => { money().debts.splice(i, 0, d); snapshotMoney(); }) }); return; }
-      case 'add-stream': { const it = blankItem({ domain: 'income', stage: 'exploring', horizon: 'now' }); commit(() => { state.items.push(it); log('created', it); }); $(`[data-money="stream.${it.id}.title"]`)?.focus(); return; }
+      case 'add-stream': { const it = blankItem({ domain: 'income', stage: 'exploring', horizon: 'now' }); if (ui.view !== 'money' || ui.moneyTab !== 'numbers') { ui.moneyTab = 'numbers'; ui.numOpen = 'pay'; switchView('money'); } ui.numOpen = 'pay'; drafts.add(it.id); commit(() => { state.items.push(it); log('created', it); }); $(`[data-money="stream.${it.id}.title"]`)?.focus(); return; }
       case 'add-idea': { const idea = byId(allIdeas(), actEl.dataset.idea); if (idea && !ideaItem(idea.id)) addFromPlan(idea, { ideaId: idea.id, earnsGoal: '' }); return; }
       case 'add-step': { const st = byId(MONEY_STEPS, actEl.dataset.step); if (st && !stepItem(st.id)) addFromPlan(st, { moneyStep: st.id, stage: 'building' }); return; }
       case 'goto-roadmap': return switchView('roadmap');
-      case 'rail-more': ui.railMore = !ui.railMore; renderRail(); return $(ui.railMore ? '#rail-more button' : '[data-action="rail-more"]')?.focus();
-      case 'toggle-rail': ui.railCollapsed = !ui.railCollapsed; return commit(() => { state.settings.railCollapsed = ui.railCollapsed; });
+      case 'settings': return openSettings();
+      case 'back': return goBack();
+      case 'new-kind': closeModal(); return createItem({ domain: actEl.dataset.domain });
+      case 'goto-ways': return openWays(false);
+      case 'ways-show': ui.waysLittle = !!actEl.dataset.value; ui.startOpen = undefined; render(); return $(`[data-action="ways-show"][data-value="${actEl.dataset.value}"]`)?.focus({ preventScroll: true });
+      case 'goto-hold': ui.moneyTab = 'hold'; return switchView('money');
+      case 'goto-statement': return gotoStatement();
+      case 'num-open': return openNum(actEl.closest('[data-num]').dataset.num);
+      case 'deal-run': return runDeal(actEl.dataset.id);
+      case 'deal-own': ui.dealRun = null; render(); return $('#view').focus({ preventScroll: true });
+      case 'deal-listing': return dealListing();
+      case 'toggle-rail': ui.railCollapsed = !ui.railCollapsed; commit(() => { state.settings.railCollapsed = ui.railCollapsed; }); if (ui.modal === 'settings') { openSettings(); $('.set-row[data-action="toggle-rail"]')?.focus(); } return;
       case 'close-inspector': ui.selectedId = null; return render();
       case 'close-modal': return closeModal();
       case 'clear-samples': closeModal(); return clearSamples();
@@ -6417,12 +6465,13 @@ document.addEventListener('click', (e) => {
       case 'reset': return resetAll();
       case 'acct-later': commit(() => { const inDays = (n) => dayISO(new Date(Date.now() + n * DAY)), s = state.settings; s.accountSnooze = inDays(30); if (!isISO(s.backupSnooze) || daysUntil(s.backupSnooze) < 3) s.backupSnooze = inDays(3); }, { immediate: true }); return;
       case 'acct-send': case 'acct-check': case 'acct-back': case 'acct-pick': case 'acct-use': case 'acct-sync': case 'acct-out': case 'acct-wipe': case 'acct-all': case 'acct-delete': return void acctDo(actEl.dataset.action, actEl);
-      case 'edit-northstar': ui.editingNorthStar = true; renderView(); const ta = $('#northstar-input'); if (ta) { autosize(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } return;
+      case 'edit-northstar': if (ui.view !== 'board') switchView('board'); ui.editingNorthStar = true; renderView(); const ta = $('#northstar-input'); if (ta) { autosize(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } return;
       case 'goto-domain': ui.filters = { stage: 'all', horizon: 'all', domain: 'all' }; ui.groupBy = 'domain'; switchView('board'); return;
       case 'toast-action': { const fn = $('#toast')._onAction; $('#toast').innerHTML = ''; if (fn) fn(); return; }
       case 'open': return openItem(actEl.dataset.id);
       case 'pick-cover': e.stopPropagation(); ui.coverTarget = actEl.dataset.cover; $('#cover-file').click(); return;
       case 'remove-cover': e.stopPropagation(); dropCover(actEl.dataset.cover); return;
+      case 'review-life': ui.review.life = true; return renderReview();
       case 'life-set': return setLife(actEl.dataset.q, Number(actEl.dataset.value));
       case 'life-more': ui.lifeMore = true; renderView(); return $$('#view .life-ask [data-value="0"]')[3]?.focus();
       case 'life-other': ui.lifeTurn = (ui.lifeTurn || 0) + 1; renderView(); return $('#view [data-action="life-other"]')?.focus({ preventScroll: true });
@@ -6531,7 +6580,7 @@ document.addEventListener('input', (e) => {
     if (head === 'asset') return updateWorth();
     if (head === 'taxRate') return refreshLog();
     if (head === 'saveEach' || head === 'saveRate') return refreshWorthChart();
-    const live = $('#money-live'); if (live) live.innerHTML = moneyLiveHTML();
+    const live = $('#money-live'); if (live) { live.innerHTML = moneyLiveHTML(); $$('[data-num-total]').forEach((e) => { e.textContent = numTotal(e.dataset.numTotal); }); }
     const debt = $('#debt-live'); if (debt && facts().debt > 0) { debt.innerHTML = debtLiveHTML(); $('#debt-target').innerHTML = debtTargetHTML(); }
     if (head === 'debt') { const d = byId(money().debts, id), note = $(`[data-debt-note="${id}"]`), min = $(`#view [data-money="debt.${id}.min"]`); if (d && note) note.innerHTML = debtNote(d); if (d && min) min.placeholder = Number(d.balance) ? String(Math.ceil(debtMin(d))) : 'auto'; }
     $$('[data-idea-math]').forEach((el) => { el.innerHTML = ideaMath(byId(allIdeas(), el.dataset.ideaMath), facts()); });
@@ -6585,7 +6634,6 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
-    if (ui.railMore) { closeMore(); return $('[data-action="rail-more"]').focus(); }
     if (ui.modal === 'welcome') return finishWelcome();
     if (ui.modal) return closeModal();
     if (ui.editingNorthStar) { ui.editingNorthStar = false; return renderView(); }
@@ -6620,7 +6668,7 @@ document.addEventListener('keydown', (e) => {
   if (k === 'r') return openReview();
   if (k === 't') return toggleTheme();
   if (e.key === '?') return openHelp();
-  const v = VIEWS.find((x) => x.key === e.key); if (v) return goView(v.id);
+  const v = PLACES.find((x) => x.key === e.key)?.view || { 4: 'life', 5: 'play' }[e.key]; if (v) return goView(v);
 });
 
 document.addEventListener('paste', (e) => {
