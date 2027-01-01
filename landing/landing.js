@@ -9,7 +9,7 @@ const lite=!!navigator.connection?.saveData;
 const W=$('[data-words]');{const t=W.textContent.split(' ');W.innerHTML=t.map(w=>`<span>${w}</span>`).join(' ')}const words=[...W.children];
 
 /* product tour */
-const T=[['Do','Three moves a day, best one first.','do'],['Own','Real things for sale, and ways in that need little cash.','own'],['See','Where you stand, and the road out.','see'],['Life','Three taps a week to see if life is getting better.','life'],['Missions','Six games in one city. Practice with nothing at stake.','city']];
+const T=[['Do','Three moves a day, best one first.','do'],['Own','Real things for sale, and ways in that need little cash.','own'],['See','Where you stand, and the road out.','see'],['Life','Three taps a week to see if life is getting better.','life'],['Missions','Ten games in one city. Practice with nothing at stake.','city']];
 const LI=['landing/L-do.webp','landing/L-own.webp','landing/L-see.webp','landing/L-lives.webp','landing/L-city.webp'],PI=['landing/P-do.webp','landing/P-own.webp','landing/P-see.webp','landing/P-lives.webp','landing/P-city.webp'];
 $('[data-l]').innerHTML=LI.map((s,i)=>`<img decoding="async" data-src="${s}" alt="${T[i][0]} screen on a laptop">`).join('');$('[data-p]').innerHTML=PI.map((s,i)=>`<img decoding="async" data-src="${s}" alt="${T[i][0]} screen on a phone">`).join('');
 const tabs=$('.tabs');tabs.innerHTML=T.map((t,i)=>`<button role="tab"><i></i><b>${t[0]}</b><span>${t[1]}</span></button>`).join('');const tb=[...tabs.children];let cur=0,touring=true;
