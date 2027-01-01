@@ -4613,7 +4613,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.money, t: 'My way out: what you own now', run: () => { ui.moneyTab = 'hold'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
     { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
-    { group: 'Actions', icon: I.spark, t: 'Play The Way Out: eight missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
+    { group: 'Actions', icon: I.spark, t: 'Play The Way Out: nine missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
     { group: 'Actions', icon: I.money, t: 'Your best deals: businesses, buildings, online and unusual', run: () => openFinds() },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Do' : 'Hide the quotes on Do', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
@@ -6318,14 +6318,14 @@ function renderPlay() {
       <div class="pieces" role="group" aria-label="Choose your piece">${Object.keys(PIECES).map((k) => `<button data-action="piece" data-piece="${k}" aria-pressed="${k === now}" aria-label="${k}" title="${cap(k)}"><svg viewBox="-20 -49 40 57">${PIECES[k]}</svg></button>`).join('')}</div>
       ${w.rows.length && w.missing.length && !money().market.on ? '<button class="btn" data-action="goto-worth">Set prices</button>' : ''}${money().market.on && wantsPrice().length ? `<button class="btn ${ui.pricing ? 'busy' : ''}" data-action="prices-refresh" ${ui.pricing ? 'disabled' : ''}>${I.review}Refresh prices</button>` : ''}</div></section>
     <p class="inline-note pb-note">Bigger stacks mean more value. Select anything on the board to open it.${w.rows.some((r) => ['XAU', 'XAG'].includes(assetType(r.a).metal) || r.a.type === 'crypto') ? ' Coin designs are Outworth\'s own. Prices <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a> and gold-api.com.' : ''}</p>
-    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, read the fine print, fly out. Eight missions, one city.</span><i>Enter the city</i></span></a></div>`;
+    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, fix up a building, fly out. Nine missions, one city.</span><i>Enter the city</i></span></a></div>`;
 }
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
-// The game city lights up from real progress: 0 clearing debt, 1 costly debt gone, 2 owned income covers your life. Only that digit, and whether savings have grown or a debt has its rate (0 or 1 each), are shared with it.
+// The game city lights up from real progress: 0 clearing debt, 1 costly debt gone, 2 owned income covers your life. Only that digit, and whether savings have grown, a debt has its rate or something owned pays (0 or 1 each), are shared with it.
 const cityStage = () => (!moneyReady() ? 0 : freedomNow().free === 0 ? 2 : facts().costlyDebt > 0 ? 0 : 1);
 // Savings have grown once any day's figure beats an earlier day's. A first entry is a starting point, and prices never count.
 const savedMore = (rows, cash, today) => { let low = Infinity; const all = rows.filter((r) => isISO(r.date) && r.date < today && !(r.noCash || (r.noCash === undefined && !Number(r.cash)))).sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => Number(r.cash) || 0); if (cash !== '') all.push(Number(cash) || 0); return all.some((n) => { const up = n > low; low = Math.min(low, n); return up; }); };
-const cityReady = () => { try { localStorage.setItem('outworth.city', cityStage()); localStorage.setItem('outworth.saved', savedMore(money().history, money().cash, todayStr()) ? 1 : 0); localStorage.setItem('outworth.terms', money().debts.some((d) => String(d.rate ?? '').trim() !== '') ? 1 : 0); } catch (e) { /* private window */ } };
+const cityReady = () => { try { localStorage.setItem('outworth.city', cityStage()); localStorage.setItem('outworth.saved', savedMore(money().history, money().cash, todayStr()) ? 1 : 0); localStorage.setItem('outworth.terms', money().debts.some((d) => String(d.rate ?? '').trim() !== '') ? 1 : 0); localStorage.setItem('outworth.owned', wayNow().own > 0 ? 1 : 0); } catch (e) { /* private window */ } };
 document.addEventListener('click', (e) => { if (e.target.closest?.('.wo-door,.wo-link')) cityReady(); });
 let roadAt = null, playRun = 0;
 // Measured once: how far along the road each stop is.
@@ -6982,12 +6982,13 @@ dayTurn();
 loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'ready' : 'unavailable'; if (covers.size) render(); }).finally(() => startBackups().then(startCloud));
 // The landing page opens the app at one of these doors. A door works once, and never reopens the quick start for someone who has a board.
 const door = location.hash.slice(1);
-if (['start', 'open', 'money', 'work', 'life', 'play', 'debts'].includes(door)) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+if (['start', 'open', 'money', 'work', 'life', 'play', 'debts', 'own'].includes(door)) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
 if (!state.settings.onboarded) {
   openWelcome();
   if (QS_PATHS.some((p) => p.id === door)) qsPath(door); else if (door === 'open') { ui.welcome.step = 'open'; renderWelcome(); }
 }
 else if (door === 'play') switchView('play'); // back from the game city
 else if (door === 'debts') { ui.moneyTab = 'numbers'; ui.numOpen = 'debts'; switchView('money'); $('[data-num="debts"]')?.scrollIntoView({ block: 'start' }); } // from The Fine Print
+else if (door === 'own') { ui.moneyTab = 'own'; switchView('money'); } // from The Flip
 setTimeout(playMoments, 1100);
 })();
