@@ -204,6 +204,7 @@ function cleanMoney(raw) {
   m.payDay = isISO(m.payDay?.date) && Array.isArray(m.payDay.ids) ? { date: m.payDay.date, ids: m.payDay.ids.map(String).slice(0, 60) } : null;
   m.bills = (Array.isArray(m.bills) ? m.bills : []).filter((b) => b && typeof b === 'object').map((b) => ({ id: /^[\w-]+$/.test(b.id || '') ? b.id : uid(), name: String(b.name ?? '').slice(0, 80), amount: b.amount !== '' && b.amount !== null && Number(b.amount) >= 0 ? Number(b.amount) : '', day: Number.isInteger(b.day) && b.day >= 1 && b.day <= 31 ? b.day : '', paidFor: isISO(b.paidFor) ? b.paidFor : '' }));
   if (m.deal && typeof m.deal === 'object') m.deal = cleanDeal(m.deal); else delete m.deal;
+  if (m.key && typeof m.key === 'object') m.key = cleanKey(m.key); else delete m.key;
   delete m.radar;
   m.log = cleanLog(m.log); if (!isISO(m.askedAt)) m.askedAt = '';
   return m;
@@ -239,6 +240,31 @@ function dealBusiness(d) {
   return { loan, mgr, left, bad: d.profit * 0.8 - loan - mgr, room: d.profit > 0 ? Math.max(0, Math.floor((left / d.profit) * 100)) : 0, wait, cash: (d.bprice * d.bdown) / 100 - wait, cover: loan > 0 ? (d.profit - mgr) / loan : Infinity };
 }
 /* ---------- End of deal check, pure part ---------- */
+/* ---------- First Key: when the first thing you own could be yours. Pure part first. ---------- */
+const KEY_AIMS = ['live', 'biz', 'rent', 'work', 'pick'], KEY_CREDIT = ['', 'u500', '500', '580', '620'], KEY_COST = 7000, KEY_CAP = 600;
+function cleanKey(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {}, num = (v, hi) => (v !== '' && v !== null && v !== undefined && typeof v !== 'object' && Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(hi, Number(v)) : '');
+  const p = r.pick && typeof r.pick === 'object' && num(r.pick.cash, 5e7) !== '' && String(r.pick.title ?? '').trim() ? { id: String(r.pick.id ?? '').slice(0, 80), title: String(r.pick.title).slice(0, 90), cash: num(r.pick.cash, 5e7), kind: ['home', 'biz', 'net'].includes(r.pick.kind) ? r.pick.kind : 'biz' } : null;
+  return { t: KEY_AIMS.includes(r.t) && (r.t !== 'pick' || p) ? r.t : 'live', put: num(r.put, 1e7), credit: KEY_CREDIT.includes(r.credit) ? r.credit : '', cost: num(r.cost, 5e6) || KEY_COST, proof: r.proof === true, contract: r.contract === true, sell: r.sell === true, pick: p, deal: r.deal && typeof r.deal === 'object' ? cleanDeal({ ...r.deal, kind: 'live' }) : null };
+}
+// The cash it takes to start. FHA asks 10% down, not 3.5%, when the credit score is 500 to 579.
+function keyCash(k, t = k.t) {
+  if (t === 'live') { const d = k.deal || cleanDeal({ kind: 'live' }); return Math.round(dealRental({ ...d, downLive: k.credit === '500' ? Math.max(10, d.downLive) : d.downLive }).cash); }
+  if (t === 'biz') return Math.round(dealBusiness(cleanDeal({ kind: 'biz', seller: 'yes' })).cash);
+  return t === 'rent' ? k.cost : t === 'pick' ? k.pick.cash : 0;
+}
+const keyBorrows = (k, t = k.t) => t === 'live' || t === 'biz' || (t === 'pick' && k.pick.kind !== 'net');
+// A home loan has a published floor, and the bigger down payment at 500 to 579 is already in the cash. Any other loan is the lender's call, so only the strongest range counts as ready.
+const keyCreditOk = (k) => !keyBorrows(k) || k.credit === '620' || (k.t === 'live' && ['500', '580'].includes(k.credit));
+const keyReady = (k, { costly, cash, sell, buffer }) => (k.t === 'work' ? k.proof && k.contract : costly <= 0 && cash >= buffer && cash + sell >= buffer + keyCash(k) && keyCreditOk(k) && (!keyBorrows(k) || k.proof));
+// Months from now until the costly debt is gone, the safety money is whole and the deal fund is full.
+// clear: when the costly debt ends. have: savings on that day. put: saved each month after it. What could be sold counts for the fund, never for safety.
+function keyWhen({ clear, have, put, buffer, need, sell = 0 }) {
+  const out = { debt: clear, buffer: Infinity, fund: Infinity }; if (!Number.isFinite(clear)) return out;
+  for (let i = clear, c = have; i <= KEY_CAP; i++, c += put) { if (out.buffer === Infinity && c >= buffer - 0.005) out.buffer = i; if (out.buffer !== Infinity && c + sell >= buffer + need - 0.005) { out.fund = i; break; } if (put <= 0) break; }
+  return out;
+}
+/* ---------- End of First Key, pure part ---------- */
 /* ---------- Deals: real listings, best first. Pure part first. ---------- */
 // Only a listing that reads cleanly is ever shown. The ranking runs on the server; here it is only checked and worded.
 // "list" holds the deals that pass. "rest" is everything else for sale, each with a mark saying why it is not one of them.
@@ -820,14 +846,14 @@ const PLACES = [
   { id: 'see', view: 'see', name: 'See', key: '3', sub: () => 'Where you stand, and the road ahead', icon: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>' },
 ];
 const isPlan = (v) => v === 'board' || v === 'roadmap';
-const OWN_TABS = ['own', 'finds', 'deal', 'starts', 'hold', 'ideas'], ROW_TABS = ['now', 'plan', 'worth', 'numbers'];
+const OWN_TABS = ['own', 'key', 'ready', 'keypick', 'finds', 'deal', 'starts', 'hold', 'ideas'], ROW_TABS = ['now', 'plan', 'worth', 'numbers'];
 const placeOf = () => (ui.view === 'money' ? (OWN_TABS.includes(ui.moneyTab) ? 'own' : 'see') : ['see', 'life', 'play'].includes(ui.view) ? 'see' : 'do');
 const homeAt = (where) => ({ 'focus/': 'do', 'money/own': 'own', 'see/': 'see' })[where] || '';
 const pageAt = () => `${ui.view}/${ui.view === 'money' ? ui.moneyTab : ''}`, isHome = () => !!homeAt(pageAt());
 const owes = () => money().debts.some((d) => Number(d.balance) > 0);
 // Money pages work without numbers only on Own. The rest start with the five questions.
-const needsNumbers = () => ui.view === 'money' && !moneyReady() && !OWN_TABS.includes(ui.moneyTab);
-const PAGE_NAMES = { finds: ['Best deals', 'Real listings, looked through for you'], deal: ['Run the numbers', 'See if it would really pay you'], starts: ['Ways to own', 'Cheapest first'], hold: ['What you own now', 'What pays you, and what does not'], ideas: ['Quick cash ideas', 'For when you need money soon'],
+const needsNumbers = () => ui.view === 'money' && !moneyReady() && (!OWN_TABS.includes(ui.moneyTab) || ['key', 'ready', 'keypick'].includes(ui.moneyTab));
+const PAGE_NAMES = { key: ['First Key', 'When you could own your first thing'], ready: ['Ready to buy?', 'One short checklist'], keypick: ['Your first thing', 'Pick what to aim for'], finds: ['Best deals', 'Real listings, looked through for you'], deal: ['Run the numbers', 'See if it would really pay you'], starts: ['Ways to own', 'Cheapest first'], hold: ['What you own now', 'What pays you, and what does not'], ideas: ['Quick cash ideas', 'For when you need money soon'],
   now: ['Safe to spend', 'What you can use before payday'], worth: ['Net worth', 'What you own, less what you owe'], income: ['Income', 'What each stream really pays'], whatif: ['What if', 'Try a change before you make it'], numbers: ['My numbers', 'The figures everything else is built on'], life: ['Life', 'How things are going, in three taps'], play: ['Freedom Board', 'The road to your freedom, drawn from your own numbers'] };
 function pageNow() {
   if (isHome()) { const p = byId(PLACES, placeOf()); return { name: p.name, sub: p.sub() }; }
@@ -1976,6 +2002,7 @@ function pickMoves(c) {
   c.idle.filter((it) => !(c.later[`go-${it.id}`] > c.today)).slice(0, 1).forEach((it) => add(`go-${it.id}`, it.area, `Get "${it.title}" moving`, 'It has no next step yet', 'One tap gives it a first step you can do this week.', { item: it.id }));
   // With money left over, the next moves are about owning. Short of money, or without pay, more income comes first.
   const owner = f.left > 0 && f.pay > 0, open = (w) => w && !(c.later[`way-${w.id}`] > c.today), way = (w) => add(`way-${w.id}`, 'Ownership', w.ask, w.big, `${w.id === 'own-stock' && c.goal ? `It fits your goal "${c.goal}". ` : ''}First step: ${w.how[0].charAt(0).toLowerCase()}${w.how[0].slice(1)}.`, { way: w.id });
+  if (owner && c.credit) add('credit', 'Ownership', 'Look up your credit', 'Free, about ten minutes', c.credit, { go: 'Do it now' });
   if (owner && open(c.stock)) way(c.stock);
   if (!c.career && !owner) add('raise', 'Career', f.pay > 0 ? 'Ask for a raise or a bigger role' : 'Find a new job', f.pay > 0 ? `For example, ${c.money(unit)} more a month is ${c.money(unit * 12)} a year` : 'Pay coming in every month', f.pay > 0 ? 'A few evenings: gather three results, then book the talk.' : 'A few weeks: pick three jobs you want, then apply.');
   if (owner) { const w = c.ways.find(open); if (w) way(w); }
@@ -2054,7 +2081,8 @@ function movesNow() {
   const f = facts(), own = state.items.filter((it) => !it.sample && isActive(it) && it.title.trim()), named = (fn) => own.filter((it) => !it.moneyStep && it.domain !== 'life' && fn(it));
   const has = Object.fromEntries(['left', 'starter', 'buffer', 'rate'].map((k) => [k, !!stepItem(k) && isActive(stepItem(k))])); has.debt = !!debtGoal();
   const free = (w) => !ideaItem(w.id), busy = WAYS.some((w) => w.id !== 'own-stock' && ideaItem(w.id) && isActive(ideaItem(w.id))), goal = careerGoal();
-  return pickMoves({ f, stock: free(WAYS[2]) ? WAYS[2] : null, ways: busy ? [] : ['own-share', 'own-know', 'own-buy'].map(wayBy).filter(free), goal: goal ? esc(cut(goal.title, 40)) : '', life: lifeNow(), ready: moneyReady(), money: (n) => fmtMoney(Math.round(n)), cards: f.costly.every((d) => d.type === 'card'), method: money().method, has, today: todayStr(), later: state.settings.movesLater || {},
+  const k = keyOf();
+  return pickMoves({ f, credit: !f.steps.stream.done && keyBorrows(k) && !k.credit ? (k.t === 'live' ? 'For your First Key. It decides how much cash you need to start.' : 'For your First Key. Lenders look at it first.') : '', stock: free(WAYS[2]) ? WAYS[2] : null, ways: busy ? [] : ['own-share', 'own-know', 'own-buy'].map(wayBy).filter(free), goal: goal ? esc(cut(goal.title, 40)) : '', life: lifeNow(), ready: moneyReady(), money: (n) => fmtMoney(Math.round(n)), cards: f.costly.every((d) => d.type === 'card'), method: money().method, has, today: todayStr(), later: state.settings.movesLater || {},
     career: named((it) => it.domain === 'career').length > 0, streams: named(canEarn).length > 0, idle: sortItems(named((it) => it.domain !== 'skill' && !it.nextAction)).map((it) => ({ id: it.id, title: cut(it.title, 40), area: domainOf(it).name })) });
 }
 const slideOf = (id) => { const s = slideFor(facts().left), set = id === 'debt' ? Number(money().extraDebt) || 0 : 0; return { ...s, value: clamp(ui.moveX?.[id] ?? (set || s.start), s.step, s.max) }; };
@@ -2082,7 +2110,7 @@ const slideText = (m, x) => {
 };
 // Which of Max's clips suits the move: cards turning into coins, a rising chart, the first bill, a straight look; a coin toss for the rest.
 const cardsOnly = () => costlyNow().every((d) => d.type === 'card');
-const MOVE_CLIP = { debt: 7, raise: 3, stream: 6, left: 2 };
+const MOVE_CLIP = { credit: 9, debt: 7, raise: 3, stream: 6, left: 2 };
 const itemClip = (it) => (it === debtGoal() && cardsOnly() ? 7 : it.moneyStep || it.lifeStep ? 1 : { career: 3, income: 6, venture: 6, skill: 1 }[it.domain] || 1);
 function moveHTML(m, lead) {
   const s = m.slide ? slideOf(m.id) : null, x = m.slide ? slideOf(m.id).value : 0;
@@ -2116,6 +2144,7 @@ function planHTML(it) {
 function setUpMove(id) {
   const m = movesNow().find((x) => x.id === id) || [lifeNow().pick, lifeNow().treat].find((x) => x?.id === id); if (!m) return;
   if (id === 'know') { ui.moneyTab = 'numbers'; return switchView('money'); }
+  if (id === 'credit') return openKeyTab('ready');
   const x = m.slide ? slideOf(id).value : id === 'debt' ? Number(money().extraDebt) || 0 : 0, mm = money(), undo = { extraDebt: mm.extraDebt, item: '', made: false, before: null };
   // A blank item left on the board is used first, so it does not sit there empty.
   const start = (domain, title, extra = {}) => { const old = extra.moneyStep ? stepItem(extra.moneyStep) : state.items.find((o) => untouched(o) && !o.title.trim() && o.domain === domain); if (old) { undo.before = JSON.stringify(old); if (!isActive(old)) old.stage = 'building'; } const it = old || blankItem({ domain }); Object.assign(it, { title, ...extra }); if (!old) { undo.made = true; state.items.unshift(it); } touch(it); log('created', it); return it; };
@@ -2504,7 +2533,8 @@ function freedom(f, plans, { weights, full = false, debtDays = Infinity } = {}) 
 }
 const monthsToSave = (need, perMonth) => (need <= 0 ? 0 : perMonth > 0 ? Math.ceil(need / perMonth) : Infinity);
 // Everything the Money view shows is derived here, from the numbers alone.
-function moneyFacts(m, streams) {
+// own: what things you own pay a month. ready: the First Key checks are done. Without them, any side income counts for both.
+function moneyFacts(m, streams, x = {}) {
   const N = (v) => Number(v) || 0;
   const pay = N(m.pay), earned = streams.reduce((n, s) => n + N(s.earnsNow), 0), income = pay + earned;
   const mins = m.debts.reduce((n, d) => n + (N(d.balance) > 0 ? debtMin(d) : 0), 0);
@@ -2513,7 +2543,8 @@ function moneyFacts(m, streams) {
   const costly = m.debts.filter((d) => N(d.balance) > 0 && N(d.rate) >= (N(m.costlyRate) || 8));
   const goal = N(m.goalMonthly), cash = N(m.cash);
   const costlyDebt = costly.reduce((n, d) => n + N(d.balance), 0);
-  const buffer = essentials * (N(m.bufferMonths) || 3);
+  // A loan that stays, like a car, is still a bill each month.
+  const stay = m.debts.reduce((n, d) => n + (N(d.balance) > 0 && !costly.includes(d) ? debtMin(d) : 0), 0), buffer = (essentials > 0 ? essentials + stay : 0) * (N(m.bufferMonths) || 3);
   const part = (a, b) => (b > 0 ? Math.min(1, Math.max(0, a / b)) : 0);
   const steps = {
     know: { done: m.pay !== '' && m.essentials !== '' && essentials > 0, frac: 0 },
@@ -2521,7 +2552,8 @@ function moneyFacts(m, streams) {
     starter: { done: essentials > 0 && cash >= essentials, frac: part(cash, essentials), short: Math.max(0, essentials - cash) },
     debt: { done: costlyDebt === 0, frac: 0, short: costlyDebt },
     buffer: { done: essentials > 0 && cash >= buffer, frac: part(cash, buffer), short: Math.max(0, buffer - cash) },
-    stream: { done: earned > 0, frac: 0 },
+    ready: { done: x.own === undefined ? earned > 0 : x.own > 0 || !!x.ready, frac: x.frac || 0 },
+    stream: { done: x.own === undefined ? earned > 0 : x.own > 0, frac: 0 },
     cover: { done: essentials > 0 && earned >= essentials + mins, frac: part(earned, essentials + mins), short: Math.max(0, essentials + mins - earned) },
     dream: { done: goal > 0 && income >= goal, frac: part(income, goal), short: Math.max(0, goal - income) },
   };
@@ -2538,7 +2570,10 @@ const fmtPay = (n) => fmtMoney(Math.ceil((Number(n) || 0) - 0.005));
 const debtName = (d) => esc(d.name) || debtType(d).name;
 const canEarn = (it) => it.domain === 'income' || it.domain === 'venture';
 const streamItems = () => state.items.filter((it) => !it.sample && !it.moneyStep && canEarn(it) && it.stage !== 'parked');
-const facts = () => moneyFacts(money(), streamItems());
+function facts() {
+  const m = money(), list = streamItems(), k = keyOf(), own = list.reduce((n, it) => n + (Number(it.earnsNow) > 0 && streamKeeps(it) ? Number(it.earnsNow) : 0), 0), base = moneyFacts(m, list, { own }), sell = k.sell ? keySell() : 0, need = keyCash(k);
+  return moneyFacts(m, list, { own, ready: keyReady(k, { costly: base.costlyDebt, cash: base.cash, sell, buffer: base.buffer }), frac: k.t === 'work' ? (k.proof + k.contract) / 2 : need > 0 ? clamp((base.cash + sell - base.buffer) / need, 0, 1) : 0 });
+}
 const moneyReady = () => money().started;
 const inMonths = (n) => (n === Infinity ? '' : n <= 0 ? 'now' : n < 24 ? plural(n, 'month') : `${(n / 12).toFixed(1).replace(/\.0$/, '')} years`);
 const monthLabel = (n) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); };
@@ -2694,8 +2729,10 @@ const MONEY_STEPS = [
     how: ['Keep paying the minimum on everything so nothing falls behind', 'Send your planned extra to one debt until it is gone', 'Call each lender and ask for a lower rate or a hardship plan', 'When one clears, move its payment to the next'] },
   { id: 'buffer', name: 'A full safety buffer', title: 'Build a full safety buffer', why: 'With a few months covered you can turn down bad work, change jobs or give a venture a fair try.',
     how: ['Raise the automatic transfer by what you used to pay on debt', 'Keep it somewhere easy to reach', 'Refill it first whenever you use it'] },
-  { id: 'stream', name: 'First income stream', title: 'Earn from a first income stream', why: 'The first payment from someone who is not your employer proves it can be done.',
-    how: ['Choose one of the ways to own that fits the hours you have', 'Describe the offer in one sentence and send it to ten people who might need it', 'Deliver it well once, then ask for a referral'] },
+  { id: 'ready', name: 'Ready to buy', title: 'Get ready to buy', why: 'The debt is gone and you are safe. Now the same money builds the cash for the first thing you own.',
+    how: ['Choose what you want to own first', 'Look up your credit score, free', 'Keep saving the amount that used to clear your debts', 'Put your pay stubs and tax returns in one folder'] },
+  { id: 'stream', name: 'First Key', title: 'Own the first thing that pays you', why: 'A paycheck stops when you stop. The first thing you own keeps going, and the next one is easier.',
+    how: ['Look at ten before you want one', 'Run the numbers on the best three, with a bad year', 'Have a lender, an accountant and a lawyer look before you offer', 'Add what it pays you, so it counts toward your way out'] },
   { id: 'cover', name: 'Streams cover the essentials', title: 'Cover essentials with income streams', why: 'When streams pay for the basics and any debt payments, your job becomes a choice. This is your Freedom Date.',
     how: ['Double down on the stream that already pays', 'Raise your price for the next new customer', 'Write down the steps you repeat, then template or hand off one of them'] },
   { id: 'dream', name: 'Dream life covered', title: 'Cover the dream life', why: 'This is the monthly number your north star costs. Reach it and work is optional or on your terms.',
@@ -2707,7 +2744,8 @@ function stepStatus(f, id) {
   if (id === 'left') return f.left > 0 ? `${fmtMoney(f.left)} left over each month` : `${fmtMoney(s.short)} short each month`;
   if (id === 'starter' || id === 'buffer') { if (s.done) return `${fmtMoney(f.cash)} saved`; const save = planSplit().goal === id ? planSplit().save : 0, n = save ? monthsToSave(s.short, save) : Infinity; return `${fmtMoney(s.short)} to go${n !== Infinity ? `, about ${inMonths(n)} at ${fmtMoney(save)} a month` : ''}`; }
   if (id === 'debt') return s.done ? 'No costly debt' : `${fmtMoney(f.costlyDebt)} at ${Number(money().costlyRate) || 8}% or more`;
-  if (id === 'stream') return s.done ? `${fmtMoney(f.earned)} a month` : 'Nothing earning yet';
+  if (id === 'ready') return s.done ? 'Every check is done' : keyNext(keyNow(f))[0];
+  if (id === 'stream') return s.done ? `${fmtMoney(wayNow(f).own)} a month` : 'Nothing you own pays you yet';
   if (id === 'cover') return `${fmtMoney(f.earned)} of ${fmtMoney(f.essentials + f.mins)} a month`;
   if (id === 'dream') return f.goal ? `${fmtMoney(f.income)} of ${fmtMoney(f.goal)} a month` : 'Set what your dream life costs';
   return s.done ? 'Done' : 'Add take-home pay and essentials';
@@ -3010,7 +3048,7 @@ function doMoreHTML() {
   const act = activeItems(), f = moneyReady() ? facts() : null, s = f && nowFacts(), w = f && wayNow(f), due = reviewDue() && act.some((it) => !it.sample) && !skippedToday().includes('review');
   const safe = !s ? '' : s.state === 'ok' ? goRow('money-tab', 'Safe to spend', `Until ${dayText(s.payday, { weekday: 'long' })}`, s.safe < 0 ? `${fmtMoney(-s.safe)} short` : fmtMoney(s.safe), 'data-tab="now"') : goRow('money-tab', 'Safe to spend', s.state === 'old' ? 'Type what is in checking now' : 'Two numbers and you know', '', 'data-tab="now"');
   return goGroup('Keep it going', goRow('view', 'Your goals', act.length ? `${act.length} in play` : 'Add the first one', '', `data-view="${ui.planView}"`) + (due ? goRow('review', 'Review your week', 'Ready now, about five minutes', '', '', 'due') : ''))
-    + goGroup('Worth a look', `<div id="do-deal">${doDealHTML()}</div>${safe}${w?.need > 0 ? goRow('goto-hold', 'Your way out', 'Bills paid by things you own', wayPct(w)) : ''}`);
+    + goGroup('Worth a look', `<div id="do-deal">${doDealHTML()}</div>${f ? ((k) => goRow('goto-key', 'First Key', keyName(k.k), k.state === 'date' ? monthLabel(k.w.fund) : ''))(keyNow(f)) : ''}${safe}${w?.need > 0 ? goRow('goto-hold', 'Your way out', 'Bills paid by things you own', wayPct(w)) : ''}`);
 }
 const wayPct = (w) => (w.own > 0 && w.pct < 1 ? 'Under 1%' : `${w.pct}%`);
 function doDealHTML() {
@@ -3021,8 +3059,8 @@ function doDealHTML() {
 // Own: the top deal first, then your side of it.
 function ownHomeHTML(f) {
   const w = moneyReady() ? wayNow(f) : null;
-  return `<div class="ow own-home">${dealDoor(f)}
-    ${goGroup('Your side', goRow('goto-ways', 'Ways to own', 'Cheapest first. Some need no cash at all') + goRow('goto-hold', 'What you own now', w?.own > 0 ? 'Pays you each month' : 'Nothing pays you yet. See what could', w?.own > 0 ? fmtMoney(w.own) : '') + goRow('goto-deal', 'Run the numbers', 'Try any rental or business you hear about'))}</div>`;
+  return `<div class="ow own-home"><div class="fk-top">${keyDoorHTML(f)}${dealDoor(f)}</div>
+    ${goGroup('Your side', (moneyReady() ? keyReadyRow(keyNow(f)) : '') + goRow('goto-ways', 'Ways to own', 'Cheapest first. Some need no cash at all') + goRow('goto-hold', 'What you own now', w?.own > 0 ? 'Pays you each month' : 'Nothing pays you yet. See what could', w?.own > 0 ? fmtMoney(w.own) : '') + goRow('goto-deal', 'Run the numbers', 'Try any rental or business you hear about'))}</div>`;
 }
 function holdHTML(f) {
   const w = wayNow(f), list = holdings();
@@ -3045,7 +3083,7 @@ function waysHTML(f) {
 function openWays(little) { if (ui.modal) closeModal(); ui.waysLittle = !!little; ui.startOpen = undefined; ui.moneyTab = 'starts'; switchView('money'); $('#view').scrollTop = 0; }
 
 // See: the road on top, then every number once.
-const STOP_GO = { know: ['money-numbers', '', 'Add my numbers'], left: ['money-numbers', '', 'See where it goes'], starter: ['money-tab', 'data-tab="plan"', 'See how'], debt: ['money-tab', 'data-tab="plan"', 'See my debt-free date'], buffer: ['money-tab', 'data-tab="plan"', 'See how'], stream: ['goto-ways', '', 'See ways to own'], cover: ['goto-hold', '', 'See what pays me'], dream: ['view', 'data-view="play"', 'See the whole road'] };
+const STOP_GO = { know: ['money-numbers', '', 'Add my numbers'], left: ['money-numbers', '', 'See where it goes'], starter: ['money-tab', 'data-tab="plan"', 'See how'], debt: ['money-tab', 'data-tab="plan"', 'See my debt-free date'], buffer: ['money-tab', 'data-tab="plan"', 'See how'], ready: ['goto-ready', '', 'See what is left'], stream: ['goto-key', '', 'Open my First Key'], cover: ['goto-hold', '', 'See what pays me'], dream: ['view', 'data-view="play"', 'See the whole road'] };
 function debtEnds() {
   if (!owes()) return ''; const m = money(), c = comparePlans(m.debts, Number(m.extraDebt) || 0), p = c[m.method === 'small' ? 'small' : 'rate']; return p.never ? 'never' : monthLabel(p.months);
 }
@@ -3058,14 +3096,15 @@ function seeFacts() {
 }
 // The stops still ahead, and the numbers that stand beside them. A number without a stop to stand by stays in the list below.
 function roadAhead(x) {
-  const all = MONEY_STEPS, at = x.f.current ? all.findIndex((s) => s.id === x.f.current) : all.length, last = all.length - 1, idx = at > last ? [last] : [at, at + 1, at + 2].filter((i) => i < last).concat(last);
+  const all = MONEY_STEPS, at = x.f.current ? all.findIndex((s) => s.id === x.f.current) : all.length, last = all.length - 1, key = all.findIndex((s) => s.id === 'stream'), idx = at > last ? [last] : [...new Set([at, at + 1, at + 2, ...(at < key ? [key] : [])])].filter((i) => i < last).sort((a, b) => a - b).concat(last);
   return { all, at, last, idx, signs: [['now', 'Safe to spend', x.safe || (x.ready ? 'Set it up' : '')], ['plan', 'Debt free', x.debt], ['worth', 'Net worth', x.worth]].filter((q) => q[2]).slice(0, idx.length - 1) };
 }
+const KEY_DOT = '<svg viewBox="-2 -2 114 43" aria-hidden="true"><path d="M18 0a18 18 0 1 0 17 24H74V34H82V24H90V38H99V24H106a4 4 0 0 0 4-4V16a4 4 0 0 0-4-4H35A18 18 0 0 0 18 0ZM18 10a8 8 0 1 1 0 16a8 8 0 0 1 0-16Z" fill="#2a1e02" fill-rule="evenodd"/></svg>';
 function roadHTML(x) {
-  const { all, at, last, idx, signs: beside } = roadAhead(x);
+  const { all, at, last, idx, signs: beside } = roadAhead(x), kx = x.ready ? keyNow(x.f) : null, when = kx?.state === 'date' ? { debt: kx.w.debt, buffer: kx.w.buffer, ready: kx.w.fund } : {}, by = (id) => (when[id] > 0 && Number.isFinite(when[id]) ? monthLabel(when[id]) : '');
   const gap = 170, H = 95 + gap * (idx.length - 1) + 120, P = idx.map((i, j) => ({ i, s: all[i], y: 95 + gap * j, x: i === last ? 170 : j % 2 ? 60 : 280 })), pct = (v, of) => `${((v / of) * 100).toFixed(2)}%`;
   const path = P.reduce((d, p, j) => { const a = j ? P[j - 1] : { x: 170, y: -20 }; return `${d}C${a.x} ${a.y + 80} ${p.x} ${p.y - 80} ${p.x} ${p.y}`; }, 'M170 -20');
-  const stop = (p) => { const [act, attr] = STOP_GO[p.s.id], end = p.i === last, done = x.f.steps[p.s.id].done, right = p.x > 200; return `<button class="rd-stop ${end ? 'end' : ''} ${p.i === at ? 'now' : ''}" style="left:${pct(p.x, 340)};top:${pct(p.y, H)}" data-action="${act}" ${attr} aria-label="${done ? 'Done: ' : p.i === at ? 'You are here: ' : `Stop ${p.i + 1}: `}${p.s.name}">${end ? '★' : p.i + 1}</button><span class="rd-label ${end ? 'end' : right ? 'r' : ''}" style="top:${pct(end ? p.y + 72 : p.y, H)}" aria-hidden="true">${p.s.name}<small>${p.i === at ? 'You are here' : p.i === at + 1 ? 'Next' : end ? 'The end of the road' : ''}</small></span>`; };
+  const stop = (p) => { const [act, attr] = STOP_GO[p.s.id], key = p.s.id === 'stream', end = p.i === last, done = x.f.steps[p.s.id].done, right = p.x > 200; return `<button class="rd-stop ${end ? 'end' : ''} ${key ? 'key' : ''} ${p.i === at ? 'now' : ''}" style="left:${pct(p.x, 340)};top:${pct(p.y, H)}" data-action="${act}" ${attr} aria-label="${done ? 'Done: ' : p.i === at ? 'You are here: ' : `Stop ${p.i + 1}: `}${p.s.name}">${end ? '★' : key ? KEY_DOT : p.i + 1}</button><span class="rd-label ${end ? 'end' : right ? 'r' : ''} ${key ? 'key' : ''}" style="top:${pct(end ? p.y + 72 : p.y, H)}" aria-hidden="true">${p.s.name}<small>${p.i === at ? `You are here${by(p.s.id) ? `, until ${by(p.s.id)}` : ''}` : by(p.s.id) || (key ? 'The first thing you own' : p.i === at + 1 ? 'Next' : end ? 'The end of the road' : '')}</small></span>`; };
   // On a phone the three numbers people check most stand beside the road, so they are one glance away.
   const signs = beside.map(([tab, t, v], j) => `<button class="rd-sign" style="left:${pct(P[j].x > 200 ? 66 : 274, 340)};top:${pct(P[j].y + 66, H)}" data-action="money-tab" data-tab="${tab}"><b>${v}</b>${t}</button>`).join('');
   const hill = [[0.1, '#1c2c46'], [0.36, '#33294a'], [0.62, '#523556'], [0.82, '#7a425c']].map(([k, c], j) => { const y = H * k; return `<path d="M0 ${y + 60}L${60 + j * 14} ${y}L130 ${y + 46}L${210 + j * 10} ${y - 14}L340 ${y + 54}V${y + 190}H0Z" fill="${c}" opacity=".6"/>`; }).join('');
@@ -3077,9 +3116,128 @@ function renderSee() {
   return `<div class="se"><section class="se-road" aria-label="Your road"><div class="se-now">${still ? '<span class="mascot page-max se-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>' : '<span class="mascot page-max bm-max se-max" data-max="see" aria-hidden="true"><video src="mascot-13.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>'}
       <div class="se-in"><p>${step ? `You are at stop ${n + 1} of ${MONEY_STEPS.length}` : 'You are at the end of the road'}</p><h2>${step ? step.name : 'Your income covers the life you want'}</h2>${step && x.ready ? `<small>${stepStatus(f, step.id)}</small><div class="se-bar" role="img" aria-label="${frac}% of the way to the next stop"><i style="width:${frac}%"></i></div>` : ''}<button class="btn btn-primary" data-action="${act}" ${attr}>${label}</button></div></div>${roadHTML(x)}</section>
     <div class="se-side">${goGroup('Your numbers', row('now', 'Safe to spend', x.safeSay, x.safe) + row('plan', owes() ? 'Debt free' : 'Next step', owes() ? x.debtSay : x.ready ? 'What to do next with your money' : 'Add your numbers first', x.debt) + row('worth', 'Net worth', 'What you own, less what you owe', x.worth)
-      + goRow('goto-hold', 'Your way out', 'Bills paid by things you own', x.way) + goRow('view', 'Life', lifeDue() ? 'Three taps for this week' : 'How things are going', x.life === null ? '' : `${x.life} of 100`, 'data-view="life"', lifeDue() ? 'due' : '') + row('numbers', 'My numbers', 'Pay, bills, debts and goal', ''))}
+      + goRow('goto-hold', 'Your way out', 'Bills paid by things you own', x.way) + (x.ready ? ((k) => goRow('goto-key', 'First Key', keyName(k.k), k.state === 'date' ? monthLabel(k.w.fund) : ''))(keyNow(f)) : '') + goRow('view', 'Life', lifeDue() ? 'Three taps for this week' : 'How things are going', x.life === null ? '' : `${x.life} of 100`, 'data-view="life"', lifeDue() ? 'due' : '') + row('numbers', 'My numbers', 'Pay, bills, debts and goal', ''))}
       ${goGroup('Play', missionCard('', 'Crack the vault. Ride out the storm.') + goRow('view', 'Freedom Board', 'Your whole road, with what you own on it', '', 'data-view="play"'))}
       <p class="se-more">${[['income', 'Income log'], ['whatif', 'What if']].map(([t, l]) => `<button class="link-btn" data-action="money-tab" data-tab="${t}">${l}</button>`).join('')}<button class="link-btn" data-action="goto-statement">Monthly statement</button></p></div></div>`;
+}
+
+/* ---------- First Key: the way from clearing debt to the first thing you own ---------- */
+const KEY0 = cleanKey(), keyOf = () => money().key || KEY0; // nothing is written until something is chosen
+const KEY_SELL = ['gold', 'silver', 'crypto', 'stock'];
+const keySell = () => worth().rows.filter((r) => KEY_SELL.includes(r.a.type)).reduce((n, r) => n + r.now, 0);
+const KEY_NAMES = { live: ['A two-home building', 'Live in one, rent out the other'], biz: ['A small business', 'The owner is retiring and waits for part of the price'], rent: ['Something people rent', 'A trailer, a tool or storage'], work: ['A share, for your work', 'Fix one problem for a business and get paid a percentage'] };
+const KEY_PICS = { live: '<path d="M8 27l10-9 9 8 9-8 10 9v16H8z" fill="#f4c24d"/><path d="M14 43V32h7v11zM33 43V32h7v11z" fill="#0a2f24"/>', biz: '<path d="M10 24v19h34V24z" fill="#f4c24d"/><path d="M8 14h38l3 10H5z" fill="#b8f28c"/><path d="M15 30h11v8H15zM32 30h7v13h-7z" fill="#0a2f24"/>', rent: '<path d="M7 20h32v16H7zM39 30h9v3h-9z" fill="#f4c24d"/><circle cx="17" cy="38" r="5.500" fill="#b8f28c"/><circle cx="30" cy="38" r="5.500" fill="#b8f28c"/>', work: '<circle cx="27" cy="27" r="16" fill="#b8f28c"/><path d="M27 27V11a16 16 0 0 1 15.500 12z" fill="#f4c24d"/>' };
+const keyName = (k = keyOf()) => { const u = k.t === 'live' && k.deal ? k.deal.units : 2; return k.t === 'pick' ? esc(cut(k.pick.title, 60)) : k.t === 'live' && u > 2 ? `A ${u === 3 ? 'three' : 'four'}-home building` : KEY_NAMES[k.t][0]; };
+// One plan for every date: the debt part is the same plan the Debt page shows, then the same money moves on.
+function keyBase(f = facts()) {
+  const k = keyOf(), m = money(), plan = f.costly.length ? debtPlans().plan : null, clear = plan ? Math.max(...f.costly.map((d) => plan.debts.find((x) => x.id === d.id)?.cleared || Infinity)) : 0;
+  const mins = f.costly.reduce((n, d) => n + debtMin(d), 0), spare = Math.max(0, Math.floor(f.left + mins)), step = spare < 400 ? 10 : 50, top = Math.floor(spare / step) * step;
+  const was = Number(m.extraDebt) || 0, start = f.costly.length ? (was || (f.left >= 5 ? slideFor(Math.round(f.left)).start : 0)) + mins : Number(m.saveEach) || (f.left >= 5 ? slideFor(Math.round(f.left)).start : 0);
+  const put = Math.min(top, k.put !== '' ? Number(k.put) : Math.round(start / step) * step), rows = clear > 0 && Number.isFinite(clear) ? projectNow(clear).rows : null, sells = keySell();
+  return { k, f, clear, have: rows ? Math.max(f.cash, rows[clear].cash) : f.cash, put, spare, step, top, sells, sell: k.sell ? sells : 0, buffer: f.buffer };
+}
+const keyAt = (b, need) => keyWhen({ ...b, need });
+function keyNow(f = facts()) {
+  const b = keyBase(f), { k } = b, need = keyCash(k), w = keyAt(b, need), own = wayNow(f).own > 0, ready = f.steps.ready.done && !own;
+  const state = own ? 'own' : k.t === 'work' ? 'work' : ready ? 'ready' : f.left <= 0 && b.put <= 0 ? 'left' : !Number.isFinite(w.debt) ? 'debt' : k.t === 'live' && k.credit === 'u500' ? 'credit' : w.fund === Infinity ? 'far' : w.fund === 0 ? 'saved' : 'date';
+  const all = f.costlyDebt + b.buffer + need, frac = own || ready ? 1 : k.t === 'work' ? (k.proof + k.contract + 1) / 4 : all > 0 ? clamp(Math.min(f.cash + b.sell, b.buffer + need) / all, 0, 1) : 0;
+  return { ...b, need, w, state, frac, fund: clamp(f.cash + b.sell - b.buffer, 0, need), big: { own: 'You have it', work: 'Start today', ready: 'You are ready', left: 'Money left over first', debt: 'Debt plan first', credit: 'Credit first', far: 'Not at this pace', saved: 'The money is there', date: keyLong(w.fund) }[state] };
+}
+const keyLong = (n) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + n); return d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }); };
+const keyShort = (n) => (n === Infinity ? '' : n <= 0 ? 'Done' : monthLabel(n));
+function keyFar(need, b = keyBase()) { const n = keyAt(b, need).fund; return n === Infinity ? '' : n <= 0 ? 'Within reach now' : `About ${n < 12 ? plural(n, 'month') : `${plural(Math.floor(n / 12), 'year')}${n % 12 ? ` ${plural(n % 12, 'month')}` : ''}`} away`; }
+const KEY_PATH = 'M18 0a18 18 0 1 0 17 24H74V34H82V24H90V38H99V24H106a4 4 0 0 0 4-4V16a4 4 0 0 0-4-4H35A18 18 0 0 0 18 0ZM18 10a8 8 0 1 1 0 16a8 8 0 0 1 0-16Z';
+const keyArt = (frac, id) => `<svg class="fk-key" viewBox="-3 -3 116 45" aria-hidden="true"><defs><linearGradient id="${id}g" x2="0" y2="1"><stop stop-color="#fff0bd"/><stop offset=".45" stop-color="#f4c24d"/><stop offset="1" stop-color="#a86d0e"/></linearGradient><linearGradient id="${id}s"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><clipPath id="${id}c"><path d="${KEY_PATH}" clip-rule="evenodd"/></clipPath></defs><path d="${KEY_PATH}" fill="#0a2f24" fill-rule="evenodd" stroke="#f4c24d" stroke-width="1.300"/><g clip-path="url(#${id}c)"><rect class="fk-fill" width="${(Math.max(0.03, frac) * 110).toFixed(1)}" height="40" fill="url(#${id}g)"/><rect class="fk-shine" width="26" height="40" fill="url(#${id}s)"/></g></svg>`;
+// With a credit range most lenders turn down, the date is only when the money is there.
+const keyBy = (k) => (k.credit && !keyCreditOk(k) ? 'Money ready by' : 'Ready to buy by');
+// What to fix next: always one thing.
+function keyNext(x) {
+  const { k, f } = x; if (x.state === 'own') return ['Add to what you own', 'The first one is the hardest', 'goto-hold'];
+  if (k.t === 'work') return !k.contract ? ['Read your job contract', 'Check side work is allowed', 'goto-ready'] : ['Name three businesses with a problem you could fix', 'Free, about ten minutes', 'goto-ready'];
+  if (f.left <= 0) return ['Get to money left over', stepStatus(f, 'left'), 'money-numbers'];
+  if (x.state === 'debt') return ['Plan your debt payoff', 'Today\'s payments never clear it', 'money-tab', 'data-tab="plan"'];
+  if (keyBorrows(k) && !k.credit) return ['Look up your credit', k.t === 'live' ? 'Free. It decides how much cash you need' : 'Free. Lenders look at it first', 'goto-ready'];
+  if (f.costlyDebt > 0) return [`Keep clearing your ${cardsOnly() ? 'cards' : 'costly debt'}`, 'Then the same money builds your deal fund', 'money-tab', 'data-tab="plan"'];
+  if (!f.steps.buffer.done) return ['Fill your safety money', stepStatus(f, 'buffer'), 'goto-ready'];
+  if (!keyCreditOk(k)) return ['Lift your credit score', 'Pay on time and keep card balances low', 'goto-ready'];
+  if (x.fund < x.need) return ['Fill your deal fund', `${fmtMoney(x.need - x.fund)} to go`, 'goto-ready'];
+  return keyBorrows(k) && !k.proof ? ['Put your income papers in one folder', 'Pay stubs and tax returns', 'goto-ready'] : ['Find the right one', 'You can take your time', 'goto-finds', 'data-value=""'];
+}
+function keyChecks(x) {
+  const { k, f, w } = x, by = (n, a, b) => (n === Infinity ? '' : n <= 0 ? '' : ` ${a} <b>${monthLabel(n)}</b>${b || ''}.`);
+  if (k.t === 'work') return [{ ok: true, t: 'No cash needed', s: 'This one costs time. You can start while you clear your debts.' }, { ok: k.contract, t: 'Your job contract allows it', s: 'Read it before you offer anything.', tick: 'contract', say: 'I checked' }, { ok: k.proof, t: 'The deal is in writing', s: 'The percentage, how it is measured and when it ends.', tick: 'proof', say: 'It is signed' }];
+  const out = [{ ok: f.costlyDebt <= 0, t: 'Costly debt is gone', s: f.costlyDebt <= 0 ? 'Nothing at a high rate. Well done.' : `${fmtMoney(f.costlyDebt)} left.${w.debt === Infinity ? ' Today\'s payments never clear it.' : by(w.debt, 'Gone by')}` }, { ok: f.steps.buffer.done, t: `${cap(numWord(Number(money().bufferMonths) || 3))} months of bills are safe`, s: f.steps.buffer.done ? 'Leave this money alone when you buy.' : `${fmtMoney(f.cash)} of ${fmtMoney(x.buffer)}.${by(w.buffer, 'Full by')}` }];
+  if (keyBorrows(k)) out.push({ ok: keyCreditOk(k), t: 'Your credit is ready', s: keyCreditSay(k), credit: true });
+  out.push({ ok: f.costlyDebt <= 0 && f.steps.buffer.done && x.fund >= x.need, t: 'The deal fund is full', s: x.fund >= x.need ? (f.costlyDebt <= 0 && f.steps.buffer.done ? `All ${fmtMoney(x.need)} is there.` : `The ${fmtMoney(x.need)} is there. It counts once your debt is gone and your bills are safe.`) : `${fmtMoney(x.fund)} of ${fmtMoney(x.need)}.${by(w.fund, 'Full by')}` });
+  if (keyBorrows(k)) out.push({ ok: k.proof, t: 'You can prove your income', s: 'Pay stubs and two years of tax returns in one folder.', tick: 'proof', say: 'I have these' });
+  return out;
+}
+const numWord = (n) => ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] || String(n);
+function keyCreditSay(k) {
+  const live = k.t === 'live', d = live ? keyCash({ ...k, credit: '500' }) - keyCash({ ...k, credit: '580' }) : 0;
+  return { '': `Look it up, then tap a range. Your report is free at <a href="https://www.annualcreditreport.com" target="_blank" rel="noopener noreferrer">AnnualCreditReport.com</a>, and looking does not hurt your score. Many banks and card apps show the score itself.${live ? ' Until then, your date assumes 580 or more.' : ''}`,
+    u500: live ? 'Not yet. FHA home loans start at 500. Paying on time and clearing cards is the work.' : 'Most lenders will say no for now. Paying on time and clearing cards is the work.',
+    500: live ? `FHA asks for 10% down here, not 3.5%.${d > 0 ? ` That is about ${fmtMoney(d)} more to start.` : ''} Reaching 580 may save you months of saving.` : 'Many lenders will want more. Ask one what score they need before you offer.',
+    580: live ? 'Enough for 3.5% down on an FHA loan. Some lenders ask for more, so compare a few.' : 'Some lenders will want more. Ask one what score they need before you offer.', 620: live ? 'Above the FHA floor. Each lender sets its own line, so compare a few.' : 'A better place to ask from. Each lender sets its own line.' }[k.credit];
+}
+function keyHeroHTML(x, home) {
+  const { k } = x, label = { date: keyBy(k), saved: 'A few checks left', far: 'Put more toward it, or pick something smaller', left: 'Before anything else', debt: 'Today\'s payments never clear it', credit: 'Then the saving starts to count', work: 'No cash needed', ready: 'Every check is done', own: 'Something you own pays you' }[x.state];
+  return `<section class="fk-hero" aria-label="First Key"><div class="fk-box"><i class="fk-ray"></i>${keyArt(x.frac, home ? 'fka' : 'fkb')}</div><div class="fk-in">${home ? '<h2>First Key</h2>' : ''}${home ? `<p>${keyName(k)}${x.state === 'date' ? `, ${keyBy(k).toLowerCase()}` : `. ${label}`}</p>` : `<p>${keyName(k)}</p><p id="fk-label">${label}</p>`}<b class="fk-big" id="fk-big" aria-live="polite">${x.big}</b>${home ? '<button class="btn fk-gold" data-action="goto-key">Open my First Key</button>' : `<div class="fk-acts"><button class="btn" data-action="goto-key-pick">Choose something else</button>${k.t === 'live' ? '<button class="btn" data-action="key-building">Change the building</button>' : ''}</div>`}</div></section>`;
+}
+// On Own, beside the deals.
+function keyDoorHTML(f) {
+  if (!moneyReady()) return `<section class="fk-hero" aria-label="First Key"><div class="fk-box"><i class="fk-ray"></i>${keyArt(0.03, 'fka')}</div><div class="fk-in"><h2>First Key</h2><p>When could you own your first thing? Five rough numbers give you a date.</p><button class="btn fk-gold" data-action="money-numbers">Add my numbers</button></div></section>`;
+  return keyHeroHTML(keyNow(f), true);
+}
+const keyReadyRow = (x) => { const c = keyChecks(x); return goRow('goto-ready', 'Ready to buy?', keyNext(x)[0], `${c.filter((q) => q.ok).length} of ${c.length}`); };
+const keyPutSay = (x) => { if (!['date', 'far'].includes(x.state) || x.top <= 0) return ''; const more = Math.min(x.top, x.put + (x.top >= 1000 ? 200 : x.step * 5)), g = more - x.put; if (x.put >= x.top) return 'This is all of it, so leave some room for life.'; const n = keyAt({ ...x, put: more }, x.need).fund, d = x.w.fund - n; return d === Infinity ? `${fmtMoney(g)} more gives you a date: ${monthLabel(n)}.` : d > 0 && Number.isFinite(d) ? `${fmtMoney(g)} more gets you there ${plural(d, 'month')} sooner.` : ''; };
+const keyLegs = (x) => [[x.f.costlyDebt > 0 ? `Clear your ${cardsOnly() ? 'cards' : 'costly debt'}` : 'Costly debt is gone', x.f.costlyDebt > 0 ? 0 : 1, x.w.debt, x.f.costlyDebt > 0 ? `${fmtMoney(x.f.costlyDebt)} to go` : ''], [`${cap(numWord(Number(money().bufferMonths) || 3))} months of bills`, x.buffer > 0 ? x.f.cash / x.buffer : 0, x.w.buffer, `${fmtMoney(Math.min(x.f.cash, x.buffer))} of ${fmtMoney(x.buffer)}`], ['Deal fund', x.need > 0 ? x.fund / x.need : 1, x.w.fund, `${fmtMoney(x.fund)} of ${fmtMoney(x.need)}`]];
+function keyLegsHTML(x) {
+  const on = keyLegs(x).findIndex((l) => l[1] < 1);
+  return keyLegs(x).map((l, i) => `<li class="${l[1] >= 1 ? 'done' : i === on ? 'on' : ''}"><i>${l[1] >= 1 ? I.check : i + 1}</i><b>${l[0]}</b><em>${l[1] >= 1 ? 'Done' : keyShort(l[2]) || 'No date yet'}</em><span class="fk-bar"><u style="width:${(clamp(l[1], 0, 1) * 100).toFixed(1)}%"></u></span>${l[3] ? `<small>${l[3]}</small>` : ''}</li>`).join('');
+}
+const KEY_WORK = [['Name three businesses near you', 'Free, today'], ['Ask what one problem costs them', 'This week'], ['Offer to fix it for a share', 'Put the percentage in writing']];
+function keyHTML(f) {
+  const x = keyNow(f), { k } = x, work = k.t === 'work';
+  const slide = work || x.state === 'own' ? '' : x.top > 0 ? `<section class="ow-card fk-put"><label for="fk-put">${f.costlyDebt > 0 ? `Once your ${cardsOnly() ? 'cards are' : 'costly debt is'} gone, save each month` : 'Put toward it each month'}<strong id="fk-out">${fmtMoney(x.put)}</strong></label><input type="range" id="fk-put" data-key-put min="0" max="${x.top}" step="${x.step}" value="${x.put}" aria-valuetext="${fmtMoney(x.put)} a month"><p>${f.costlyDebt > 0 ? `You will have about ${fmtMoney(x.spare)} a month free by then, because the payments stop.` : `You have ${fmtMoney(x.spare)} left over each month.`} <b id="fk-gain">${keyPutSay(x)}</b></p></section>` : `<section class="ow-card"><h2>There is nothing left over to save yet</h2><p>${stepStatus(f, 'left')}. That comes first.</p><button class="btn btn-primary" data-action="money-numbers">See where it goes</button></section>`;
+  const sells = !work && x.state !== 'own' && x.sells >= 1 ? `<button class="go-row fk-sell" data-action="key-sell" role="switch" aria-checked="${k.sell}"><span><b>Count what I could sell</b><small>${fmtMoney(x.sells)} of gold, silver, crypto and shares today. Prices move, and selling can mean tax.</small></span><i class="fk-sw"></i></button>` : '';
+  const cost = k.t === 'rent' ? `<section class="ow-card fk-cost"><label for="fk-cost">What would it cost to buy?<small>$7,000 is only an example. Price a real one.</small></label><span class="dl-num">${money().currency === 'USD' ? '<i>$</i>' : ''}<input class="input" id="fk-cost" data-key-cost inputmode="decimal" autocomplete="off" value="${esc(plainNum(k.cost))}"></span></section>` : '';
+  const note = { live: `Based on ${k.deal ? 'the building you tried' : 'an example building'} at ${fmtMoney((k.deal || DEAL0).price)}. The cash is the down payment, closing costs, first repairs and three months of payments.`, biz: `Based on an example business at ${fmtMoney(DEAL0.bprice)}: 5% from you, 5% the seller waits for, the rest from a small business loan. Loan fees are extra, and many sellers will say no.`, rent: 'Find one customer before you buy. Leave money for repairs and insurance.', work: 'Get paid a share only for results you can measure.', pick: `Cash to start comes from ${k.pick?.kind === 'net' ? 'the price, paid in full' : 'the listing and our estimate'}. Check it is still for sale.` }[k.t];
+  return `<div class="ow fk"><div class="fk-two"><div class="fk-col">${keyHeroHTML(x)}${slide}${sells}${cost}</div>
+    <div class="fk-col">${x.state === 'own' ? goRow('goto-hold', 'What you own now', 'Pays you each month', fmtMoney(wayNow(f).own)) : keyReadyRow(x)}
+      <section class="ow-card"><h2>${work ? 'How it goes' : 'How you get there'}</h2><ol class="fk-legs" id="fk-legs">${work ? KEY_WORK.map((l, i) => `<li class="${i ? '' : 'on'}"><i>${i + 1}</i><b>${l[0]}</b><em></em><small>${l[1]}</small></li>`).join('') : keyLegsHTML(x)}</ol><p class="dl-small">${note}</p></section>
+      ${x.state === 'own' ? '' : '<button class="btn fk-gold" data-action="key-day">See the day you get there</button>'}</div></div>
+    <p class="money-fine">An estimate from your numbers, not a promise, a loan offer or advice. It assumes steady saving, no price rises and no surprises.</p></div>`;
+}
+function keyPaint() { const x = keyNow(), set = (q, v) => { const e = $(q); if (e && e.innerHTML !== v) e.innerHTML = v; }; set('#fk-big', x.big); set('#fk-out', fmtMoney(x.put)); set('#fk-gain', keyPutSay(x)); set('#fk-legs', keyLegsHTML(x)); }
+function keyPickHTML(f) {
+  const k = keyOf(), b = moneyReady() ? keyBase(f) : null, row = (t) => { const need = keyCash(k, t), name = t === 'pick' ? [keyName({ ...k, t }), 'The one you picked'] : [keyName({ ...k, t }), KEY_NAMES[t][1]], icon = t === 'pick' ? (k.pick.kind === 'home' ? 'live' : 'biz') : t; return `<button class="fk-opt" data-action="key-aim" data-value="${t}" aria-pressed="${k.t === t}"><svg viewBox="0 0 54 54" aria-hidden="true"><rect width="54" height="54" rx="14" fill="#0a2f24"/>${KEY_PICS[icon]}</svg><b>${name[0]}</b><small>${name[1]}</small><span><u>${need > 0 ? `About ${fmtMoney(need)} to start` : 'No cash to start'}</u><strong>${t === 'work' ? 'Start today' : t === 'live' && k.credit === 'u500' ? 'Credit first' : b ? keyFar(need, b) || 'Not at this pace' : ''}</strong></span></button>`; };
+  return `<div class="ow fk"><div class="fk-opts">${[...(k.pick ? ['pick'] : []), 'live', 'biz', 'rent', 'work'].map(row).join('')}</div><p>${goRow('goto-finds', 'Pick from real listings', 'Open any deal and make it your First Key', '', 'data-value=""')}</p><p class="money-fine">Example costs, and times worked out from your numbers. None of them is a promise.</p></div>`;
+}
+const KEY_RANGES = [['', 'Not sure'], ['u500', 'Under 500'], ['500', '500 to 579'], ['580', '580 to 619'], ['620', '620 or more']];
+function keyReadyHTML(f) {
+  const x = keyNow(f), { k } = x, c = keyChecks(x), n = c.filter((q) => q.ok).length, [t, s, act, at = ''] = keyNext(x), R = 2 * Math.PI * 40, here = act === 'goto-ready';
+  return `<div class="ow fk"><div class="fk-two"><div class="fk-col"><section class="ow-card fk-next"><svg viewBox="0 0 100 100" role="img" aria-label="${n} of ${c.length} ready"><circle cx="50" cy="50" r="40"/><circle class="on" cx="50" cy="50" r="40" transform="rotate(-90 50 50)" stroke-dasharray="${R.toFixed(1)}" stroke-dashoffset="${(R * (1 - n / c.length)).toFixed(1)}" ${n ? '' : 'opacity="0"'}/><text x="50" y="59">${n}/${c.length}</text></svg><div><p>${n === c.length ? 'Every check is done' : 'Do this next'}</p><h2>${t}</h2><p>${s}</p></div>${here ? '' : `<button class="btn btn-primary" data-action="${act}" ${at}>${act === 'goto-finds' ? 'See deals' : 'Open it'}</button>`}</section>${goRow('goto-key', 'First Key', keyName(k), x.state === 'date' ? monthLabel(x.w.fund) : '')}</div>
+    <div class="fk-col"><ul class="ow-card fk-checks">${c.map((q) => `<li class="${q.ok ? 'ok' : ''}"><i>${q.ok ? I.check : ''}</i><div><b>${q.t}<span class="sr-only">: ${q.ok ? 'done' : 'not yet'}</span></b><p>${q.s}</p>${q.credit ? `<div class="fk-chips" role="group" aria-label="Your credit score">${KEY_RANGES.map(([v, l]) => `<button data-action="key-credit" data-value="${v}" aria-pressed="${k.credit === v}">${l}</button>`).join('')}</div>` : q.tick ? `<div class="fk-chips"><button data-action="key-tick" data-value="${q.tick}" aria-pressed="${q.ok}">${q.ok ? 'Done' : q.say}</button></div>` : ''}</div></li>`).join('')}</ul></div></div>
+    ${dealRulesHTML()}<p class="money-fine">A checklist to get you ready, not a promise that a lender will say yes. Before any real offer, talk to a lender, an accountant and a lawyer.</p></div>`;
+}
+// How far a real listing is, and one tap to aim for it.
+const keyDealCash = (d, kind = deals.kind) => (kind === 'odd' ? null : kind === 'net' ? d.price : d.cash);
+function keyDealHTML(d, top) {
+  const cash = keyDealCash(d); if (!moneyReady() || !(cash > 0)) return ''; const k = keyOf(), on = k.t === 'pick' && k.pick.id === String(d.id), far = keyFar(cash);
+  return `<div class="fk-far"><span>For you<b>${far || 'Not at this pace'}</b></span>${on ? '<button class="btn" data-action="goto-key">Your First Key</button>' : `<button class="btn" data-action="key-from" data-id="${esc(d.id)}" data-top="${top ? 1 : ''}">Make this my First Key</button>`}</div>`;
+}
+function setKey(o, go) { money().key = cleanKey({ ...keyOf(), ...o }); save(); if (go) { ui.moneyTab = go; switchView('money'); $('#view').scrollTop = 0; } else render(); }
+const openKeyTab = (tab) => { if (ui.modal) closeModal(); ui.moneyTab = tab; switchView('money'); $('#view').scrollTop = 0; };
+function keyFromDeal() {
+  const d = dealNow(), a = d.kind === 'biz' ? dealBusiness(d) : dealRental(d), run = ui.dealRun;
+  if (d.kind === 'live' && !run) setKey({ t: 'live', deal: d }, 'key');
+  else setKey({ t: 'pick', pick: { id: run?.id || '', title: run?.title || (d.kind === 'biz' ? `A business at ${fmtMoney(d.bprice)}` : `A rental at ${fmtMoney(d.price)}`), cash: Math.round(a.cash), kind: d.kind === 'biz' ? 'biz' : 'home' } }, 'key');
+}
+function openKeyDay() {
+  const x = keyNow(), t = x.k.t === 'pick' ? (x.k.pick.kind === 'home' ? 'home' : 'biz') : x.k.t; ui.modal = 'key-day';
+  const say = { live: 'You live in one home. Rent from the other helps pay for the building.', home: 'A building with your name on it, and rent coming in.', biz: 'A business with your name on it, and customers already coming in.', rent: 'Something of yours, out earning while you are at work.', work: 'A share with your name on it, in writing.' }[t];
+  openModal(`<div class="fk-win"><i class="fk-light"></i>${[...Array(20)].map((_, i) => `<i class="fk-coin" style="left:${(i * 37) % 100}%;animation-delay:${(1.6 + ((i * 0.13) % 1.5)).toFixed(2)}s"></i>`).join('')}<div class="fk-lock">${keyArt(1, 'fkw')}</div><h2>You own it.</h2><p>${say}</p><p class="fk-when">${x.state === 'date' ? `${keyBy(x.k)} ${keyLong(x.w.fund)}, at ${fmtMoney(x.put)} a month` : x.state === 'work' ? 'You can start today' : ''}</p><button class="btn fk-gold" data-action="close-modal">Back to my plan</button></div>`);
 }
 
 /* ---------- Run the numbers on a real listing ---------- */
@@ -3141,7 +3299,8 @@ function dealRulesHTML() {
     ${list('Section 8 (Housing Choice Vouchers)', [`The housing authority pays its part straight to the owner. The tenant usually pays about 30% of their adjusted income. ${ruleLink('https://www.hud.gov/helping-americans/housing-choice-vouchers-tenants', 'HUD')}`, `The voucher amount is normally set between 90% and 110% of the local Fair Market Rent. ${cfr(503)}`, `Your rent must be in line with similar homes that have no voucher. ${cfr(507)}`, `The home is inspected before the lease starts, then at least every two years, or three for small rural authorities. ${cfr(405)}`, `If you are told to fix something and do not, the authority's payments stop. ${cfr(404)}`, `You choose and screen the tenant. ${cfr(307)} You cannot take extra rent on the side. ${cfr(451)}`])}
     ${list('Buying a home with rentals in it', [`FHA: as little as 3.5% down on 1 to 4 homes. ${ruleLink('https://www.hud.gov/helping-americans/loans', 'HUD')}`, `VA, if you served and qualify: no down payment, up to 4 homes, and you must live there. A funding fee may apply. ${ruleLink('https://www.va.gov/housing-assistance/home-loans/loan-types/purchase-loan/', 'VA')}`, `Fannie Mae loans: move in within 60 days and stay at least a year. ${guide('b2-1.1-01/occupancy-types')}`, `Lenders may count 75% of the rent when they decide what you can afford, with limits for new landlords. ${guide('b3-3.8-02/rental-income-subject-property')}`, `Saying you will live there when you will not is listed as mortgage fraud. ${guide('a3-4-03/preventing-detecting-and-reporting-mortgage-fraud')}`])}
     ${list('Buying a business with an SBA loan', ['A first purchase needs at least 10% put in. It cannot be waived.', 'The seller can lend up to half of that, but only if they are paid nothing until the SBA loan is finished.', `Profit has to cover the loan payments at least ${SBA_COVER} times.`, 'Anyone owning 20% or more guarantees the whole loan personally. All owners must be US citizens or nationals living in the US.', 'You can hire a manager, but you must stay involved in the big decisions. These loans cannot be used to buy rentals.', `All from ${ruleLink('https://www.sba.gov/document/sop-50-10-lender-development-company-loan-programs', 'SBA rulebook 50 10 8.1')}.`])}
-    <p><b>Ask a lender about:</b> the credit score you need, the extra test for three and four home buildings, and the down payment on a rental you will not live in.</p></details>`;
+    ${list('Credit scores for an FHA home loan', [`580 or more: as little as 3.5% down. 500 to 579: at least 10% down. Under 500: not eligible. ${ruleLink('https://www.hud.gov/sites/documents/10-29ml.pdf', 'HUD letter 10-29')} HUD's help pages still said the same on January 1, 2027.`, 'With three different scores, lenders use the middle one. With two, the lower one. Each lender can ask for more.'])}
+    <p><b>Ask a lender about:</b> the credit score they want, the extra test for three and four home buildings, and the down payment on a rental you will not live in.</p></details>`;
 }
 function moneyDealHTML(f) {
   const d = dealNow(), biz = d.kind === 'biz', live = d.kind === 'live', a = dealAnswer();
@@ -3151,7 +3310,7 @@ function moneyDealHTML(f) {
   return `<div class="ow dl">${runNote()}<p class="ow-lead"><b>${biz ? 'Would this business free you, or hire you?' : live ? 'What would your own home really cost you?' : 'Would this rental really pay you?'}</b>${ui.dealRun ? '' : ' Start with the example, then type in a real listing.'}</p>
     <div class="dl-pin" id="dl-pin" aria-hidden="true">${dealBigHTML(a)}</div>
     <div class="dl-grid">${dealMax(d.kind)}<section class="ow-card dl-in" aria-label="The deal">${dealSeg('kind', 'What are you looking at', [['live', 'Live in one, rent the rest'], ['rent', 'Rental'], ['biz', 'Business']])}${rows}${more}</section>
-      <section class="ow-card dl-out" aria-label="What it comes to"><div id="dl-out">${dealOutHTML(a)}</div><p class="dl-stage">${dealStage(f)}</p><div class="td-acts"><button class="btn btn-primary" data-action="deal-save">${I.plus}Put it on my board</button><button class="btn btn-ghost" data-action="goto-starts">I don't have that kind of cash</button></div></section></div>
+      <section class="ow-card dl-out" aria-label="What it comes to"><div id="dl-out">${dealOutHTML(a)}</div><p class="dl-stage">${dealStage(f)}</p><div class="td-acts"><button class="btn btn-primary" data-action="deal-save">${I.plus}Put it on my board</button><button class="btn" data-action="key-deal">Make this my First Key</button><button class="btn btn-ghost" data-action="goto-starts">I don't have that kind of cash</button></div></section></div>
     ${dealRulesHTML()}<p class="money-fine">Example numbers until you change them, and estimates after that. Real rent, repairs, rates and taxes will differ. Sums to run, not investment, legal or tax advice.</p></div>`;
 }
 function dealPaint() { const a = dealAnswer(), d = dealNow(), o = $('#dl-out'), p = $('#dl-pin'); if (o) o.innerHTML = dealOutHTML(a); if (p) p.innerHTML = dealBigHTML(a); $$('[data-deal-hint]').forEach((el) => { el.textContent = dealHint(el.dataset.dealHint, d); }); }
@@ -3272,11 +3431,11 @@ function findCardHTML(f = facts()) {
   const kind = deals.kind, d = deals.data[kind].list[0], x = findSays(kind, d, fmtMoney), biz = kind === 'biz';
   if (findSlim()) return `<p class="fd-rank">Your top pick</p><div class="fd-cap"><h3>${esc(cut(d.title, 60))}</h3><p class="fd-where">${esc(biz ? [x.where, x.short].join(', ') : `${d.addr}, ${d.city}`)}</p><p class="fd-big"><b>${fmtMoney(d.left)}</b> could be left for you each month</p></div>
     <div class="fd-mix">${biz ? '' : findPicHTML(d)}<div class="fd-two"><div><b>${fmtMoney(d.cash)}</b>${biz && !d.stated ? 'to start, if half down' : 'cash to start'}</div><div><b>${fmtMoney(d.price)}</b>price</div></div></div>
-    ${f.costlyDebt > 0 ? `<p class="fd-why">${findLock(f)}</p>` : ''}${findActs(d, true)}${findMsg(d, x, f, true)}
+    ${f.costlyDebt > 0 ? `<p class="fd-why">${findLock(f)}</p>` : ''}${keyDealHTML(d, true)}${findActs(d, true)}${findMsg(d, x, f, true)}
     <details class="fd-how"><summary>${biz ? "Seller's figures, not checked" : 'An estimate, not a promise'}</summary><p>${esc(x.tags.join('. '))}.</p><p>${esc(x.why)}</p><p>${esc(x.foot)}</p></details>`;
   return `${biz ? '' : findPicHTML(d)}<p class="fd-rank">Your top pick</p><h3>${esc(cut(d.title, 70))}</h3><p class="fd-where">${esc(x.where)}</p><div class="fd-tags">${x.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>
     <p class="fd-big"><b>${fmtMoney(d.left)}</b>could be left for you each month</p><div class="fd-two"><div><b>${fmtMoney(d.cash)}</b>${biz && !d.stated ? 'cash to start, if half down' : 'cash to start'}</div><div><b>${fmtMoney(d.price)}</b>price</div></div>
-    <p class="fd-why">${esc(x.why)}${findLock(f)}</p>${findActs(d, true)}${findMsg(d, x, f, true)}
+    <p class="fd-why">${esc(x.why)}${findLock(f)}</p>${keyDealHTML(d, true)}${findActs(d, true)}${findMsg(d, x, f, true)}
     <p class="fd-foot">${esc(x.foot)}</p>`;
 }
 function findRow(d, f) {
@@ -3284,7 +3443,7 @@ function findRow(d, f) {
   const kind = deals.kind, biz = kind === 'biz', open = deals.open === d.id, x = findSays(kind, d, fmtMoney), num = (v, l) => `<span class="fd-num"><b>${v}</b>${l}</span>`;
   const nums = d.left === null ? num(fmtMoney(d.price), 'price') : findGood(d) || d.left >= 0 ? num(fmtMoney(d.left), findSlim() ? 'a month' : 'left a month') + num(fmtMoney(d.cash), 'to start') : num(fmtMoney(-d.left), 'short a month') + num(fmtMoney(d.price), 'price');
   return `<article class="fd-row${open ? ' open' : ''}"><button class="fd-hit" data-action="finds-open" data-id="${esc(d.id)}" aria-expanded="${open}">${findThumb(d)}<span class="fd-nm${biz ? '' : ' hm'}"><b>${esc(cut(d.title, 62))}</b><small>${esc(biz ? x.where : `${d.addr}, ${d.city}`)}</small><small class="fd-tag${findGood(d) ? '' : ' off'}">${esc(x.short)}</small></span><span class="fd-nums">${nums}</span><svg class="fd-chev" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 7l5 5 5-5"/></svg></button>
-    ${open ? `<div class="fd-body">${!biz && ['', 'fix'].includes(d.mark) ? findPicHTML(d) : ''}<p>${esc(x.why)}${findLock(f)}</p><p>Asking price <b>${fmtMoney(d.price)}</b>.${d.days ? ` Listed ${plural(d.days, 'day')}.` : ''}</p>${findActs(d)}${findMsg(d, x, f)}<p class="fd-foot">${esc(x.foot)}</p></div>` : ''}</article>`;
+    ${open ? `<div class="fd-body">${!biz && ['', 'fix'].includes(d.mark) ? findPicHTML(d) : ''}<p>${esc(x.why)}${findLock(f)}</p><p>Asking price <b>${fmtMoney(d.price)}</b>.${d.days ? ` Listed ${plural(d.days, 'day')}.` : ''}</p>${keyDealHTML(d)}${findActs(d)}${findMsg(d, x, f)}<p class="fd-foot">${esc(x.foot)}</p></div>` : ''}</article>`;
 }
 function findListHTML(f = facts()) {
   if (isExtra()) return extraList(f);
@@ -3363,13 +3522,13 @@ function extraCard(f) {
   if (deals.kind === 'odd') return `<p class="fd-rank">Off the usual path</p>${wrap(`<h3>Ways to own income most people never hear about</h3><p class="${slim ? 'fd-where' : 'fd-why'}">What each one takes, what can go wrong, and the first step.</p>`)}${slim ? '' : `<div class="fd-tags"><span>${ODD.length} ideas</span><span>${ODD.filter((d) => d.cash <= 5000).length} from about $5,000 or less</span></div>`}<p class="fd-why">Looking into any of these is free.${findLock(f)}</p><p class="fd-foot">Dollar amounts are rough starting points, not quotes.</p>`;
   const d = netTop(); if (!d) return `<p class="fd-rank">Online businesses</p>${wrap('<h3>No steady one matches</h3><p class="fd-where">Loosen a filter to see more.</p>')}<div class="td-acts"><button class="btn" data-action="finds-clear">Clear filters</button></div>`;
   const big = `<p class="fd-big"><b>${fmtMoney(d.left)}</b>${slim ? ' ' : ''}profit a month, before paying yourself</p>`, two = `<div class="fd-two"><div><b>${fmtMoney(d.price)}</b>price</div><div><b>${plural(Math.round(d.price / d.left), 'month')}</b>to earn the price back, if profit holds</div></div>`, risk = d.risk ? `<p class="fd-why"><b>A risk the ad names:</b> ${esc(d.risk)}</p>` : '';
-  if (slim) return `<p class="fd-rank">Your top pick</p>${wrap(`<h3>${esc(d.title)}</h3><p class="fd-where">${netHours(d)}, ${netTrend(d).toLowerCase()}</p>${big}`)}${two}${f.costlyDebt > 0 ? `<p class="fd-why">${findLock(f)}</p>` : ''}${extraActs(d)}<details class="fd-how"><summary>Seller's figures, not checked</summary><p>${netWhy(d)}</p>${risk}<p>${NET_FOOT}</p></details>`;
-  return `<p class="fd-rank">Your top pick</p><h3>${esc(d.title)}</h3><div class="fd-tags">${[netTrend(d), netHours(d), d.since ? `Since ${d.since}` : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('')}</div>${big}${two}<p class="fd-why">${netWhy(d)}${findLock(f)}</p>${risk}${extraActs(d)}<p class="fd-foot">${NET_FOOT}</p>`;
+  if (slim) return `<p class="fd-rank">Your top pick</p>${wrap(`<h3>${esc(d.title)}</h3><p class="fd-where">${netHours(d)}, ${netTrend(d).toLowerCase()}</p>${big}`)}${two}${f.costlyDebt > 0 ? `<p class="fd-why">${findLock(f)}</p>` : ''}${keyDealHTML(d, true)}${extraActs(d)}<details class="fd-how"><summary>Seller's figures, not checked</summary><p>${netWhy(d)}</p>${risk}<p>${NET_FOOT}</p></details>`;
+  return `<p class="fd-rank">Your top pick</p><h3>${esc(d.title)}</h3><div class="fd-tags">${[netTrend(d), netHours(d), d.since ? `Since ${d.since}` : ''].filter(Boolean).map((t) => `<span>${t}</span>`).join('')}</div>${big}${two}<p class="fd-why">${netWhy(d)}${findLock(f)}</p>${risk}${keyDealHTML(d, true)}${extraActs(d)}<p class="fd-foot">${NET_FOOT}</p>`;
 }
 function extraRow(d, f) {
   const web = deals.kind === 'net', open = deals.open === d.id, num = (v, l) => `<span class="fd-num"><b>${v}</b>${l}</span>`, risky = web ? ['fall', 'new', 'job'].includes(d.mark) : d.risk !== 'Medium';
   const tag = web ? netTag(d) : `${d.pay === 'soon' ? 'Could pay soon' : 'Pays later'}, ${d.risk === 'Long shot' ? 'a long shot' : d.risk.toLowerCase() + ' risk'}`;
-  const body = web ? `<p>${netWhy(d)}${findLock(f)}</p><p>At this profit it would take about <b>${plural(Math.round(d.price / d.left), 'month')}</b> to earn the price back.</p>${d.risk ? `<p><b>A risk the ad names:</b> ${esc(d.risk)}</p>` : ''}${extraActs(d)}<p class="fd-foot">${NET_FOOT}</p>`
+  const body = web ? `<p>${netWhy(d)}${findLock(f)}</p><p>At this profit it would take about <b>${plural(Math.round(d.price / d.left), 'month')}</b> to earn the price back.</p>${d.risk ? `<p><b>A risk the ad names:</b> ${esc(d.risk)}</p>` : ''}${keyDealHTML(d)}${extraActs(d)}<p class="fd-foot">${NET_FOOT}</p>`
     : `<p>${d.why}${findLock(f)}</p><p><b>What can go wrong:</b> ${d.bad}</p><p><b>First step:</b> ${d.step}</p>${extraActs(d)}<p class="fd-foot">A general guide. Rules differ by county and change, so check the official page.</p>`;
   return `<article class="fd-row${open ? ' open' : ''}"><button class="fd-hit" data-action="finds-open" data-id="${esc(d.id)}" aria-expanded="${open}"><span class="fd-th"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${extraIcon(d)}"/></svg></span><span class="fd-nm"><b>${esc(d.title)}</b><small>${web ? netHours(d) + (d.since ? `, since ${d.since}` : '') : d.one}</small><small class="fd-tag${risky ? ' off' : ''}">${tag}</small></span><span class="fd-nums">${web ? num(fmtMoney(d.left), 'profit a month') + num(fmtMoney(d.price), 'price') : num(fmtMoney(d.cash), d.cash === 100 ? 'or so to enter' : 'or so to start')}</span><svg class="fd-chev" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 7l5 5 5-5"/></svg></button>
     ${open ? `<div class="fd-body">${body}</div>` : ''}</article>`;
@@ -3462,7 +3621,7 @@ function moneyStepHTML(f) {
     ${s.frac > 0 ? `<div class="cover thin"><i class="pay" style="width:${(s.frac * 100).toFixed(1)}%"></i></div>` : ''}
     ${planSays() ? `<p class="money-plan">${planSays()}</p>` : ''}
     <ol class="money-how">${step.how.map((h) => `<li>${h}</li>`).join('')}</ol>
-    <div class="one-foot"><span class="one-for">${stepStatus(f, step.id)}</span><span class="grow"></span>${step.id === 'left' ? `<button class="btn" data-action="goto-ideas">See ideas</button>` : step.id === 'stream' || step.id === 'cover' ? `<button class="btn" data-action="goto-own">Ways to own</button>` : ''}${act}</div></section>`;
+    <div class="one-foot"><span class="one-for">${stepStatus(f, step.id)}</span><span class="grow"></span>${step.id === 'left' ? `<button class="btn" data-action="goto-ideas">See ideas</button>` : step.id === 'ready' || step.id === 'stream' ? `<button class="btn" data-action="goto-key">First Key</button>` : step.id === 'cover' ? `<button class="btn" data-action="goto-own">Ways to own</button>` : ''}${act}</div></section>`;
 }
 function gapHTML(f) {
   const base = freedomNow(), list = moversOf(base), m = money();
@@ -4136,6 +4295,9 @@ function renderMoney() {
   if (ui.moneyTab === 'worth') return moneyWorthHTML();
   if (ui.moneyTab === 'ideas') return moneyIdeasHTML(f);
   if (ui.moneyTab === 'own') return ownHomeHTML(f);
+  if (ui.moneyTab === 'key') return keyHTML(f);
+  if (ui.moneyTab === 'ready') return keyReadyHTML(f);
+  if (ui.moneyTab === 'keypick') return keyPickHTML(f);
   if (ui.moneyTab === 'hold') return holdHTML(f);
   if (ui.moneyTab === 'deal') return moneyDealHTML(f);
   if (ui.moneyTab === 'starts') return waysHTML(f);
@@ -6083,7 +6245,7 @@ const HOMES = [
 const bld = (n, c) => HOMES[n](c);
 const pines=(x,y,n,s=1)=>[...Array(n)].map((_,i)=>{const h=(22+(Math.abs(i*13+x)%4)*6)*s,px=x+i*13*s,py=y+((i*7)%3)*3;return `<path d="M${px} ${py-h}l${6*s} ${h}h${-12*s}z" fill="var(--pine)"/>`;}).join('');
 const ROAD = 'M60 640H890C1045 640 1045 370 890 370H290C150 370 150 180 290 180H850C915 180 955 172 1002 146';
-const ROAD_STOPS = [[150, 640, 'know', 'Know your numbers'], [385, 640, 'left', 'Money left over'], [630, 640, 'starter', 'One month of safety'], [868, 640, 'debt', 'Costly debt'], [775, 370, 'buffer', 'Full safety buffer'], [345, 370, 'stream', 'First income stream'], [590, 180, 'cover', 'Freedom'], [1072, 170, 'dream', 'Dream life']];
+const ROAD_STOPS = [[150, 640, 'know', 'Know your numbers'], [385, 640, 'left', 'Money left over'], [630, 640, 'starter', 'One month of safety'], [868, 640, 'debt', 'Costly debt'], [775, 370, 'buffer', 'Full safety buffer'], [560, 370, 'ready', 'Ready to buy'], [345, 370, 'stream', 'First Key'], [590, 180, 'cover', 'Freedom'], [1072, 170, 'dream', 'Dream life']];
 const PB_DEFS = '<defs><linearGradient id="pb-br" x1="0" x2="1"><stop offset="0" stop-color="#a8712f"/><stop offset=".35" stop-color="#ffe3a6"/><stop offset=".6" stop-color="#dca450"/><stop offset="1" stop-color="#875a25"/></linearGradient><linearGradient id="pb-st" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfd6e0"/><stop offset=".5" stop-color="#7f8a9c"/><stop offset="1" stop-color="#4b5567"/></linearGradient><linearGradient id="pb-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--s1)"/><stop offset=".6" stop-color="var(--s2)"/><stop offset="1" stop-color="var(--s3)"/></linearGradient><radialGradient id="pb-gl"><stop offset="0" stop-color="var(--sun)" stop-opacity=".65"/><stop offset="1" stop-color="var(--sun)" stop-opacity="0"/></radialGradient><linearGradient id="pb-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--mist)" stop-opacity="0"/><stop offset=".45" stop-color="var(--mist)"/><stop offset="1" stop-color="var(--mist)" stop-opacity="0"/></linearGradient>'
   + '<linearGradient id="pb-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".45" stop-color="#eab540"/><stop offset="1" stop-color="#b87a14"/></linearGradient><linearGradient id="pb-silver" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbfdff"/><stop offset=".45" stop-color="#bcc7d6"/><stop offset="1" stop-color="#7c899c"/></linearGradient><clipPath id="pb-coinclip"><circle r="26"/></clipPath><linearGradient id="pb-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".4" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient><linearGradient id="pb-water" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--w1)"/><stop offset=".55" stop-color="var(--w3)"/><stop offset="1" stop-color="var(--w2)"/></linearGradient><linearGradient id="pb-jetb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c3cddb"/></linearGradient><radialGradient id="pb-pool"><stop offset="0" stop-color="#ffdf9e" stop-opacity=".5"/><stop offset="1" stop-color="#ffdf9e" stop-opacity="0"/></radialGradient></defs>';
 
@@ -6169,8 +6331,8 @@ function treasuryArt() {
 }
 function stopText(f, id) {
   const s = f.steps[id];
-  return { know: s.done ? 'Done' : 'Start here', left: f.left > 0 ? `${fmtMoney(f.left)} a month` : s.short ? `${fmtMoney(s.short)} short` : 'Not yet', starter: s.done ? `${fmtMoney(f.essentials)} saved` : f.essentials ? `${fmtMoney(s.short)} to go` : 'Not yet', debt: !moneyReady() ? 'Not yet' : s.done ? 'None left' : `${fmtMoney(f.costlyDebt)} to clear`, buffer: s.done ? `${fmtMoney(f.buffer)} saved` : f.essentials ? `${fmtMoney(s.short)} to go` : 'Not yet',
-    stream: s.done ? `${fmtMoney(f.earned)} a month` : 'Nothing earning yet', cover: f.essentials ? `Streams cover ${fmtMoney(f.earned)} of ${fmtMoney(f.essentials + f.mins)} a month` : 'Streams cover your essentials', dream: f.goal ? `${fmtMoney(f.goal)} a month` : 'Set your goal' }[id];
+  return { ready: s.done ? 'Done' : !moneyReady() ? 'Not yet' : 'Your deal fund', know: s.done ? 'Done' : 'Start here', left: f.left > 0 ? `${fmtMoney(f.left)} a month` : s.short ? `${fmtMoney(s.short)} short` : 'Not yet', starter: s.done ? `${fmtMoney(f.essentials)} saved` : f.essentials ? `${fmtMoney(s.short)} to go` : 'Not yet', debt: !moneyReady() ? 'Not yet' : s.done ? 'None left' : `${fmtMoney(f.costlyDebt)} to clear`, buffer: s.done ? `${fmtMoney(f.buffer)} saved` : f.essentials ? `${fmtMoney(s.short)} to go` : 'Not yet',
+    stream: s.done ? `${fmtMoney(wayNow(f).own)} a month` : 'Nothing you own pays yet', cover: f.essentials ? `Streams cover ${fmtMoney(f.earned)} of ${fmtMoney(f.essentials + f.mins)} a month` : 'Streams cover your essentials', dream: f.goal ? `${fmtMoney(f.goal)} a month` : 'Set your goal' }[id];
 }
 const pieceNow = () => (Object.hasOwn(PIECES, money().piece) ? money().piece : 'lantern');
 const PLACE = ['Humble cabin', 'Cottage', 'Family home', 'Modern villa', 'Luxury estate'];
@@ -6670,6 +6832,17 @@ document.addEventListener('click', (e) => {
       case 'goto-ways': return openWays(false);
       case 'ways-show': ui.waysLittle = !!actEl.dataset.value; ui.startOpen = undefined; render(); return $(`[data-action="ways-show"][data-value="${actEl.dataset.value}"]`)?.focus({ preventScroll: true });
       case 'goto-hold': ui.moneyTab = 'hold'; return switchView('money');
+      case 'goto-key': return openKeyTab('key');
+      case 'goto-ready': return openKeyTab('ready');
+      case 'goto-key-pick': return openKeyTab('keypick');
+      case 'key-aim': return setKey({ t: actEl.dataset.value, proof: false, contract: false }, 'key');
+      case 'key-credit': { const v = actEl.dataset.value; setKey({ credit: v }); $(`[data-action="key-credit"][data-value="${v}"]`)?.focus({ preventScroll: true }); return; }
+      case 'key-tick': { const v = actEl.dataset.value; if (!['proof', 'contract'].includes(v)) return; setKey({ [v]: !keyOf()[v] }); $(`[data-action="key-tick"][data-value="${v}"]`)?.focus({ preventScroll: true }); return; }
+      case 'key-sell': setKey({ sell: !keyOf().sell }); $('[data-action="key-sell"]')?.focus({ preventScroll: true }); return;
+      case 'key-from': { const d = findGet(actEl.dataset.id), cash = d && keyDealCash(d); if (!(cash > 0)) return; return setKey({ t: 'pick', proof: false, pick: { id: d.id, title: deals.kind === 'home' && d.addr ? `${d.title || 'Building'}, ${d.addr}` : d.title, cash, kind: deals.kind } }, 'key'); }
+      case 'key-deal': return keyFromDeal();
+      case 'key-building': { const d = keyOf().deal; openDeal('live'); if (d) { money().deal = { ...d, kind: 'live' }; save(); render(); } return; }
+      case 'key-day': return openKeyDay();
       case 'goto-statement': return gotoStatement();
       case 'num-open': return openNum(actEl.closest('[data-num]').dataset.num);
       case 'deal-run': return runDeal(actEl.dataset.id);
@@ -6797,6 +6970,8 @@ document.addEventListener('input', (e) => {
   if (t.dataset.log) { ui.logDraft[t.dataset.log] = t.value; const e = $('#log-error'); if (e) e.textContent = ''; return; }
   if (t.dataset.move) { const m = movesNow().find((x) => x.id === t.dataset.move), x = Number(t.value); (ui.moveX ||= {})[t.dataset.move] = x; if (m) { $('.bm-gains').innerHTML = gainsHTML(m, x); $('#bm-text').innerHTML = slideText(m, x); t.setAttribute('aria-valuetext', `${fmtMoney(x)} a month`); } return; }
   if (t.dataset.deal || t.dataset.dealSlide) return dealInput(t);
+  if (t.matches('[data-key-put]')) { money().key = cleanKey({ ...keyOf(), put: Number(t.value) }); t.setAttribute('aria-valuetext', `${fmtMoney(t.value)} a month`); save(); return keyPaint(); }
+  if (t.matches('[data-key-cost]')) { const n = parseAmount(t.value), ok = n !== null && n !== '' && n > 0 && n <= 5e6; if (!ok) return t.setAttribute('aria-invalid', 'true'); t.removeAttribute('aria-invalid'); money().key = cleanKey({ ...keyOf(), cost: n }); save(); return keyPaint(); }
   if (t.dataset.wi) { const k = t.dataset.wi; ui.wi[k] = Number(t.value) || 0; ui.wiAsk = false; t.setAttribute('aria-valuetext', wiOut(k)); $(`output[for="wi-${k}"]`).textContent = wiOut(k); return wiRefresh(); }
   if (t.dataset.money) {
     const [head, id] = t.dataset.money.split('.');
