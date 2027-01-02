@@ -7157,11 +7157,29 @@ dayTurn();
 loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'ready' : 'unavailable'; if (covers.size) render(); }).finally(() => startBackups().then(startCloud));
 // The landing page opens the app at one of these doors. A door works once, and never reopens the quick start for someone who has a board.
 const door = location.hash.slice(1);
-if (['start', 'open', 'money', 'work', 'life', 'play', 'debts', 'own'].includes(door)) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+// From the end of a game: [page, what to light up, what to do there, part of My numbers]. Each one is a single real step.
+const STEP_DOORS = { pay: ['plan', '[data-action="debt-pay"]', 'Log your latest card payment here.'], high: ['plan', '.mtable tbody tr', 'Put $25 extra on the debt at the top, then log it.'], extra: ['plan', '[data-money="extraDebt"]', 'Choose one extra amount you can pay every month.'],
+  save: ['numbers', '[data-money="cash"]', 'Move $20 to savings, then type your new total here.', 'goal'], rates: ['numbers', '[data-num="debts"]', 'Type the rate on every debt. It is on your statement.', 'debts'], terms: ['numbers', '[data-num="bills"]', 'Read one contract you signed. Look for the fee to leave.', 'bills'],
+  deal: ['finds', '', 'Open one listing and run its numbers.'], run: ['deal', '', 'Try a real price, rent and repairs, then see what is left.'], pick: ['keypick', '', 'Choose the first thing you want to own.'], key: ['key', '.fk-put', 'Choose how much goes toward your First Key each month.'],
+  safe: ['ready', '.fk-checks li:nth-child(2)', 'This is how close you are to three safe months.'], way: ['hold', '', 'This is how much of your bills your own income covers.'], ways: ['starts', '', 'Pick one way in that fits the hours you have.'] };
+function openStep(id) {
+  let [tab, at, say, part] = STEP_DOORS[id], find = () => at && $(at); if (part) ui.numOpen = part; if (tab === 'deal') openDeal('live'); else if (tab === 'starts') openStarts(); else { ui.moneyTab = tab; switchView('money'); }
+  if (needsNumbers()) return toast('Add your numbers first. It takes about two minutes.', { action: 'OK' });
+  if (['pay', 'high', 'extra', 'rates'].includes(id)) { // the plan can be set to smallest first, so the highest rate is looked up, not assumed
+    const top = money().debts.filter((d) => Number(d.balance) > 0).sort((a, b) => (Number(b.rate) || 0) - (Number(a.rate) || 0))[0];
+    if (!top) { at = ''; say = 'Nothing owed here. If you have a card or a loan, add it in My numbers.'; } else if (id === 'high') { const name = top.name || 'the highest rate'; say = `Put $25 extra on ${name}, then log it.`; find = () => $$('.mtable tbody tr').find((r) => r.textContent.includes(name)); }
+  }
+  // After the first redraws are over, or the light would go out with them.
+  setTimeout(() => { const e = find(); if (!e) return; const lit = e.matches('button,input,tr,li') ? e : e.closest('section') || e; lit.scrollIntoView({ block: lit.offsetHeight > innerHeight * 0.6 ? 'start' : 'center' }); lit.classList.add('step-lit'); setTimeout(() => lit.classList.remove('step-lit'), 6000); }, 700);
+  toast(say, { action: 'Got it' });
+}
+const stepDoor = door.startsWith('step-') && Object.hasOwn(STEP_DOORS, door.slice(5)) ? door.slice(5) : '';
+if (stepDoor || ['start', 'open', 'money', 'work', 'life', 'play', 'debts', 'own'].includes(door)) try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
 if (!state.settings.onboarded) {
   openWelcome();
   if (QS_PATHS.some((p) => p.id === door)) qsPath(door); else if (door === 'open') { ui.welcome.step = 'open'; renderWelcome(); }
 }
+else if (stepDoor) openStep(stepDoor);
 else if (door === 'play') switchView('play'); // back from the game city
 else if (door === 'debts') { ui.moneyTab = 'numbers'; ui.numOpen = 'debts'; switchView('money'); $('[data-num="debts"]')?.scrollIntoView({ block: 'start' }); } // from The Fine Print
 else if (door === 'own') { ui.moneyTab = 'own'; switchView('money'); } // from The Flip
