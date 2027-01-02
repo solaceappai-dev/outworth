@@ -4792,7 +4792,7 @@ function paletteCommands() {
     { group: 'Actions', icon: I.money, t: 'My way out: what you own now', run: () => { ui.moneyTab = 'hold'; switchView('money'); } },
     { group: 'Actions', icon: I.money, t: 'Check a deal: rental, Section 8 or business', run: () => openDeal() },
     { group: 'Actions', icon: I.money, t: 'Ways in with little cash', run: openStarts },
-    { group: 'Actions', icon: I.spark, t: 'Play The Way Out: ten missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
+    { group: 'Actions', icon: I.spark, t: 'Play The Way Out: eleven missions, one city', run: () => { cityReady(); location.href = 'play/city-map/index.html'; } },
     { group: 'Actions', icon: I.money, t: 'Your best deals: businesses, buildings, online and unusual', run: () => openFinds() },
     { group: 'Actions', icon: I.money, t: 'Side income ideas from my skills', run: openIdeas },
     { group: 'Actions', icon: I.spark, t: state.settings.quotesHidden ? 'Show the quotes on Do' : 'Hide the quotes on Do', run: () => commit(() => { state.settings.quotesHidden = !state.settings.quotesHidden; }) },
@@ -6498,7 +6498,7 @@ function renderPlay() {
       <div class="pieces" role="group" aria-label="Choose your piece">${Object.keys(PIECES).map((k) => `<button data-action="piece" data-piece="${k}" aria-pressed="${k === now}" aria-label="${k}" title="${cap(k)}"><svg viewBox="-20 -49 40 57">${PIECES[k]}</svg></button>`).join('')}</div>
       ${w.rows.length && w.missing.length && !money().market.on ? '<button class="btn" data-action="goto-worth">Set prices</button>' : ''}${money().market.on && wantsPrice().length ? `<button class="btn ${ui.pricing ? 'busy' : ''}" data-action="prices-refresh" ${ui.pricing ? 'disabled' : ''}>${I.review}Refresh prices</button>` : ''}</div></section>
     <p class="inline-note pb-note">Bigger stacks mean more value. Select anything on the board to open it.${w.rows.some((r) => ['XAU', 'XAG'].includes(assetType(r.a).metal) || r.a.type === 'crypto') ? ' Coin designs are Outworth\'s own. Prices <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a> and gold-api.com.' : ''}</p>
-    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, build a night crew, fly out. Ten missions, one city.</span><i>Enter the city</i></span></a></div>`;
+    <a class="wo-door" href="play/city-map/index.html"><img src="play/city.jpg" alt="" width="1280" height="560" loading="lazy"><span class="wo-in"><small>The Way Out</small><b>Play the missions</b><span>Crack the vault, make the deal, build a night crew, fly out. Eleven missions, one city.</span><i>Enter the city</i></span></a></div>`;
 }
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 // The game city lights up from real progress: 0 clearing debt, 1 costly debt gone, 2 owned income covers your life. Only that digit, and whether savings have grown, a debt has its rate, something owned pays or side income was logged (0 or 1 each), are shared with it.
