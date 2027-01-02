@@ -853,7 +853,7 @@ const pageAt = () => `${ui.view}/${ui.view === 'money' ? ui.moneyTab : ''}`, isH
 const owes = () => money().debts.some((d) => Number(d.balance) > 0);
 // Money pages work without numbers only on Own. The rest start with the five questions.
 const needsNumbers = () => ui.view === 'money' && !moneyReady() && (!OWN_TABS.includes(ui.moneyTab) || ['key', 'ready', 'keypick'].includes(ui.moneyTab));
-const PAGE_NAMES = { key: ['First Key', 'When you could own your first thing'], ready: ['Ready to buy?', 'One short checklist'], keypick: ['Your first thing', 'Pick what to aim for'], finds: ['Best deals', 'Real listings, looked through for you'], deal: ['Run the numbers', 'See if it would really pay you'], starts: ['Ways to own', 'Cheapest first'], hold: ['What you own now', 'What pays you, and what does not'], ideas: ['Quick cash ideas', 'For when you need money soon'],
+const PAGE_NAMES = { path: ['Your next step', 'Your Freedom Date, and what moves it'], key: ['First Key', 'When you could own your first thing'], ready: ['Ready to buy?', 'One short checklist'], keypick: ['Your first thing', 'Pick what to aim for'], finds: ['Best deals', 'Real listings, looked through for you'], deal: ['Run the numbers', 'See if it would really pay you'], starts: ['Ways to own', 'Cheapest first'], hold: ['What you own now', 'What pays you, and what does not'], ideas: ['Quick cash ideas', 'For when you need money soon'],
   now: ['Safe to spend', 'What you can use before payday'], worth: ['Net worth', 'What you own, less what you owe'], income: ['Income', 'What each stream really pays'], whatif: ['What if', 'Try a change before you make it'], numbers: ['My numbers', 'The figures everything else is built on'], life: ['Life', 'How things are going, in three taps'], play: ['Freedom Board', 'The road to your freedom, drawn from your own numbers'] };
 function pageNow() {
   if (isHome()) { const p = byId(PLACES, placeOf()); return { name: p.name, sub: p.sub() }; }
@@ -1897,7 +1897,7 @@ function trajectoryHTML() {
     <text class="tj-date" x="${L}" y="${H - 6}">Past</text><text class="tj-date on" x="${nowX}" y="${H - 6}" text-anchor="middle">Today</text><text class="tj-date" x="${W - 8}" y="${H - 6}" text-anchor="end">3 years</text>
     <path class="tj-future" d="${path(nowX, endX)}"/><path class="tj-past" pathLength="1" d="${path(L, nowX)}"/>
     ${done.map((n) => dot(n, 'done', 4)).join('')}
-    ${flags.map((k) => `<g class="tj-flag ${k.id}" data-action="${k.id === 'vest' ? 'goto-worth' : 'goto-money'}" tabindex="0" role="button" aria-label="${k.label}, ${k.when}"><title>${k.label}, ${k.when}, from your money numbers</title><circle class="hit" cx="${k.x.toFixed(1)}" cy="${k.y.toFixed(1)}" r="12"/><rect x="${(k.x - 5).toFixed(1)}" y="${(k.y - 5).toFixed(1)}" width="10" height="10" transform="rotate(45 ${k.x.toFixed(1)} ${k.y.toFixed(1)})"/>${k.text ? `<text x="${(k.text.right ? k.x - 5 : k.x + 5).toFixed(1)}" y="${(k.y + k.text.dy + 4).toFixed(1)}" text-anchor="${k.text.right ? 'start' : 'end'}">${k.label}</text>` : ''}</g>`).join('')}
+    ${flags.map((k) => `<g class="tj-flag ${k.id}" data-action="${k.id === 'vest' ? 'goto-worth' : k.id === 'debt' ? 'goto-money' : 'goto-path'}" tabindex="0" role="button" aria-label="${k.label}, ${k.when}"><title>${k.label}, ${k.when}, from your money numbers</title><circle class="hit" cx="${k.x.toFixed(1)}" cy="${k.y.toFixed(1)}" r="12"/><rect x="${(k.x - 5).toFixed(1)}" y="${(k.y - 5).toFixed(1)}" width="10" height="10" transform="rotate(45 ${k.x.toFixed(1)} ${k.y.toFixed(1)})"/>${k.text ? `<text x="${(k.text.right ? k.x - 5 : k.x + 5).toFixed(1)}" y="${(k.y + k.text.dy + 4).toFixed(1)}" text-anchor="${k.text.right ? 'start' : 'end'}">${k.label}</text>` : ''}</g>`).join('')}
     ${nodes.map((n) => dot(n, n.dated ? '' : 'undated', n.it.stage === 'building' ? 7 : 5.5)).join('')}
     <circle class="tj-halo" cx="${nowX}" cy="${nowY.toFixed(1)}" r="11"/><circle class="tj-now" cx="${nowX}" cy="${nowY.toFixed(1)}" r="5.5"/>
     <text class="tj-here" x="${nowX}" y="${(nowY - 18).toFixed(1)}" text-anchor="middle">You are here</text>
@@ -2057,7 +2057,7 @@ function slipOf(it = debtGoal()) {
 const slipMonth = (m, year) => new Date(`${m.slice(0, 7)}-01T00:00:00`).toLocaleDateString(undefined, { month: year ? 'short' : 'long', ...(year ? { year: 'numeric' } : {}) });
 function slipHTML() {
   const s = calm() ? null : slipOf(); if (!s) return '';
-  return `<section class="slip" role="status"><p><b>Your debt-free date moved from ${slipMonth(s.from, 1)} to ${slipMonth(s.to, 1)}.</b> No payment was logged for ${andList(s.missed.slice(-3).map((m) => slipMonth(m)))}. ${s.ok ? `${fmtMoney(s.more)} more a month from now on gets the old date back.` : 'If you paid, log it and the date comes back.'}</p>
+  return `<section class="slip" role="status"><p><b>${costlyNow().length === money().debts.filter((d) => Number(d.balance) > 0).length ? 'Your debt-free date' : cardsOnly() ? 'The date your cards are gone' : 'The date your costly debt is gone'} moved from ${slipMonth(s.from, 1)} to ${slipMonth(s.to, 1)}.</b> No payment was logged for ${andList(s.missed.slice(-3).map((m) => slipMonth(m)))}. ${s.ok ? `${fmtMoney(s.more)} more a month from now on gets the old date back.` : 'If you paid, log it and the date comes back.'}</p>
     <div class="slip-acts">${s.ok ? `<button class="btn btn-sm btn-primary" data-action="slip-catch" data-extra="${s.need}">Pay ${fmtMoney(s.more)} more a month</button>` : ''}<button class="btn btn-sm" data-action="slip-paid">I did pay</button><button class="btn btn-sm btn-ghost" data-action="slip-keep">Keep ${slipMonth(s.to, 1)}</button></div></section>`;
 }
 // Brings the date up to today when a new month has started. Only then is anything saved.
@@ -3083,7 +3083,7 @@ function waysHTML(f) {
 function openWays(little) { if (ui.modal) closeModal(); ui.waysLittle = !!little; ui.startOpen = undefined; ui.moneyTab = 'starts'; switchView('money'); $('#view').scrollTop = 0; }
 
 // See: the road on top, then every number once.
-const STOP_GO = { know: ['money-numbers', '', 'Add my numbers'], left: ['money-numbers', '', 'See where it goes'], starter: ['money-tab', 'data-tab="plan"', 'See how'], debt: ['money-tab', 'data-tab="plan"', 'See my debt-free date'], buffer: ['money-tab', 'data-tab="plan"', 'See how'], ready: ['goto-ready', '', 'See what is left'], stream: ['goto-key', '', 'Open my First Key'], cover: ['goto-hold', '', 'See what pays me'], dream: ['view', 'data-view="play"', 'See the whole road'] };
+const STOP_GO = { know: ['money-numbers', '', 'Add my numbers'], left: ['money-numbers', '', 'See where it goes'], starter: ['goto-path', '', 'See how'], debt: ['money-tab', 'data-tab="plan"', 'See my debt-free date'], buffer: ['goto-path', '', 'See how'], ready: ['goto-ready', '', 'See what is left'], stream: ['goto-key', '', 'Open my First Key'], cover: ['goto-hold', '', 'See what pays me'], dream: ['view', 'data-view="play"', 'See the whole road'] };
 function debtEnds() {
   if (!owes()) return ''; const m = money(), c = comparePlans(m.debts, Number(m.extraDebt) || 0), p = c[m.method === 'small' ? 'small' : 'rate']; return p.never ? 'never' : monthLabel(p.months);
 }
@@ -3115,7 +3115,7 @@ function renderSee() {
   const beside = roadAhead(x).signs.map((q) => q[0]), row = (tab, t, s, v) => goRow('money-tab', t, s, v, `data-tab="${tab}"`, beside.includes(tab) ? 'on-road' : '');
   return `<div class="se"><section class="se-road" aria-label="Your road"><div class="se-now">${still ? '<span class="mascot page-max se-max" aria-hidden="true"><img src="mascot-8.webp" alt=""></span>' : '<span class="mascot page-max bm-max se-max" data-max="see" aria-hidden="true"><video src="mascot-13.mp4" poster="mascot-8.webp" autoplay muted playsinline disablepictureinpicture tabindex="-1"></video></span>'}
       <div class="se-in"><p>${step ? `You are at stop ${n + 1} of ${MONEY_STEPS.length}` : 'You are at the end of the road'}</p><h2>${step ? step.name : 'Your income covers the life you want'}</h2>${step && x.ready ? `<small>${stepStatus(f, step.id)}</small><div class="se-bar" role="img" aria-label="${frac}% of the way to the next stop"><i style="width:${frac}%"></i></div>` : ''}<button class="btn btn-primary" data-action="${act}" ${attr}>${label}</button></div></div>${roadHTML(x)}</section>
-    <div class="se-side">${goGroup('Your numbers', row('now', 'Safe to spend', x.safeSay, x.safe) + row('plan', owes() ? 'Debt free' : 'Next step', owes() ? x.debtSay : x.ready ? 'What to do next with your money' : 'Add your numbers first', x.debt) + row('worth', 'Net worth', 'What you own, less what you owe', x.worth)
+    <div class="se-side">${goGroup('Your numbers', row('now', 'Safe to spend', x.safeSay, x.safe) + row('plan', owes() ? 'Debt free' : 'Next step', owes() ? x.debtSay : x.ready ? 'What to do next with your money' : 'Add your numbers first', x.debt) + (owes() && x.ready ? goRow('goto-path', 'Freedom Date', 'Your next step, and what moves the date', ((d) => (d === 0 ? 'Now' : d === Infinity ? 'Not yet' : dayLabel(d)))(freedomNow().free)) : '') + row('worth', 'Net worth', 'What you own, less what you owe', x.worth)
       + goRow('goto-hold', 'Your way out', 'Bills paid by things you own', x.way) + (x.ready ? ((k) => goRow('goto-key', 'First Key', keyName(k.k), k.state === 'date' ? monthLabel(k.w.fund) : ''))(keyNow(f)) : '') + goRow('view', 'Life', lifeDue() ? 'Three taps for this week' : 'How things are going', x.life === null ? '' : `${x.life} of 100`, 'data-view="life"', lifeDue() ? 'due' : '') + row('numbers', 'My numbers', 'Pay, bills, debts and goal', ''))}
       ${goGroup('Play', missionCard('', 'Crack the vault. Ride out the storm.') + goRow('view', 'Freedom Board', 'Your whole road, with what you own on it', '', 'data-view="play"'))}
       <p class="se-more">${[['income', 'Income log'], ['whatif', 'What if']].map(([t, l]) => `<button class="link-btn" data-action="money-tab" data-tab="${t}">${l}</button>`).join('')}<button class="link-btn" data-action="goto-statement">Monthly statement</button></p></div></div>`;
@@ -3641,55 +3641,79 @@ function gapHTML(f) {
   return `<section>${head}<div class="rows">${rows}${debt}</div>
     <p class="inline-note">Each effect is what the next proof level would do. A projection from your own estimates, not a promise. Streams are assumed to build evenly up to their date.</p></section>`;
 }
-function debtLiveHTML() {
-  const m = money(), f = facts(), extra = Number(m.extraDebt) || 0, c = comparePlans(m.debts, extra), plan = c[m.method === 'small' ? 'small' : 'rate'], base = c.base;
-  const owed = m.debts.filter((d) => Number(d.balance) > 0), many = owed.length > 1;
-  const over = extra > Math.max(0, f.left) ? `<p class="money-warn">That is more than the ${fmtMoney(Math.max(0, f.left))} you have left over each month.</p>` : '';
+/* ---------- Debt: one date, one slider, what to pay ---------- */
+const openPath = () => { if (ui.modal) closeModal(); ui.moneyTab = owes() ? 'path' : 'plan'; switchView('money'); $('#view').scrollTop = 0; };
+// Everything the page shows, for one extra amount a month. Without one it is the amount saved in the plan.
+function dpFacts(extra = Number(money().extraDebt) || 0) {
+  const m = money(), f = facts(), c = comparePlans(m.debts, extra), small = m.method === 'small', plan = c[small ? 'small' : 'rate'], base = c.base, owed = m.debts.filter((d) => Number(d.balance) > 0);
+  const order = [...owed].sort((a, b) => (small ? a.balance - b.balance || (Number(b.rate) || 0) - (Number(a.rate) || 0) : (Number(b.rate) || 0) - (Number(a.rate) || 0) || a.balance - b.balance));
+  // A payoff goal keeps this month's amounts once a payment is in, so the same numbers show here and on Do.
+  const it = debtGoal(), saved = extra === (Number(m.extraDebt) || 0), set = it && it.pays?.m === thisMonth() && (it.pays.done.length || it.pays.part?.length), goal = !it || !costlyNow().length ? [] : set ? it.pays.list : clearPlan(costlyNow(), saved ? goalExtra(it) : extra, m.method).pays;
+  const rows = order.map((d) => { const info = plan.debts.find((x) => x.id === d.id), g = goal.find((x) => x.id === d.id), min = Math.min(debtMin(d), Number(d.balance)), pay = Math.min(Number(d.balance), wholeUp(g ? g.amount : it && goal.length ? min : info.first)); return { d, pay, more: pay > min + 1.5, ends: info.cleared, paid: debtPaid(d) || (!!d.due && (d.paidFor || '') > todayStr()) }; });
+  return { m, f, c, plan, base, owed, rows, extra, left: Math.max(0, Math.floor(f.left)), next: rows.find((r) => !r.paid), over: extra > Math.max(0, f.left) };
+}
+function dpSay(x) {
+  const { plan, base, m } = x, saved = base.interest - plan.interest, sooner = base.months - plan.months;
   if (plan.never) {
-    const stuck = owed.find((d) => debtInterest(d) >= debtMin(d));
-    return `<p class="money-warn">At these payments the debt never clears${stuck ? `: ${debtName(stuck)} gains as much interest as its payment covers` : ''}. Adding <b>${fmtMoney(extraFor(m.debts, 60, m.method))}</b> a month would clear everything within five years. If that is out of reach, ask the lender for a lower rate or a hardship plan.</p>${over}`;
+    const stuck = x.owed.find((d) => debtInterest(d) >= debtMin(d)), need = extraFor(m.debts, 60, m.method);
+    return `At these payments it never clears${stuck ? `: ${debtName(stuck)} gains as much interest as its payment covers` : ''}. Adding <b>${fmtMoney(need)}</b> a month would clear everything within five years. If that is out of reach, ask the lender for a lower rate or a hardship plan.`;
   }
-  const info = (d) => plan.debts.find((x) => x.id === d.id);
-  const order = [...owed].sort((a, b) => (m.method === 'small' ? a.balance - b.balance || (Number(b.rate) || 0) - (Number(a.rate) || 0) : (Number(b.rate) || 0) - (Number(a.rate) || 0) || a.balance - b.balance));
-  const saved = base.interest - plan.interest, sooner = base.months - plan.months, noRate = owed.filter((d) => d.rate === '');
-  const text = `Debt free in <b>${monthLabel(plan.months)}</b>, ${inMonths(plan.months)} from now, after ${fmtMoney(plan.interest)} in interest.`
-    + (base.never ? ' Paying only the minimums, it would never clear.' : saved >= 1 || sooner > 0 ? ` That is ${sooner > 0 ? `${inMonths(sooner)} sooner and ` : ''}${fmtMoney(saved)} less interest than paying only the minimums.` : '');
-  return `${debtAdviceHTML(c, owed, extra, f)}
-    ${noRate.length ? `<p class="money-warn">Add the rate for ${noRate.map(debtName).join(', ')}. Without it the plan treats that debt as interest free.</p>` : ''}${over}
-    <table class="mtable dtable"><caption>What to pay this month</caption><thead><tr><th>${many ? 'In this order' : 'Debt'}</th><th>Pay</th><th>Of that, interest</th><th>Cleared by</th></tr></thead>
-      <tbody>${order.map((d, i) => `<tr class="${many && !i && extra ? 'first' : ''}"><td>${debtName(d)} <small>${d.rate === '' ? 'no rate' : `${plainNum(d.rate)}%`}${minIsEstimate(d) ? ', estimated' : ''}</small></td><td><b>${fmtPay(info(d).first)}</b></td><td>${fmtMoney(Math.min(debtInterest(d), info(d).first))}</td><td>${monthLabel(info(d).cleared)}</td></tr>`).join('')}
-      ${many ? `<tr class="total"><td>Total</td><td><b>${fmtPay(plan.debts.reduce((n, d) => n + d.first, 0))}</b></td><td>${fmtMoney(owed.reduce((n, d) => n + Math.min(debtInterest(d), info(d).first), 0))}</td><td>${monthLabel(plan.months)}</td></tr>` : ''}</tbody></table>
-    <p class="debt-text">${text}</p>${slipHTML()}
-    ${debtChartHTML(plan, base)}
-    ${compareHTML(c, many)}
-    <p class="inline-note">${many ? 'When a debt clears, its whole payment moves to the next one. ' : ''}Assumes fixed rates and payments, no new borrowing and no early payoff fees. Check those with your lender.</p>`;
+  if (base.never) return 'Paying only the minimums, it would never clear.';
+  return saved >= 1 || sooner > 0 ? `${sooner > 0 ? `${inMonths(sooner)} sooner, and ` : ''}${fmtMoney(saved)} less interest than paying only minimums.` : `${inMonths(plan.months)} from now, with ${fmtMoney(plan.interest)} in interest.`;
 }
-// The suggestion is a comparison of the user's own numbers: same money, both orders, cheapest first.
-function debtAdviceHTML(c, owed, extra, f) {
-  const top = [...owed].sort((a, b) => (Number(b.rate) || 0) - (Number(a.rate) || 0) || a.balance - b.balance)[0];
-  const method = c.best === 'small' ? 'smallest first' : 'highest rate first', same = Math.abs(c.costOfSmall) < 1;
-  let head, body;
-  if (owed.length < 2) {
-    head = extra ? `Put the extra ${fmtMoney(extra)} on ${debtName(top)}` : `Pay more than the minimum on ${debtName(top)}`;
-    body = 'With one debt the only lever is how much you add. Every extra amount goes straight to the balance.';
-  } else {
-    const trade = same ? 'Highest rate first and smallest first cost about the same on your numbers, so pick the one you will stick with.'
-      : `It costs ${fmtMoney(Math.abs(Math.round(c.small.interest) - Math.round(c.rate.interest)))} less than the other order.${c.winsSooner > 0 && c.best === 'rate' ? ` Smallest first would clear your first debt ${plural(c.winsSooner, 'month')} sooner, which some people find easier to keep up.` : ''}`;
-    head = same ? `Start with ${debtName(top)}` : `Cheapest for you: ${method}`;
-    body = `Pay the minimum on everything, then put ${extra ? `the extra ${fmtMoney(extra)}` : 'anything spare'} on <b>${debtName(top)}</b>${same ? '' : `, your ${top.rate === '' ? 'first' : `${plainNum(top.rate)}%`} debt,`} until it is gone. ${trade}`;
-  }
-  const room = extra ? 0 : planSplit().debt;
-  if (room >= 1) {
-    const with_ = payoff(owed, room, c.best), plain = payoff(owed, 0, c.best);
-    if (!with_.never && !plain.never) body += ` The ${fmtMoney(room)} extra in your plan would save ${fmtMoney(plain.interest - with_.interest)} in interest and finish ${inMonths(plain.months - with_.months)} sooner.`;
-  }
-  const m = money(), sw = owed.length > 1 && !same && m.method !== c.best;
-  return `<div class="advice"><div class="eyebrow">Suggested strategy</div><b>${head}</b><p>${body}</p>${sw ? `<button class="btn btn-sm" data-action="money-method" data-method="${c.best}">Switch to it</button>` : ''}</div>`;
+const dpOver = (x) => (x.over && x.extra ? `That is more than the ${fmtMoney(x.left)} you have left over each month.` : '');
+// Cards go first, so with a car or student loan in the list they are gone well before the last date.
+function dpFirst(x) {
+  const ids = costlyNow().map((d) => d.id), ends = x.plan.debts.filter((d) => ids.includes(d.id)).map((d) => d.cleared); if (x.plan.never || !ids.length || ids.length === x.owed.length) return '';
+  const n = Math.max(...ends), one = ids.length === 1; return n > 0 && n < x.plan.months ? `Your ${cardsOnly() ? (one ? 'card is' : 'cards are') : 'costly debt is'} gone by <b>${monthLabel(n)}</b>.` : '';
 }
-function compareHTML(c, many) {
-  const row = (name, p, id) => `<tr><td>${name}${id && id === c.best && Math.abs(c.costOfSmall) >= 1 ? ' <span class="pill">Lowest cost</span>' : ''}</td><td>${p.never ? 'Never' : monthLabel(p.months)}</td><td>${p.never ? 'Keeps growing' : fmtMoney(p.interest)}</td></tr>`;
-  if (!many) return '';
-  return `<table class="mtable dtable"><caption>Strategies compared</caption><thead><tr><th>Strategy</th><th>Debt free</th><th>Total interest</th></tr></thead><tbody>${row('Highest rate first', c.rate, 'rate')}${row('Smallest first', c.small, 'small')}${row('Minimums only', c.base)}</tbody></table>`;
+function dpRowsHTML(x) {
+  return x.rows.map((r) => {
+    const { d } = r, name = debtName(d), hit = r === x.next, edit = ui.dpEdit && !r.paid;
+    return `<li class="dp-pay ${hit ? 'hit' : ''} ${r.paid ? 'done' : ''} ${edit ? 'edit' : ''}" data-dp="${d.id}"><div><b>${name}</b><small>${fmtMoney(d.balance)}${d.rate === '' ? '' : ` at ${plainNum(d.rate)}%`}.${r.paid || r.pay < Number(d.balance) - 0.005 ? (x.plan.never ? '' : ` Gone by ${monthLabel(r.ends)}.`) : ' This clears it.'}</small>${r.more && !r.paid ? '<small class="dp-gold">Your extra goes here</small>' : minIsEstimate(d) && !r.paid ? '<small>Estimated. Your statement has the exact amount.</small>' : ''}</div>
+      ${r.paid ? `<span class="dp-amt">${I.check}Paid</span>` : edit ? `<input class="input num" inputmode="decimal" autocomplete="off" data-dp-amt="${d.id}" value="${plainNum(r.pay)}" aria-label="What you paid to ${name}" aria-describedby="dp-err"><button class="btn ${hit ? 'btn-primary' : ''}" data-action="dp-log" data-debt="${d.id}">Log it</button>`
+      : `<span class="dp-amt">${fmtMoney(r.pay)}</span><button class="btn ${hit ? 'btn-primary' : ''}" data-action="dp-log" data-debt="${d.id}" data-amount="${r.pay}" aria-label="I paid ${fmtMoney(r.pay)} to ${name}">${hit ? 'I paid this' : 'Paid'}</button>`}</li>`;
+  }).join('');
+}
+const dpCost = (p, first) => (p.never ? 'Never clears at these payments' : `${monthLabel(p.months)}, with ${fmtMoney(p.interest)} in interest${first ? `. First one gone by ${monthLabel(Math.min(...p.debts.map((d) => d.cleared || Infinity)))}` : ''}`);
+function dpPlanSay(x) {
+  if (x.owed.length < 2) return 'An exact amount, or a date to aim for';
+  const gap = Math.abs(x.c.costOfSmall), on = x.m.method === 'small' ? 'small' : 'rate';
+  return gap >= 1 && x.c.best !== on ? `${x.c.best === 'small' ? 'Smallest' : 'Highest rate'} first would cost ${fmtMoney(gap)} less` : `Now: ${on === 'small' ? 'smallest' : 'highest rate'} first`;
+}
+function debtPageHTML() {
+  const x = dpFacts(), m = x.m, top = Math.max(x.left, x.extra), wide = innerWidth >= 980, was = $('#dp-over'), isOpen = (id, d) => ($(id) ? $(id).open : d), plan = !x.extra ? planSplit().debt : 0, many = x.owed.length > 1, noRate = x.owed.filter((d) => d.rate === '');
+  const pick = (id, name) => `<button data-action="money-method" data-method="${id}" aria-pressed="${(m.method === 'small' ? 'small' : 'rate') === id}"><b>${name}</b><small id="dp-${id}">${dpCost(x.c[id], id === 'small')}</small></button>`;
+  return `<div class="dp" id="dp">${slipHTML()}<div class="dp-cols"><div class="dp-col">
+    <section class="fk-hero dp-hero"><div class="fk-in"><h2>Debt free by</h2><div class="fk-big" id="dp-date">${x.plan.never ? 'Not yet' : monthLabel(x.plan.months)}</div><p id="dp-say">${dpSay(x)}</p><p id="dp-first">${dpFirst(x)}</p>
+      ${top >= 5 ? `<div class="fk-put"><label for="dp-extra">Extra each month<strong id="dp-out">${fmtMoney(x.extra)}</strong></label><input type="range" id="dp-extra" data-dp-extra min="0" max="${top}" step="${top >= 400 ? 10 : 5}" value="${x.extra}" aria-valuetext="${fmtMoney(x.extra)} a month"></div><p>You have ${fmtMoney(x.left)} left over each month.</p>` : '<p>Nothing is left over each month yet, so this counts the minimums only.</p>'}
+      <p class="dp-warn" id="dp-warn" role="status">${dpOver(x)}</p>${plan >= 1 ? `<button class="btn fk-gold" data-action="use-left">Use my plan, ${fmtMoney(plan)} extra</button>` : top < 5 ? '<button class="btn fk-gold" data-action="goto-ideas">Find some money</button>' : ''}</div></section>
+    <details class="dp-fold dp-time" id="dp-over" ${isOpen('#dp-over', wide) ? 'open' : ''}><summary><span><b>See it over time</b><small>Your plan next to paying minimums</small></span></summary><div id="dp-chart">${x.plan.never ? '' : debtChartHTML(x.plan, x.base)}</div></details></div>
+    <div class="dp-col"><section class="dp-list"><h2 id="dp-head">${x.next ? 'Pay this month' : 'All paid for this month'}</h2>
+      ${noRate.length ? `<p class="money-warn">Add the rate for ${noRate.map(debtName).join(', ')}. Without it the plan treats that debt as interest free.</p>` : ''}
+      <ul class="dp-pays" id="dp-pays">${dpRowsHTML(x)}</ul><p class="lg-err" id="dp-err" role="alert"></p>${x.next ? `<button class="link-btn dp-other" data-action="dp-edit" aria-pressed="${!!ui.dpEdit}">${ui.dpEdit ? 'Use the planned amounts' : 'I paid a different amount'}</button>` : ''}</section>
+    <details class="dp-fold dp-plan" id="dp-plan" ${isOpen('#dp-plan', false) ? 'open' : ''}><summary><span><b>Change the plan</b><small id="dp-sum">${dpPlanSay(x)}</small></span></summary><div>${many ? `<div class="dp-order" role="group" aria-label="Which debt first">${pick('rate', 'Highest rate first')}${pick('small', 'Smallest first')}</div><p>When a debt clears, its whole payment moves to the next one.</p>` : ''}
+      <label class="dp-in">Exact extra each month ${moneyInput('extraDebt', m.extraDebt, 'Extra payment each month')}</label><label class="dp-in">Debt free in how many months ${moneyInput('debtTarget', m.debtTarget, 'Months until debt free', '24')}</label><p id="debt-target">${debtTargetHTML()}</p></div></details>
+    ${goRow('goto-debts', 'Add or edit a debt', 'Balances, rates and payments')}</div></div>
+    <p class="money-fine">Assumes fixed rates and payments, no new borrowing and no early payoff fees. Check those with your lender. Sums on numbers you enter, not financial advice. If debt feels unmanageable, a nonprofit debt adviser can help, often for free.</p></div>`;
+}
+// Updates the figures around a slider or a field, never the thing being moved.
+function dpPaint(extra, from) {
+  if (!$('#dp') || !owes()) return; const x = dpFacts(extra), put = (q, h) => { const e = $(q); if (e && e.innerHTML !== h) e.innerHTML = h; };
+  put('#dp-date', x.plan.never ? 'Not yet' : monthLabel(x.plan.months)); put('#dp-first', dpFirst(x)); put('#dp-say', dpSay(x)); put('#dp-out', fmtMoney(x.extra)); put('#dp-warn', dpOver(x)); put('#dp-chart', x.plan.never ? '' : debtChartHTML(x.plan, x.base)); put('#dp-sum', dpPlanSay(x)); put('#dp-rate', dpCost(x.c.rate)); put('#dp-small', dpCost(x.c.small, true)); put('#debt-target', debtTargetHTML());
+  if (!ui.dpEdit) put('#dp-pays', dpRowsHTML(x));
+  const s = $('#dp-extra'); if (s) { s.setAttribute('aria-valuetext', `${fmtMoney(x.extra)} a month`); if (from !== s) { s.max = Math.max(x.left, x.extra, 5); s.value = x.extra; } }
+}
+function dpKeep(n) {
+  const was = money().extraDebt; if (n === (Number(was) || 0)) return;
+  commit(() => { money().extraDebt = n; snapshotMoney(); }, { immediate: true }); $('#dp-extra')?.focus({ preventScroll: true });
+  toast(n ? `Your plan is now ${fmtMoney(n)} extra a month.` : 'Your plan is now the minimums only.', { action: 'Undo', onAction: () => commit(() => { money().extraDebt = was; snapshotMoney(); }, { immediate: true }) });
+}
+function dpLog(id, typed) {
+  const d = byId(money().debts, id), at = d && debtDue(d); if (!d) return; let n = typed === undefined ? parseAmount($(`[data-dp-amt="${id}"]`)?.value) : Number(typed);
+  const fail = (why) => { $('#dp-err').textContent = why; $(`[data-dp-amt="${id}"]`)?.focus(); }, old = Number(d.balance);
+  if (!(n > 0)) return fail('Enter what you paid, like 250.'); if (n > old + 0.004) return fail(`That is more than you owe. Enter ${fmtExact(old)} to clear it.`);
+  ui.dpEdit = false; ui.debtPay = null; logDebtPay(d, n, at && n >= Math.min(debtMin(d), old) - 0.5 ? { at } : {});
 }
 function debtTargetHTML() {
   const m = money(), n = Math.floor(Number(m.debtTarget) || 0);
@@ -3700,13 +3724,13 @@ function debtTargetHTML() {
   return `Pay <b>${fmtPay(mins + need)}</b> a month in total, which is ${fmtMoney(need)} extra${need > left ? ` and ${fmtMoney(need - left)} more than you have left over` : ''}. ${need === Number(m.extraDebt) ? 'That is your plan now.' : `<button class="link-btn" data-action="use-target" data-extra="${need}">Use this</button>`}`;
 }
 function debtChartHTML(plan, base) {
-  const W = Math.round(Math.min(viewWidth(1240), window.innerWidth > 1320 ? 720 : 1240) - 34), H = 190, L = 56, R = 14, T = 14, B = 26;
+  const W = Math.round(window.innerWidth >= 980 ? (viewWidth(1240) - 20) / 2 - 38 : viewWidth(1240) - 38), H = 190, L = 56, R = 14, T = 14, B = 26;
   const span = Math.max(plan.months, base.never ? Math.ceil(plan.months * 1.6) : base.months, 2);
   const cutBase = base.series.slice(0, span + 1), top = Math.max(...plan.series, ...cutBase) || 1;
   const x = (i) => L + (i / span) * (W - L - R), y = (v) => H - B - (v / top) * (H - T - B);
   const path = (s) => s.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
   ui.debtChart = { plan: plan.series, base: cutBase, span, W, L, R, H, B, T, top };
-  const every = Math.max(1, Math.ceil(span / 5)), ticks = Array.from({ length: Math.floor(span / every) + 1 }, (_, i) => i * every).filter((i) => i === 0 || x(i) < W - 34);
+  const every = Math.max(1, Math.ceil(span / clamp(Math.floor((W - L - R) / 74), 2, 5))), ticks = Array.from({ length: Math.floor(span / every) + 1 }, (_, i) => i * every).filter((i) => i === 0 || x(i) < W - 34);
   const yearly = Array.from({ length: Math.ceil(span / 12) + 1 }, (_, i) => Math.min(i * 12, span)).filter((v, i, a) => a.indexOf(v) === i);
   const same = Math.abs(plan.months - base.months) < 1 && !base.never && Math.abs(plan.interest - base.interest) < 1;
   return `<div class="debt-key"><span><i></i>Your plan</span>${same ? '' : '<span><i class="base"></i>Minimums only</span>'}</div>
@@ -3718,15 +3742,6 @@ function debtChartHTML(plan, base) {
     <details class="fold"><summary>Show as a table</summary><table class="mtable"><thead><tr><th>When</th><th>Your plan</th><th>Minimums only</th></tr></thead><tbody>${yearly.map((i) => `<tr><td>${i ? monthLabel(i) : 'Today'}</td><td>${fmtMoney(plan.series[i] || 0)}</td><td>${fmtMoney(base.series[i] || 0)}</td></tr>`).join('')}</tbody></table></details>`;
 }
 const compactMoney = (n) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: money().currency, notation: 'compact', maximumFractionDigits: 1 }).format(n); } catch (e) { return String(Math.round(n)); } };
-function debtPlanHTML(f) {
-  if (!f.debt) return '';
-  const m = money();
-  return `<section class="panel"><div class="section-head"><h3>Debt payoff</h3><span class="grow"></span><button class="btn btn-sm" data-action="debt-pay">Log a payment</button></div>
-    <div class="debt-controls"><label>Extra each month ${moneyInput('extraDebt', m.extraDebt, 'Extra payment each month')}</label>${!Number(m.extraDebt) && planSplit().debt ? `<button class="btn btn-sm btn-ghost" data-action="use-left">Use the plan, ${fmtMoney(planSplit().debt)} extra</button>` : ''}
-      <span class="grow"></span><div class="segmented" role="group" aria-label="Which debt first"><button class="${m.method === 'rate' ? 'active' : ''}" data-action="money-method" data-method="rate" title="Least interest overall">Highest rate first</button><button class="${m.method === 'small' ? 'active' : ''}" data-action="money-method" data-method="small" title="Quickest first win">Smallest first</button></div></div>
-    <div class="debt-controls"><label>Debt free in ${moneyInput('debtTarget', m.debtTarget, 'Months until debt free', '24')} months</label><span class="debt-target" id="debt-target">${debtTargetHTML()}</span></div>
-    <div id="debt-live">${debtLiveHTML()}</div></section>`;
-}
 function historyHTML(f) {
   const h = money().history;
   if (h.length < 2) return '';
@@ -4286,6 +4301,7 @@ function moneyIdeasHTML(f) {
     <div class="section-head"><h3>Earn more from your job</h3></div><div class="ideas">${group('job')}</div>${moneyFine}</div>`;
 }
 function renderMoney() {
+  if (ui.moneyTab !== 'plan') ui.dpEdit = false;
   if (needsNumbers()) return moneyStartHTML();
   const f = facts();
   if (ui.moneyTab === 'now') return moneyNowHTML();
@@ -4302,7 +4318,8 @@ function renderMoney() {
   if (ui.moneyTab === 'deal') return moneyDealHTML(f);
   if (ui.moneyTab === 'starts') return waysHTML(f);
   if (ui.moneyTab === 'finds') return moneyFindsHTML(f);
-  return `<div class="focus-page money-page">${f.debt > 0 ? debtPlanHTML(f) : ''}<div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
+  if (ui.moneyTab === 'plan' && owes()) return debtPageHTML();
+  return `<div class="focus-page money-page"><div class="money-top">${moneyCoverHTML(f)}${pageMax('money')}</div>
     <div class="focus"><div class="focus-main">${moneyStepHTML(f)}${gapHTML(f)}</div>
     <div class="focus-side">${moneyStatsHTML(f)}${historyHTML(f)}</div></div>${moneyFine}</div>`;
 }
@@ -4360,7 +4377,7 @@ function renderRoadmap() {
       <span class="rt-name">${esc(label)}${where === 'after' && date ? `<span class="rt-date ${p.overdue ? 'overdue' : ''}">${date}</span>` : ''}</span>
       ${where !== 'after' && date ? `<span class="rt-date ${dateSide === 'after' ? 'out' : 'inside'} ${p.overdue ? 'overdue' : ''}">${date}</span>` : ''}</article></div>`;
   };
-  const flags = moneyMarkers().map((k) => { const f = timeFrac(k.days), need = (k.label.length + k.when.length) * 7.2 + 40, right = (1 - f) * W, left = right < need && f * W > right, room = Math.max(left ? f * W : right, 60), tight = room < need; return `<div class="rt-row"><button class="rt-flag ${left ? 'left' : ''}" data-action="${k.id === 'vest' ? 'goto-worth' : 'goto-money'}" style="left:${pct(f)};max-width:${Math.round(room)}px" aria-label="${k.label}, ${k.when}" title="${k.label}, ${k.when}, from your money numbers"><i></i><span>${k.label}${tight ? '' : `<small>${k.when}</small>`}</span></button></div>`; }).join('');
+  const flags = moneyMarkers().map((k) => { const f = timeFrac(k.days), need = (k.label.length + k.when.length) * 7.2 + 40, right = (1 - f) * W, left = right < need && f * W > right, room = Math.max(left ? f * W : right, 60), tight = room < need; return `<div class="rt-row"><button class="rt-flag ${left ? 'left' : ''}" data-action="${k.id === 'vest' ? 'goto-worth' : k.id === 'debt' ? 'goto-money' : 'goto-path'}" style="left:${pct(f)};max-width:${Math.round(room)}px" aria-label="${k.label}, ${k.when}" title="${k.label}, ${k.when}, from your money numbers"><i></i><span>${k.label}${tight ? '' : `<small>${k.when}</small>`}</span></button></div>`; }).join('');
   const lanes = areas().map((d) => {
     const list = open.filter((it) => it.domain === d.id && placeInTime(it)).sort((a, b) => { const p = placeInTime(a), q = placeInTime(b); return p.start - q.start || p.end - q.end || a.title.localeCompare(b.title); });
     if (ui.filters.domain !== 'all' && ui.filters.domain !== d.id) return '';
@@ -4792,6 +4809,7 @@ function paletteCommands() {
     ...PLACES.map((p) => ({ group: 'Go to', icon: p.icon, t: p.name, sub: p.key, run: () => goView(p.view) })),
     { group: 'Go to', icon: I.board, t: 'Goals', run: () => goView('plan') },
     { group: 'Go to', icon: I.money, t: 'Debt', run: () => { ui.moneyTab = 'plan'; switchView('money'); } },
+    { group: 'Go to', icon: I.money, t: 'Freedom Date and your next step', run: openPath },
     { group: 'Go to', icon: I.money, t: 'Net worth', run: () => { ui.moneyTab = 'worth'; switchView('money'); } },
     { group: 'Go to', icon: I.money, t: 'My numbers', run: () => { ui.moneyTab = 'numbers'; switchView('money'); } },
     { group: 'Go to', icon: I.spark, t: 'Life', sub: '4', run: () => goView('life') },
@@ -6763,7 +6781,11 @@ document.addEventListener('click', (e) => {
       case 'dismiss-insight': return commit(() => { state.settings.insightsDismissed.push(actEl.dataset.insight); if (state.settings.insightsDismissed.length > 200) state.settings.insightsDismissed.shift(); });
       case 'toggle-insights': ui.showAllInsights = !ui.showAllInsights; return renderView();
       case 'goto-board': ui.groupBy = 'stage'; return switchView('board');
-      case 'show-debt': $('#debt-live')?.closest('section').scrollIntoView({ block: 'start' }); return;
+      case 'show-debt': case 'goto-debt': ui.moneyTab = 'plan'; switchView('money'); $('#view').scrollTop = 0; return;
+      case 'goto-path': return openPath();
+      case 'goto-debts': ui.moneyTab = 'numbers'; ui.numOpen = 'debts'; switchView('money'); $('[data-num="debts"]')?.scrollIntoView({ block: 'start' }); return;
+      case 'dp-edit': ui.dpEdit = !ui.dpEdit; render(); return $(ui.dpEdit ? '[data-dp-amt]' : '[data-action="dp-edit"]')?.focus();
+      case 'dp-log': return dpLog(actEl.dataset.debt, actEl.dataset.amount);
       case 'set-proof': {
         if (!sel) return;
         const level = Number(actEl.dataset.level), ready = moneyReady(), before = ready ? freedomNow() : null;
@@ -6970,6 +6992,8 @@ document.addEventListener('input', (e) => {
   if (t.dataset.log) { ui.logDraft[t.dataset.log] = t.value; const e = $('#log-error'); if (e) e.textContent = ''; return; }
   if (t.dataset.move) { const m = movesNow().find((x) => x.id === t.dataset.move), x = Number(t.value); (ui.moveX ||= {})[t.dataset.move] = x; if (m) { $('.bm-gains').innerHTML = gainsHTML(m, x); $('#bm-text').innerHTML = slideText(m, x); t.setAttribute('aria-valuetext', `${fmtMoney(x)} a month`); } return; }
   if (t.dataset.deal || t.dataset.dealSlide) return dealInput(t);
+  if (t.matches('[data-dp-extra]')) return dpPaint(Number(t.value), t);
+  if (t.dataset.dpAmt) { $('#dp-err').textContent = ''; return; }
   if (t.matches('[data-key-put]')) { money().key = cleanKey({ ...keyOf(), put: Number(t.value) }); t.setAttribute('aria-valuetext', `${fmtMoney(t.value)} a month`); save(); return keyPaint(); }
   if (t.matches('[data-key-cost]')) { const n = parseAmount(t.value), ok = n !== null && n !== '' && n > 0 && n <= 5e6; if (!ok) return t.setAttribute('aria-invalid', 'true'); t.removeAttribute('aria-invalid'); money().key = cleanKey({ ...keyOf(), cost: n }); save(); return keyPaint(); }
   if (t.dataset.wi) { const k = t.dataset.wi; ui.wi[k] = Number(t.value) || 0; ui.wiAsk = false; t.setAttribute('aria-valuetext', wiOut(k)); $(`output[for="wi-${k}"]`).textContent = wiOut(k); return wiRefresh(); }
@@ -6986,7 +7010,7 @@ document.addEventListener('input', (e) => {
     if (head === 'taxRate') return refreshLog();
     if (head === 'saveEach' || head === 'saveRate') return refreshWorthChart();
     const live = $('#money-live'); if (live) { live.innerHTML = moneyLiveHTML(); $$('[data-num-total]').forEach((e) => { e.textContent = numTotal(e.dataset.numTotal); }); }
-    const debt = $('#debt-live'); if (debt && facts().debt > 0) { debt.innerHTML = debtLiveHTML(); $('#debt-target').innerHTML = debtTargetHTML(); }
+    dpPaint(undefined, t);
     if (head === 'debt') { const d = byId(money().debts, id), note = $(`[data-debt-note="${id}"]`), min = $(`#view [data-money="debt.${id}.min"]`); if (d && note) note.innerHTML = debtNote(d); if (d && min) min.placeholder = Number(d.balance) ? String(Math.ceil(debtMin(d))) : 'auto'; }
     $$('[data-idea-math]').forEach((el) => { el.innerHTML = ideaMath(byId(allIdeas(), el.dataset.ideaMath), facts()); });
     if (head === 'dream') { const g = $('#view [data-money="goalMonthly"]'); if (g) g.value = plainNum(money().goalMonthly); }
@@ -7004,6 +7028,7 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   const sel = item(ui.selectedId);
   if (t.dataset.money === 'checking' && !t.hasAttribute('aria-invalid')) { t.value = plainNum(money().checking); return money().checking === '' ? render() : save(); }
+  if (t.matches?.('[data-dp-extra]')) return dpKeep(Number(t.value));
   if (t.dataset.money) { if (!t.hasAttribute('aria-invalid')) { if (t.classList.contains('num')) t.value = /^asset\./.test(t.dataset.money) && !t.dataset.money.endsWith('.value') ? plainQty(parseQty(t.value)) : plainNum(parseAmount(t.value, isRatePath(t.dataset.money))); if (!t.dataset.money.startsWith('price.')) snapshotMoney(); if (/^debt\..+\.balance$/.test(t.dataset.money)) debtChanged(t.dataset.money.split('.')[1]); save(); const own = /^stream\.(.+)\.earns/.exec(t.dataset.money), it = own && item(own[1]); if (it && autoOf(it).length) { if (t.closest('#inspector')) setTimeout(() => commit(() => fillItem(it)), 200); else { fillItem(it); save(); } } } else toast('That does not look like an amount. Try something like 2,500.'); return; }
   if (t.dataset.assetSet) return commit(() => { const [id, k] = t.dataset.assetSet.split('.'), a = byId(money().assets, id); if (a) { a[k] = k === 'every' ? Number(t.value) : t.value; vestSeen(a); snapshotMoney(); } });
   if (t.dataset.deal) { t.value = plainNum(t.dataset.deal === 'units' && dealNow().kind === 'live' ? Math.max(2, dealNow().units) : dealNow()[t.dataset.deal]); t.removeAttribute('aria-invalid'); return; }
@@ -7048,6 +7073,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (t.id === 'w-northstar' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('[data-action="welcome-save-northstar"]')?.click(); return; }
+  if (t.dataset?.dpAmt && e.key === 'Enter') { e.preventDefault(); return dpLog(t.dataset.dpAmt); }
   if (t.dataset?.debtpay !== undefined && e.key === 'Enter') { e.preventDefault(); return saveDebtPay(); }
   if (t.dataset?.quick && t.tagName === 'INPUT' && e.key === 'Enter') { e.preventDefault(); return savePayAsk(); }
   if (t.dataset?.pay && e.key === 'Enter') { e.preventDefault(); $('[data-action="review-next"]')?.click(); return; }
@@ -7065,7 +7091,7 @@ document.addEventListener('keydown', (e) => {
   if (typing || ui.modal) return;
 
   if ((e.key === 'Enter' || e.key === ' ') && t.matches?.('.pb-hit')) { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
-  if (e.key === 'Enter' && t.matches?.('.tj-flag')) { ui.moneyTab = t.dataset.action === 'goto-worth' ? 'worth' : 'plan'; return switchView('money'); }
+  if (e.key === 'Enter' && t.matches?.('.tj-flag')) { if (t.dataset.action === 'goto-path') return openPath(); ui.moneyTab = t.dataset.action === 'goto-worth' ? 'worth' : 'plan'; return switchView('money'); }
   if (e.key === 'Enter' && t.dataset?.id && t.closest('#view')) return openItem(t.dataset.id);
   const k = e.key.toLowerCase();
   if (k === 'n') { e.preventDefault(); return isPlan(ui.view) ? openKinds() : openNew(); }
@@ -7158,7 +7184,7 @@ loadCovers().then(() => { document.documentElement.dataset.covers = coverDb ? 'r
 // The landing page opens the app at one of these doors. A door works once, and never reopens the quick start for someone who has a board.
 const door = location.hash.slice(1);
 // From the end of a game: [page, what to light up, what to do there, part of My numbers]. Each one is a single real step.
-const STEP_DOORS = { pay: ['plan', '[data-action="debt-pay"]', 'Log your latest card payment here.'], high: ['plan', '.mtable tbody tr', 'Put $25 extra on the debt at the top, then log it.'], extra: ['plan', '[data-money="extraDebt"]', 'Choose one extra amount you can pay every month.'],
+const STEP_DOORS = { pay: ['plan', '.dp-pay:not(.done)', 'Log your latest card payment here.'], high: ['plan', '.dp-pay', 'Put $25 extra on the debt at the top, then log it.'], extra: ['plan', '[data-dp-extra]', 'Choose one extra amount you can pay every month.'],
   save: ['numbers', '[data-money="cash"]', 'Move $20 to savings, then type your new total here.', 'goal'], rates: ['numbers', '[data-num="debts"]', 'Type the rate on every debt. It is on your statement.', 'debts'], terms: ['numbers', '[data-num="bills"]', 'Read one contract you signed. Look for the fee to leave.', 'bills'],
   deal: ['finds', '', 'Open one listing and run its numbers.'], run: ['deal', '', 'Try a real price, rent and repairs, then see what is left.'], pick: ['keypick', '', 'Choose the first thing you want to own.'], key: ['key', '.fk-put', 'Choose how much goes toward your First Key each month.'],
   safe: ['ready', '.fk-checks li:nth-child(2)', 'This is how close you are to three safe months.'], way: ['hold', '', 'This is how much of your bills your own income covers.'], ways: ['starts', '', 'Pick one way in that fits the hours you have.'] };
@@ -7167,7 +7193,7 @@ function openStep(id) {
   if (needsNumbers()) return toast('Add your numbers first. It takes about two minutes.', { action: 'OK' });
   if (['pay', 'high', 'extra', 'rates'].includes(id)) { // the plan can be set to smallest first, so the highest rate is looked up, not assumed
     const top = money().debts.filter((d) => Number(d.balance) > 0).sort((a, b) => (Number(b.rate) || 0) - (Number(a.rate) || 0))[0];
-    if (!top) { at = ''; say = 'Nothing owed here. If you have a card or a loan, add it in My numbers.'; } else if (id === 'high') { const name = top.name || 'the highest rate'; say = `Put $25 extra on ${name}, then log it.`; find = () => $$('.mtable tbody tr').find((r) => r.textContent.includes(name)); }
+    if (!top) { at = ''; say = 'Nothing owed here. If you have a card or a loan, add it in My numbers.'; } else if (id === 'high') { const name = top.name || 'the highest rate'; say = `Put $25 extra on ${name}, then log it.`; find = () => $(`[data-dp="${top.id}"]`); }
   }
   // After the first redraws are over, or the light would go out with them.
   setTimeout(() => { const e = find(); if (!e) return; const lit = e.matches('button,input,tr,li') ? e : e.closest('section') || e; lit.scrollIntoView({ block: lit.offsetHeight > innerHeight * 0.6 ? 'start' : 'center' }); lit.classList.add('step-lit'); setTimeout(() => lit.classList.remove('step-lit'), 6000); }, 700);
